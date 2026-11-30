@@ -9,11 +9,13 @@ import {
     Camera,
     captureTexture,
     DirectionalLight,
+    EntityPrepass,
     RenderLayers,
     Xform,
 } from "../../core/rendering";
+import { viewTargetsKey } from "../../core/rendering/targets";
 import { Transform } from "../../core/transform";
-import { lookAtRotation, precompile, type World } from "../../engine";
+import { lookAtRotation, precompile, probeTexture, type World } from "../../engine";
 import { probeBuffer } from "../../engine/runtime";
 import { DEFAULT_PLUGINS } from "../../standard";
 import { sunShadowView } from "./atlas";
@@ -221,6 +223,7 @@ function scene(world: World) {
     world.add(camera, Camera);
     world.storage(Camera).antialias.set(camera, 0);
     world.add(camera, StandardRenderer);
+    world.add(camera, EntityPrepass);
     attachTexture(world, camera, { width: 64, height: 32 });
     const sun = world.create();
     world.add(sun, Transform, { rotation: lookAtRotation(0, 0, 0, -0.4, -0.8, -0.5) });
@@ -288,6 +291,19 @@ test("compute-written producer placements draw exactly the entity color and sun-
     const depth = await shadow(entity);
     expect(depth.some((v) => v > 0)).toBe(true);
     expect(await shadow(producer)).toEqual(depth);
+});
+test("an entity prepass reads producer rows as no entity where entity rows read their eids", async () => {
+    const entity = apps()[0].world;
+    const producer = apps()[1].world;
+    const texels = async (world: World) => {
+        world.step(0);
+        const camera = [...world.query([Camera])][0]!;
+        const target = world.resource(viewTargetsKey).entities.get(camera)!;
+        return new Set(new Uint32Array((await probeTexture(world, target.texture)).bytes));
+    };
+    const drawn = [...entity.query([MeshInstance])].slice(0, 2);
+    expect(await texels(entity)).toEqual(new Set([...drawn, 0xffffffff]));
+    expect(await texels(producer)).toEqual(new Set([0xffffffff]));
 });
 test("GPU count changes the next frame without queue writes to producer columns or count", async () => {
     const world = apps()[1].world;

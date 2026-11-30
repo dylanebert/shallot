@@ -133,6 +133,8 @@ export {
     DepthPrepass,
     type DepthPrepassRequest,
     DepthPrepassRequests,
+    ENTITY_FORMAT,
+    EntityPrepass,
     NORMAL_FORMAT,
     NormalPrepass,
     NormalPrepassRequests,

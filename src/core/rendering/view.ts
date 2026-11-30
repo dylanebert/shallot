@@ -129,6 +129,9 @@ export interface View {
     depth: GPUTextureView | null;
     /** Encoded world normals at depth's sample count; null unless requested for this frame. */
     normal: GPUTextureView | null;
+    /** Each pixel's drawn entity in `ENTITY_FORMAT`, single-sampled; null unless EntityPrepass requests
+     * it for this frame. */
+    entities: GPUTextureView | null;
     /** World-to-view matrix, equal to its slot's ViewUniforms.viewFromWorld. */
     viewFromWorld?: Float32Array;
     slot: number;
@@ -327,6 +330,7 @@ export function attachCanvas(world: World, eid: number, canvas: HTMLCanvasElemen
             present: null,
             depth: null,
             normal: null,
+            entities: null,
             viewFromWorld: new Float32Array(16),
             slot: 0,
             camera: world.ref(eid),
@@ -366,6 +370,7 @@ export function attachCanvas(world: World, eid: number, canvas: HTMLCanvasElemen
         present: null,
         depth: null,
         normal: null,
+        entities: null,
         viewFromWorld: new Float32Array(16),
         slot: 0,
         camera: world.ref(eid),
@@ -686,6 +691,7 @@ export function attachView(world: World, eid: number): void {
         present: null,
         depth: null,
         normal: null,
+        entities: null,
         viewFromWorld: new Float32Array(16),
         slot: 0,
         camera: world.ref(eid),

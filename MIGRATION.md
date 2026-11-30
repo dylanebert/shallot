@@ -47,7 +47,7 @@ world.add(eid, Camera, { order: 1 });
 
 ### Camera preparation precedes frame setup
 
-Camera producers that previously ran before `BeginFrameSystem` must run before the new `PrepareViewsSystem`, which binds, orders and sizes target cameras before shadow fitting. View consumers run after `PrepareViewsSystem`. A hand-built `View` now supplies `aspect` (projection width/height) and `normal` (`null` without a normal target); `viewport` is optional. Existing cameras without `CameraViewport` keep full-target presentation.
+Camera producers that previously ran before `BeginFrameSystem` must run before the new `PrepareViewsSystem`, which binds, orders and sizes target cameras before shadow fitting. View consumers run after `PrepareViewsSystem`. A hand-built `View` now supplies `aspect` (projection width/height), `normal` (`null` without a normal target) and `entities` (`null` without an entity target); `viewport` is optional. Existing cameras without `CameraViewport` keep full-target presentation.
 
 ### View uniforms use Bevy's matrix names
 
@@ -63,7 +63,7 @@ The `pointLights` and `ambientOcclusion` bindings in `engineLayout` are now frag
 
 Material and background layouts now validate complete per-stage WebGPU binding budgets, including engine and shadow bindings; transparent pipelines also count registered fog. Reduce owned bindings or their stage visibility if preparation refuses the layout. Custom material varyings are checked against the device's inter-stage-variable limit; reduce varyings if refused.
 
-A `PhaseRenderer.prepass` receives a `NORMAL_FORMAT` color target when `view.normal` is set. Supply a matching pipeline target and write world normals encoded as `normal * 0.5 + 0.5`, or do not enable normal prepasses for a renderer that cannot supply them. Material types reading `prepassDepth` or `prepassNormal` must declare `readsPrepass.depth` or `readsPrepass.normal` respectively.
+A `PhaseRenderer.prepass` receives a `NORMAL_FORMAT` color target when `view.normal` is set, then an `ENTITY_FORMAT` target when `view.entities` is set. Supply matching pipeline targets in that order, writing world normals encoded as `normal * 0.5 + 0.5` and each drawn entity's eid, or do not enable those prepasses for a renderer that cannot supply them. Material types reading `prepassDepth` or `prepassNormal` must declare `readsPrepass.depth` or `readsPrepass.normal` respectively.
 
 ### GPU light and entity-instance rows
 

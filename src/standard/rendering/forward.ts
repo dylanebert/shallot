@@ -107,7 +107,7 @@ import {
     compileMaterial,
     engineCache,
     engineGroup,
-    ensureNormalPrepass,
+    ensureOutputPrepass,
     ensureSingle,
     ensureStacked,
     getBackground,
@@ -744,18 +744,21 @@ function renderPrepass(
 
     let draws = 0;
     const shadow = shadowGroup(world);
+    const normals = view.normal !== null;
+    const entities = view.entities !== null;
+    const outputs = normals || entities;
     for (let i = 0; i < count; i++) {
         const { draw, r } = items[i];
-        const pipe = view.normal
-            ? ensureNormalPrepass(world, r.t, !antialias)
+        const pipe = outputs
+            ? ensureOutputPrepass(world, r.t, !antialias, normals, entities)
             : antialias
               ? r.t.prepass
               : r.t.prepassSingle;
-        const group = view.normal ? r.g.color : r.g.depth;
+        const group = outputs ? r.g.color : r.g.depth;
         if (pipe && group) {
             const step = bundleDraw(_standardRendererState.prepassProgram, draws);
             step.material = r.t.owner.name;
-            step.pipeline = boundPipeline(r.g, pipe, group, !view.normal, r.index) as never;
+            step.pipeline = boundPipeline(r.g, pipe, group, !outputs, r.index) as never;
             step.layout0 = engineLayout;
             step.group0 = engineGroup(world, r.g.engineCache, view.slot, r.g.quant, true);
             step.layout1 = shadowLayout;

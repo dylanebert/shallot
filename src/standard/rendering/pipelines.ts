@@ -23,6 +23,8 @@ import {
 import {
     Camera,
     DEPTH_FORMAT,
+    ENTITY_FORMAT,
+    EntityPrepass,
     Frame,
     fullscreenVertex,
     NORMAL_FORMAT,
@@ -206,6 +208,9 @@ export interface CompiledMaterial {
     prepassSingle: TgpuRenderPipeline<any> | null;
     normal: TgpuRenderPipeline<any> | null;
     normalSingle: TgpuRenderPipeline<any> | null;
+    // Entity variants are single-sampled only: ENTITY_FORMAT cannot be multisampled.
+    entity: TgpuRenderPipeline<any> | null;
+    normalEntity: TgpuRenderPipeline<any> | null;
     // the point/cascade shadow-atlas pipelines. `null` when the type opts out of that shadow route.
     point: TgpuRenderPipeline<any> | null;
     cascade: TgpuRenderPipeline<any> | null;
@@ -877,14 +882,19 @@ const prepassNormalColor = tgpu.fn(
     return d.vec4f(std.add(std.mul(normal, 0.5), d.vec3f(0.5)), 1);
 });
 
+// TypeGPU's fragment outputs are four-component; ENTITY_FORMAT keeps the first.
+const entityOutput = { entity: d.vec4u };
+const normalEntityOutput = { color: d.location(0, d.vec4f), entity: d.location(1, d.vec4u) };
+
 /** The material fragment in a depth pass: `clip` discards below the cutoff, `normals` writes
- * {@link prepassNormalColor}. */
+ * {@link prepassNormalColor}, and `entities` writes the drawn eid after it. */
 function clipFs(
     surface: AnyMaterialType,
     normals = false,
     clip = true,
     cullMode: number = CullModeCode.Back,
     mask = 0,
+    entities = false,
 ) {
     const readsFacing = cullMode === CullModeCode.None;
     const facing = cullMode === CullModeCode.Back;
@@ -915,7 +925,13 @@ function clipFs(
     return tgpu
         .fragmentFn({
             in: entryIn,
-            out: normals ? colorOutput : d.Void,
+            out: normals
+                ? entities
+                    ? normalEntityOutput
+                    : colorOutput
+                : entities
+                  ? entityOutput
+                  : d.Void,
         })((input: any) => {
             "use gpu";
             const ctx = Ctx();
@@ -947,7 +963,13 @@ function clipFs(
             if (clip) {
                 if (color.a < cutoff) std.discard();
             }
+            if (normals && entities)
+                return {
+                    color: prepassNormalColor(input.worldNormal),
+                    entity: d.vec4u(input.eid, 0, 0, 0),
+                } as never;
             if (normals) return { color: prepassNormalColor(input.worldNormal) } as never;
+            if (entities) return { entity: d.vec4u(input.eid, 0, 0, 0) } as never;
         })
         .$name(`${surface.name}ClipFs`);
 }
@@ -1375,6 +1397,8 @@ export function compileMaterial<
         prepassSingle: null,
         normal: null,
         normalSingle: null,
+        entity: null,
+        normalEntity: null,
         point: null,
         cascade: null,
         single: null,
@@ -1497,7 +1521,7 @@ const depthOnlyFs = tgpu
     })
     .$name("prepassDepthOnlyFs");
 
-/** Opaque uses the compact depth stream unless normals or a vertex function need the main stream; clipped inputs retain material alpha.
+/** Opaque uses the compact depth stream unless normals, entities or a vertex function need the main stream; clipped inputs retain material alpha.
  * Every depth pipeline shades under {@link recordLitNormal}; normals write the normal it records. */
 function compilePrepass(
     world: World,
@@ -1507,6 +1531,7 @@ function compilePrepass(
     sampleCount = SAMPLE_COUNT,
     normals = false,
     mask = 0,
+    entities = false,
 ): TgpuRenderPipeline<any> | null {
     if (
         alphaPipelineKey === AlphaPipelineKey.Blend ||
@@ -1523,12 +1548,20 @@ function compilePrepass(
     const root = materialRoot(world, surface).with(lightingSlot, recordLitNormal);
     const clip = alphaPipelineKey !== AlphaPipelineKey.Opaque;
     const varying = Object.keys(surface.varyings ?? {}).length > 0;
+    const outputs = normals || entities;
+    const targets = normals
+        ? entities
+            ? { color: { format: NORMAL_FORMAT }, entity: { format: ENTITY_FORMAT } }
+            : { color: { format: NORMAL_FORMAT } }
+        : entities
+          ? { entity: { format: ENTITY_FORMAT } }
+          : undefined;
     const depthOnly = root
         .createRenderPipeline({
             // Depth alone reads no varyings, so a vertex function's opaque depth takes the main
             // stream without them.
             vertex:
-                clip || normals
+                clip || outputs
                     ? varying || mask || surface.vertexTangent
                         ? varyingVs(surface, true, "Clip", mask)
                         : colorVs(surface, true)
@@ -1538,17 +1571,17 @@ function compilePrepass(
                         ? colorVs(surface, true)
                         : prepassVs(surface),
             fragment: clip
-                ? (clipFs(surface, normals, true, cullMode, mask) as never)
-                : normals
-                  ? (clipFs(surface, true, false, cullMode, mask) as never)
+                ? (clipFs(surface, normals, true, cullMode, mask, entities) as never)
+                : outputs
+                  ? (clipFs(surface, normals, false, cullMode, mask, entities) as never)
                   : depthOnlyFs,
-            targets: (normals ? { color: { format: NORMAL_FORMAT } } : undefined) as never,
+            targets: targets as never,
             primitive,
             depthStencil,
             multisample: { count: sampleCount },
         })
         .$name(
-            `standard-prepass-${variantName(surface, alphaPipelineKey, cullMode)}-${sampleCount}x${mask ? `-streams${mask}` : ""}`,
+            `standard-prepass-${variantName(surface, alphaPipelineKey, cullMode)}-${sampleCount}x${mask ? `-streams${mask}` : ""}${entities ? "-entities" : ""}`,
         );
     return depthOnly;
 }
@@ -2243,36 +2276,63 @@ export function getBackground(world: World, bg: AnyBackground): CompiledBackgrou
     return compiled;
 }
 
-export function ensureNormalPrepass(
+/** The prepass variant writing the requested color outputs; `entities` takes the single-sampled variant. */
+export function ensureOutputPrepass(
     world: World,
     t: CompiledMaterial,
     single: boolean,
+    normals: boolean,
+    entities: boolean,
 ): TgpuRenderPipeline<any> | null {
     if (!t.prepass) return null;
+    const { alphaPipelineKey, cullMode, mask } = t.args;
+    if (entities) {
+        if (normals)
+            return (t.normalEntity ??= compilePrepass(
+                world,
+                t.owner,
+                alphaPipelineKey,
+                cullMode,
+                1,
+                true,
+                mask,
+                true,
+            ));
+        return (t.entity ??= compilePrepass(
+            world,
+            t.owner,
+            alphaPipelineKey,
+            cullMode,
+            1,
+            false,
+            mask,
+            true,
+        ));
+    }
     if (single)
         return (t.normalSingle ??= compilePrepass(
             world,
             t.owner,
-            t.args.alphaPipelineKey,
-            t.args.cullMode,
+            alphaPipelineKey,
+            cullMode,
             1,
             true,
-            t.args.mask,
+            mask,
         ));
     return (t.normal ??= compilePrepass(
         world,
         t.owner,
-        t.args.alphaPipelineKey,
-        t.args.cullMode,
+        alphaPipelineKey,
+        cullMode,
         SAMPLE_COUNT,
         true,
-        t.args.mask,
+        mask,
     ));
 }
 
 /** Prepare registered material types and backgrounds for the instance table's `capacity`.
  * `singleSample` includes no-AA variants; `stacked` includes stacked-camera AlphaToCoverage.
- * Normal-prepass variants follow current camera requests. Compilation is queued at warm and awaited after warm. */
+ * Normal- and entity-prepass variants follow current camera requests. Compilation is queued at warm and awaited after warm. */
 export async function prepareMaterialTypes(
     world: World,
     capacity: number,
@@ -2281,17 +2341,20 @@ export async function prepareMaterialTypes(
 ): Promise<void> {
     flushMeshes(world);
     const pipelines = new Map<TgpuRenderPipeline<any>, string>();
-    const normalSamples = new Set<number>();
+    // Each requested output variant: bit 0 single-sampled, bit 1 normals, bit 2 entities.
+    const outputVariants = new Set<number>();
     const normalRequests = world.resource(NormalPrepassRequests);
     for (const eid of world.query([Camera])) {
         const view = world.resource(Views).get(eid);
-        if (
+        const single = world.storage(Camera).antialias.get(eid) === 0;
+        const normals =
             world.has(eid, NormalPrepass) ||
             world.resource(MaterialTypes).types.some((type) => type?.readsPrepass?.normal) ||
-            normalRequests.some((request) => request(world, eid, view))
-        ) {
-            normalSamples.add(world.storage(Camera).antialias.get(eid) === 0 ? 1 : SAMPLE_COUNT);
-        }
+            normalRequests.some((request) => request(world, eid, view));
+        // An antialiased entity request is refused when it records.
+        const entities = single && world.has(eid, EntityPrepass);
+        if (normals || entities)
+            outputVariants.add((single ? 1 : 0) | (normals ? 2 : 0) | (entities ? 4 : 0));
     }
     for (const type of world.resource(MaterialTypes).types) {
         if (!type) continue;
@@ -2316,8 +2379,14 @@ export async function prepareMaterialTypes(
                     mask,
                 );
                 if (singleSample) ensureSingle(world, compiled);
-                for (const samples of normalSamples) {
-                    const pipeline = ensureNormalPrepass(world, compiled, samples === 1);
+                for (const variant of outputVariants) {
+                    const pipeline = ensureOutputPrepass(
+                        world,
+                        compiled,
+                        (variant & 1) !== 0,
+                        (variant & 2) !== 0,
+                        (variant & 4) !== 0,
+                    );
                     if (pipeline) pipelines.set(pipeline, type.name);
                 }
                 if (stacked && alphaPipelineKey === AlphaPipelineKey.AlphaToCoverage)
