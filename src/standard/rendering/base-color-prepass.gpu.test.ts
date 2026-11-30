@@ -46,7 +46,9 @@ const RIGHT = [16, 128, 240, 255];
 const HALF = 188;
 const QUARTER = 137;
 // Each subject sits on its own x offset with its own cameras, so the views do not overlap.
-const AT = { texture: 0, position: 100, unlit: 200, occluded: 300 };
+const AT = { texture: 0, position: 100, unlit: 200, occluded: 300, calls: 400 };
+// Lighting call patterns, one wide box each, every box split at its center by world x.
+const CALLS = { repeated: 0, conditional: 1, postLighting: 2, litBranch: 3 } as const;
 const SplitParameters = d.struct({ split: d.f32 });
 const ColorParameters = d.struct({ color: d.vec4f });
 // Lit, with a base color chosen per pixel by the fragment's world position: one row, two colors.
@@ -63,6 +65,35 @@ const Positional = materialType({
             ctx.world.x > ctx.parameters.split,
         );
         return d.vec4f(lit(color, ctx.worldNormal), 1);
+    },
+});
+const CallParameters = d.struct({ calls: d.u32, split: d.f32 });
+const Calls = materialType({
+    name: "BaseColorCalls",
+    parameters: CallParameters,
+    defaults: { calls: 0, split: 0 },
+    depthPass: { prepass: true },
+    fragment: (ctx) => {
+        "use gpu";
+        const red = d.vec3f(1, 0, 0);
+        const blue = d.vec3f(0, 0, 1);
+        const calls = ctx.parameters.calls;
+        // The last call executed is blue.
+        if (calls === 0) {
+            const first = lit(red, ctx.worldNormal);
+            return d.vec4f(std.add(first, lit(blue, ctx.worldNormal)), 1);
+        }
+        // Right of the split executes no call and returns green.
+        if (calls === 1) {
+            if (ctx.world.x > ctx.parameters.split) return d.vec4f(0, 1, 0, 1);
+            return d.vec4f(lit(red, ctx.worldNormal), 1);
+        }
+        // Color computed from lighting's result: blue added to lit red.
+        if (calls === 2) return d.vec4f(std.add(lit(red, ctx.worldNormal), blue), 1);
+        // Lights blue only where lit red is nonzero, which the prepass's zero lighting never is.
+        const first = lit(red, ctx.worldNormal);
+        if (first.x > 0) return d.vec4f(lit(blue, ctx.worldNormal), 1);
+        return d.vec4f(first, 1);
     },
 });
 // Reaches no lighting, so its returned color is its base color.
@@ -143,6 +174,7 @@ const cameras = {
     position: 0,
     unlit: 0,
     occluded: 0,
+    calls: [] as number[],
 };
 const eids = { quad: 0, occluded: [] as number[] };
 function scene(world: World) {
@@ -166,7 +198,8 @@ function scene(world: World) {
     cameras.texture = camera(world, AT.texture, 0, BaseColorPrepass);
     cameras.all = camera(world, AT.texture, 0, NormalPrepass, BaseColorPrepass, EntityPrepass);
     cameras.normals = camera(world, AT.texture, 0, NormalPrepass);
-    cameras.multisampled = camera(world, AT.texture, 1, BaseColorPrepass);
+    // Off center by 0.1, so the quad's left edge crosses its pixel column between samples.
+    cameras.multisampled = camera(world, AT.texture + 0.1, 1, BaseColorPrepass);
 
     box(
         world,
@@ -177,6 +210,11 @@ function scene(world: World) {
     cameras.position = camera(world, AT.position, 0, BaseColorPrepass);
     box(world, [AT.unlit, 0, 0], world.resource(Unlit).add({ color: d.vec4f(0.25, 1, 0.25, 1) }));
     cameras.unlit = camera(world, AT.unlit, 0, BaseColorPrepass);
+    for (const calls of Object.values(CALLS)) {
+        const x = AT.calls + calls * 100;
+        box(world, [x, 0, 0], world.resource(Calls).add({ calls, split: x }), [3, 1, 1]);
+        cameras.calls.push(camera(world, x, 0, BaseColorPrepass));
+    }
 
     // Opaque, masked and alpha-to-coverage boxes, each behind a box that writes no prepass: masked
     // with alpha below its cutoff, blended, and depthPass.prepass false.
@@ -297,11 +335,15 @@ const subjects = gpuApps(import.meta.path, [
             MeshRenderPlugin,
             MaterialPlugin(Positional),
             MaterialPlugin(Unlit),
+            MaterialPlugin(Calls),
             MaterialPlugin(Unprepassed),
             {
                 name: "BaseColorScene",
                 dependencies: [StandardRenderingPlugin, MeshRenderPlugin],
                 initialize: scene,
+                warm(world) {
+                    world.resource(SampleReader);
+                },
             },
         ],
     },
@@ -365,6 +407,42 @@ test("a material reaching no lighting writes its returned color", async () => {
     near(at(await baseColors(world, cameras.unlit), 16), [QUARTER, 255, QUARTER, 255]);
 });
 
+test("the last lighting call the prepass executes sets the base color", async () => {
+    const { world } = subjects()[0];
+    world.step(1 / 60);
+    const texels = await baseColors(world, cameras.calls[CALLS.repeated]!);
+    expect([at(texels, 10), at(texels, 22)]).toEqual([
+        [0, 0, 255, 255],
+        [0, 0, 255, 255],
+    ]);
+});
+
+test("a prepass path executing no lighting call writes its returned color beside one that does", async () => {
+    const { world } = subjects()[0];
+    world.step(1 / 60);
+    const texels = await baseColors(world, cameras.calls[CALLS.conditional]!);
+    expect([at(texels, 10), at(texels, 22)]).toEqual([
+        [255, 0, 0, 255],
+        [0, 255, 0, 255],
+    ]);
+});
+
+test("color computed from a lighting result is not the base color", async () => {
+    const { world } = subjects()[0];
+    world.step(1 / 60);
+    expect(at(await baseColors(world, cameras.calls[CALLS.postLighting]!), 16)).toEqual([
+        255, 0, 0, 255,
+    ]);
+});
+
+test("a branch on a lighting result follows the prepass's zero lighting", async () => {
+    const { world } = subjects()[0];
+    world.step(1 / 60);
+    expect(at(await baseColors(world, cameras.calls[CALLS.litBranch]!), 16)).toEqual([
+        255, 0, 0, 255,
+    ]);
+});
+
 test("draws writing no prepass leave the opaque, masked and alpha-to-coverage base colors behind them", async () => {
     const { world } = subjects()[0];
     world.step(1 / 60);
@@ -376,12 +454,97 @@ test("draws writing no prepass leave the opaque, masked and alpha-to-coverage ba
     ]);
 });
 
-test("an antialiased camera's base color target matches its multisampled depth", async () => {
+// Reads every sample of a multisampled BASE_COLOR_FORMAT target by textureLoad, as linear rgba.
+const SampleReader = {
+    create(world: World) {
+        const module = world.gpu.device.createShaderModule({
+            code: /* wgsl */ `
+@group(0) @binding(0) var image: texture_multisampled_2d<f32>;
+@group(0) @binding(1) var<storage, read_write> out: array<vec4f>;
+@compute @workgroup_size(1) fn main(@builtin(global_invocation_id) id: vec3u) {
+    for (var s = 0u; s < 4u; s++) {
+        out[(id.y * ${SIDE}u + id.x) * 4u + s] = textureLoad(image, id.xy, s);
+    }
+}`,
+        });
+        return world.gpu.device.createComputePipeline({
+            label: "base-color-sample-reader",
+            layout: "auto",
+            compute: { module, entryPoint: "main" },
+        });
+    },
+};
+// [pixel][sample][channel] of a 4-sample target.
+async function samples(world: World, texture: GPUTexture): Promise<number[][][]> {
+    const device = world.gpu.device;
+    const count = 4;
+    const pipeline = world.resource(SampleReader);
+    const bytes = SIDE * SIDE * count * 16;
+    const out = device.createBuffer({
+        size: bytes,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC,
+    });
+    const read = device.createBuffer({
+        size: bytes,
+        usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+    });
+    const group = device.createBindGroup({
+        layout: pipeline.getBindGroupLayout(0),
+        entries: [
+            { binding: 0, resource: texture.createView() },
+            { binding: 1, resource: { buffer: out } },
+        ],
+    });
+    const encoder = device.createCommandEncoder();
+    const pass = encoder.beginComputePass();
+    pass.setPipeline(pipeline);
+    pass.setBindGroup(0, group);
+    pass.dispatchWorkgroups(SIDE, SIDE);
+    pass.end();
+    encoder.copyBufferToBuffer(out, 0, read, 0, bytes);
+    device.queue.submit([encoder.finish()]);
+    await read.mapAsync(GPUMapMode.READ);
+    const values = new Float32Array(read.getMappedRange().slice(0));
+    read.destroy();
+    out.destroy();
+    return Array.from({ length: SIDE * SIDE }, (_, p) =>
+        Array.from({ length: count }, (_, s) =>
+            Array.from(values.subarray((p * count + s) * 4, (p * count + s) * 4 + 4)),
+        ),
+    );
+}
+const linear = (byte: number) => {
+    const c = byte / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+};
+
+test("an antialiased camera's base color samples hold their own surface or nothing, unresolved", async () => {
     const { world } = subjects()[0];
     await stepChecked(world);
     const targets = world.resource(viewTargetsKey);
-    expect(targets.baseColor.get(cameras.multisampled)!.texture.sampleCount).toBe(4);
+    const texture = targets.baseColor.get(cameras.multisampled)!.texture;
+    expect(texture.sampleCount).toBe(4);
     expect(targets.depth.get(cameras.multisampled)!.sampleCount).toBe(4);
+    const pixels = await samples(world, texture);
+    // Each sample holds the quad at alpha 1 or is empty.
+    const kinds = pixels.map((pixel) =>
+        pixel.map((sample) =>
+            sample.every((v) => v === 0) ? "empty" : sample[3] === 1 ? "quad" : "alpha",
+        ),
+    );
+    expect(new Set(kinds.flat())).toEqual(new Set(["quad", "empty"]));
+    // Samples at the quad's edges differ within one pixel.
+    expect(kinds.filter((pixel) => new Set(pixel).size > 1).length).toBeGreaterThan(0);
+    // Inside the image's left half every sample loads its linear rgb.
+    const left = LEFT.slice(0, 3).map(linear);
+    for (const sample of pixels[16 * SIDE + 9]!)
+        expect(sample.map((v, i) => (i < 3 ? Math.abs(v - left[i]!) < 0.01 : v))).toEqual([
+            true,
+            true,
+            true,
+            1,
+        ]);
+    expect(kinds[0]).toEqual(["empty", "empty", "empty", "empty"]);
 });
 
 test("a camera without BaseColorPrepass allocates and publishes no base color target", () => {

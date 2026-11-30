@@ -303,8 +303,9 @@ export const litPbr = tgpu.fn(
  *  use `applyPbrLighting` over `pbrInputFromMaterial`. `normal` is world-space and unit length.
  *  In every depth pass (each prepass and the shadow atlases) `lit` returns zero, and
  *  `applyPbrLighting` emissive alone, so a cutoff on alpha derived from lit color sees that value
- *  there. The normal and base color prepasses write the normal and base color of the fragment's last
- *  `lit` or `applyPbrLighting` call; without one, the interpolated normal and the returned color. */
+ *  there. The normal and base color prepasses write the normal and base color arguments of the last
+ *  `lit` or `applyPbrLighting` call the prepass invocation executes, ignoring color computed from its
+ *  result; without one, the interpolated normal and the returned color. See `BaseColorPrepass`. */
 export const lit = tgpu.fn(
     [d.vec3f, d.vec3f],
     d.vec3f,

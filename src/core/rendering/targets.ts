@@ -22,16 +22,32 @@ export const NormalPrepassRequests = {
 };
 
 /** Request each pixel's material base color before lighting in `view.baseColor`, a `BASE_COLOR_FORMAT`
- * texture at depth's sample count: rgb holds the linear base color of the surface that passed the prepass
- * depth test there last, stored sRGB-encoded and clamped to [0, 1] as the format does, and alpha holds 1;
- * a pixel no draw wrote holds (0, 0, 0, 0). Also requests stored depth. Standard writes it from every
- * draw that writes prepass depth, opaque, masked and alpha-to-coverage, skinned and morphed meshes
- * included: the base color of the fragment's last `lit` or `applyPbrLighting` call, which for
- * `StandardMaterial` is its base color times vertex color and base color texture, or the fragment's
- * returned color where it makes no such call, as an unlit material does. Blended materials and
- * materials with `depthPass.prepass: false` write no prepass, so a pixel they cover keeps what is
- * behind them. A camera without it creates no base color texture, attachment descriptor or pipeline,
- * and skips base color map lookups while no camera in the World holds a base color target. */
+ * texture: rgb holds the linear base color of the surface that passed the prepass depth test there
+ * last, stored sRGB-encoded and clamped to [0, 1] as the format does, and alpha holds 1; a pixel no draw
+ * wrote holds (0, 0, 0, 0). Also requests stored depth.
+ *
+ * Standard writes it from every draw that writes prepass depth, opaque, masked and alpha-to-coverage,
+ * skinned and morphed meshes included, by running the material fragment in the prepass. That
+ * invocation has `ctx.prepass` true and `ctx.alphaMode` 0, and there `lit` returns zero and
+ * `applyPbrLighting` emissive alone. It writes the base color argument of the last `lit` or
+ * `applyPbrLighting` call the invocation executes, ignoring any color computed from lighting's result;
+ * an invocation that executes neither writes its returned rgb, as an unlit material does. For
+ * `StandardMaterial` that is its base color times vertex color and base color texture. A custom
+ * fragment whose lighting inputs depend on `ctx.prepass`, `ctx.alphaMode` or a lighting result can
+ * record a color its color pass does not light, so it computes them independently of those.
+ * Blended materials and materials with `depthPass.prepass: false` write no prepass, so a pixel they
+ * cover keeps what is behind them. Alpha-to-coverage materials discard below their alpha cutoff here
+ * rather than covering samples by alpha as the color pass does.
+ *
+ * The target has depth's sample count and is never resolved. On an antialiased camera each of its
+ * `SAMPLE_COUNT` samples holds the surface covering that sample, alpha included, or (0, 0, 0, 0), so
+ * samples at an edge differ, and it takes `SAMPLE_COUNT` times the bytes. A shader `textureLoad` of a
+ * sample returns linear rgb; the texture's raw bytes, as a copy of a single-sampled target reads them,
+ * are sRGB-encoded. A consumer needing one coherent value per pixel, with `NormalPrepass` and
+ * `EntityPrepass`, uses a camera with `Camera.antialias` 0.
+ *
+ * A camera without it creates no base color texture, attachment descriptor or pipeline, and skips
+ * base color map lookups while no camera in the World holds a base color target. */
 export const BaseColorPrepass = component("BaseColorPrepass", {});
 export const BASE_COLOR_FORMAT: GPUTextureFormat = "rgba8unorm-srgb";
 
