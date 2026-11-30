@@ -1,6 +1,12 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { TIMEOUT } from "@dylanebert/shallot/testing";
-import { attachTexture, Camera, CameraMode, EntityPrepass } from "../../core/rendering";
+import {
+    attachTexture,
+    BaseColorPrepass,
+    Camera,
+    CameraMode,
+    EntityPrepass,
+} from "../../core/rendering";
 import { viewTargetsKey } from "../../core/rendering/targets";
 import { Transform } from "../../core/transform";
 import { type App, probeTexture, type World } from "../../engine";
@@ -27,6 +33,7 @@ function camera(world: World, x: number, values: Parameters<World["add"]>[2] = {
     world.add(eid, Camera, { antialias: 0, ...values });
     world.add(eid, StandardRenderer);
     world.add(eid, EntityPrepass);
+    world.add(eid, BaseColorPrepass);
     attachTexture(world, eid, { width: Side, height: Side });
     return eid;
 }
@@ -68,12 +75,19 @@ async function texels(key: keyof typeof cameras, time: number) {
     poseGltfScene(world, scene, scene.gltf.animations[0], time);
     world.tick();
     world.step(1 / 60);
-    const target = world.resource(viewTargetsKey).entities.get(cameras[key])!;
-    return new Uint32Array((await probeTexture(world, target.texture)).bytes);
+    const targets = world.resource(viewTargetsKey);
+    const entities = targets.entities.get(cameras[key])!;
+    const values = new Uint32Array((await probeTexture(world, entities.texture)).bytes);
+    // The base color target covers exactly the entity's footprint: alpha 255 where it drew, else 0.
+    const baseColor = targets.baseColor.get(cameras[key])!;
+    const colors = new Uint8Array((await probeTexture(world, baseColor.texture)).bytes);
+    const drawn = values.map((v) => (v === NO_ENTITY ? 0 : 255));
+    expect(colors.filter((_, i) => i % 4 === 3)).toEqual(Uint8Array.from(drawn));
+    return values;
 }
 const covered = (values: Uint32Array, eid: number) => values.filter((v) => v === eid).length;
 
-test("a skinned mesh writes its eid where its joints place it, not its bind pose", async () => {
+test("a skinned mesh writes its eid and base color where its joints place it, not its bind pose", async () => {
     const eid = scenes.skinned.entities[0]!;
     const bind = await texels("skinned", 0);
     expect(new Set(bind)).toEqual(new Set([NO_ENTITY]));
@@ -83,7 +97,7 @@ test("a skinned mesh writes its eid where its joints place it, not its bind pose
     expect(posed[(Side / 2) * Side + Side / 2]).toBe(eid);
 });
 
-test("a morphed mesh's entity footprint follows its morph weights", async () => {
+test("a morphed mesh's entity and base color footprint follows its morph weights", async () => {
     const eid = scenes.morphed.entities[0]!;
     const rest = await texels("morphed", 0);
     const morphed = await texels("morphed", 0.5);

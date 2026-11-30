@@ -3,6 +3,7 @@ import { beginRenderPass, endRenderPass } from "../../engine/runtime";
 import { Camera, computeViewFromWorld } from "./camera";
 import { BeginFrameSystem, OverlaySystem, RenderingPlugin } from "./substrate";
 import {
+    BaseColorPrepass,
     colorPassDescriptor,
     colorTargets,
     DepthPrepass,
@@ -288,13 +289,14 @@ export const TransparentPhases: Resource<Map<number, TransparentPhase>> = {
 
 /** Records into a core-owned pass. Records must not end the pass. Renderers contribute sorted or unsorted transparent items to the shared phase, prepare view-specific data before the pass, then draw only consecutive compatible items. */
 export interface PhaseRenderer {
-    /** Records into the core-owned depth prepass. Its color targets follow the view's requests:
-     * `NORMAL_FORMAT` at location 0 when only `view.normal` is set; `ENTITY_FORMAT` at location 0 when only
-     * `view.entities` is set; `NORMAL_FORMAT` at 0 and `ENTITY_FORMAT` at 1 when both are; none otherwise.
-     * A pipeline drawn here must declare exactly those targets. It writes world normals encoded as
-     * `normal * 0.5 + 0.5` to the normal target, and a `u32` output to the entity target: the eid it
-     * draws, or 0xFFFFFFFF for a draw with no entity. A draw that wins depth and leaves the entity
-     * target unwritten keeps the eid of the entity it occludes. Must not end the pass. */
+    /** Records into the core-owned depth prepass. Its color targets follow the view's requests, in the
+     * order `NORMAL_FORMAT` when `view.normal` is set, `BASE_COLOR_FORMAT` when `view.baseColor` is set
+     * and `ENTITY_FORMAT` when `view.entities` is set, each present one at the next location from 0;
+     * none when none is set. A pipeline drawn here must declare exactly those targets. It writes world
+     * normals encoded as `normal * 0.5 + 0.5` to the normal target; to the base color target its linear
+     * base color before lighting, with alpha 1; and to the entity target a `u32`: the eid it draws, or
+     * 0xFFFFFFFF for a draw with no entity. A draw that wins depth and leaves a target unwritten keeps
+     * what it occludes there. Must not end the pass. */
     prepass?(world: World, eid: number, view: View, pass: GPURenderPassEncoder): void;
     opaque?(world: World, eid: number, view: View, pass: GPURenderPassEncoder): void;
     /** Records into the core-owned main pass after every renderer's opaque record and before the first transparent draw. Must not end the pass. */
@@ -325,6 +327,7 @@ function recordDepthPrepass(this: World, view: View, eid: number): void {
     const encoder = this.frameEncoder()!;
     view.depth = null;
     view.normal = null;
+    view.baseColor = null;
     view.entities = null;
     const entities = this.has(eid, EntityPrepass);
     if (entities && this.storage(Camera).antialias.get(eid) !== 0)
@@ -341,7 +344,8 @@ function recordDepthPrepass(this: World, view: View, eid: number): void {
             }
         }
     }
-    let requested = normals || entities || this.has(eid, DepthPrepass);
+    const baseColor = this.has(eid, BaseColorPrepass);
+    let requested = normals || baseColor || entities || this.has(eid, DepthPrepass);
     if (!requested) {
         const requests = this.resource(DepthPrepassRequests);
         for (let i = 0; i < requests.length; i++) {
@@ -355,7 +359,10 @@ function recordDepthPrepass(this: World, view: View, eid: number): void {
         releasePrepassOutputs(this, eid);
         return;
     }
-    const pass = beginRenderPass(encoder, prepassDescriptor(this, eid, view, normals, entities));
+    const pass = beginRenderPass(
+        encoder,
+        prepassDescriptor(this, eid, view, normals, baseColor, entities),
+    );
     const renderers = this.resource(RenderPhases);
     for (let i = 0; i < renderers.length; i++) renderers[i].prepass?.(this, eid, view, pass);
     endRenderPass(pass);
@@ -449,6 +456,7 @@ export const CorePipelinePlugin: Plugin = {
         ...(TonemappingPlugin.components ?? []),
         DepthPrepass,
         NormalPrepass,
+        BaseColorPrepass,
         EntityPrepass,
     ],
     initialize(world) {

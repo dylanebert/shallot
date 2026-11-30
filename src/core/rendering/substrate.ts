@@ -129,6 +129,8 @@ export {
 } from "./lighting";
 export { ShadowFilteringMethod, ShadowFilteringMethodMode } from "./shadow-filtering";
 export {
+    BASE_COLOR_FORMAT,
+    BaseColorPrepass,
     DEPTH_FORMAT,
     DepthPrepass,
     type DepthPrepassRequest,

@@ -745,12 +745,13 @@ function renderPrepass(
     let draws = 0;
     const shadow = shadowGroup(world);
     const normals = view.normal !== null;
+    const baseColor = view.baseColor !== null;
     const entities = view.entities !== null;
-    const outputs = normals || entities;
+    const outputs = normals || baseColor || entities;
     for (let i = 0; i < count; i++) {
         const { draw, r } = items[i];
         const pipe = outputs
-            ? ensureOutputPrepass(world, r.t, !antialias, normals, entities)
+            ? ensureOutputPrepass(world, r.t, !antialias, normals, baseColor, entities)
             : antialias
               ? r.t.prepass
               : r.t.prepassSingle;

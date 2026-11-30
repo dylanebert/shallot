@@ -262,27 +262,30 @@ const litPbrRadiance = tgpu.fn(
     return radiance;
 });
 
-/** the normal the fragment last lit with, valid when {@link litRecorded} is set; written only under
- *  {@link recordLitNormal}. */
+/** the normal and base color the fragment last lit with, valid when {@link litRecorded} is set;
+ *  written only under {@link recordLit}. */
 export const litNormal = tgpu.privateVar(d.vec3f, d.vec3f(0));
+export const litBaseColor = tgpu.privateVar(d.vec3f, d.vec3f(0));
 export const litRecorded = tgpu.privateVar(d.bool, false);
 
-/** every depth pass's lighting: records the normal lighting received, which the normal prepass
- *  writes, and returns zero radiance, so no depth pipeline samples the shadow atlases it writes. */
-export const recordLitNormal = tgpu
+/** every depth pass's lighting: records the normal and base color lighting received, which the normal
+ *  and base color prepasses write, and returns zero radiance, so no depth pipeline samples the shadow
+ *  atlases it writes. */
+export const recordLit = tgpu
     .fn(
         [Pbr, d.vec3f, d.vec3f, d.vec3f],
         d.vec3f,
-    )((_s, normal, _world, _V) => {
+    )((s, normal, _world, _V) => {
         "use gpu";
         litNormal.$ = d.vec3f(normal);
+        litBaseColor.$ = d.vec3f(s.albedo);
         litRecorded.$ = true;
         return d.vec3f(0);
     })
-    .$name("recordLitNormal");
+    .$name("recordLit");
 
 /** the lighting seam {@link litPbr} calls through: real shading by default; depth pipelines bind
- *  {@link recordLitNormal} (`root.with(lightingSlot, recordLitNormal)`). */
+ *  {@link recordLit} (`root.with(lightingSlot, recordLit)`). */
 export const lightingSlot = tgpu.slot(litPbrRadiance).$name("lightingSlot");
 
 /** {@link litPbrRadiance} through {@link lightingSlot}; `lit` and `applyPbrLighting` shade here. */
@@ -298,10 +301,10 @@ export const litPbr = tgpu.fn(
  *  before fog: StandardMaterial's response at metallic 0, which has no specular. Use it in a custom
  *  material's fragment to light its own base color; for metallic, roughness, occlusion or emissive,
  *  use `applyPbrLighting` over `pbrInputFromMaterial`. `normal` is world-space and unit length.
- *  In every depth pass (the depth and normal prepasses and the shadow atlases) `lit` returns zero, and
+ *  In every depth pass (each prepass and the shadow atlases) `lit` returns zero, and
  *  `applyPbrLighting` emissive alone, so a cutoff on alpha derived from lit color sees that value
- *  there. The normal prepass writes the normal of the fragment's last `lit` or `applyPbrLighting`
- *  call, or the interpolated normal without one. */
+ *  there. The normal and base color prepasses write the normal and base color of the fragment's last
+ *  `lit` or `applyPbrLighting` call; without one, the interpolated normal and the returned color. */
 export const lit = tgpu.fn(
     [d.vec3f, d.vec3f],
     d.vec3f,

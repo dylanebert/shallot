@@ -238,8 +238,8 @@ export const pbrInputFromStandardMaterial = tgpu.fn(
 
 /** Return camera-exposed linear lit color, including emissive, before fog and presentation.
  * Unlit input returns baseColor unchanged. Alpha is preserved. In every depth pass, lit input
- * returns emissive alone, and the normal prepass writes its worldNormal as the fragment's prepass
- * normal; see `lit`. */
+ * returns emissive alone, and the normal and base color prepasses write its worldNormal and baseColor
+ * rgb; unlit input, which reaches no lighting, writes baseColor rgb as the returned color. See `lit`. */
 export const applyPbrLighting = tgpu.fn(
     [PbrInput],
     d.vec4f,

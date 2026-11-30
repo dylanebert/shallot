@@ -21,6 +21,20 @@ export const NormalPrepassRequests = {
     create: () => [] as ((world: World, eid: number, view?: View) => boolean)[],
 };
 
+/** Request each pixel's material base color before lighting in `view.baseColor`, a `BASE_COLOR_FORMAT`
+ * texture at depth's sample count: rgb holds the linear base color of the surface that passed the prepass
+ * depth test there last, stored sRGB-encoded and clamped to [0, 1] as the format does, and alpha holds 1;
+ * a pixel no draw wrote holds (0, 0, 0, 0). Also requests stored depth. Standard writes it from every
+ * draw that writes prepass depth, opaque, masked and alpha-to-coverage, skinned and morphed meshes
+ * included: the base color of the fragment's last `lit` or `applyPbrLighting` call, which for
+ * `StandardMaterial` is its base color times vertex color and base color texture, or the fragment's
+ * returned color where it makes no such call, as an unlit material does. Blended materials and
+ * materials with `depthPass.prepass: false` write no prepass, so a pixel they cover keeps what is
+ * behind them. A camera without it creates no base color texture, attachment descriptor or pipeline,
+ * and skips base color map lookups while no camera in the World holds a base color target. */
+export const BaseColorPrepass = component("BaseColorPrepass", {});
+export const BASE_COLOR_FORMAT: GPUTextureFormat = "rgba8unorm-srgb";
+
 /** Request each pixel's drawn entity in `view.entities`, an `ENTITY_FORMAT` texture: a texel holds the eid
  * whose surface passed the prepass depth test there last, or 0xFFFFFFFF, the invalid id, where no entity
  * drew. An eid names its entity only in the frame it was drawn: a destroyed entity's eid is reused by a
@@ -53,6 +67,8 @@ interface DepthTarget extends Target {
     pass: GPURenderPassDescriptor;
     colorAttachments: GPURenderPassColorAttachment[];
     normalAttachment: ColorAttachment;
+    /** Created on the first base color request against this depth target. */
+    baseColorAttachment: ColorAttachment | null;
     /** Created on the first entity request against this depth target. */
     entityAttachment: ColorAttachment | null;
 }
@@ -101,6 +117,7 @@ function createTargets() {
     return {
         depth: new Map<number, DepthTarget>(),
         normal: new Map<number, Target>(),
+        baseColor: new Map<number, Target>(),
         entities: new Map<number, Target>(),
         colorTargets: new Map<number, ColorTargets>(),
         clearValue,
@@ -143,6 +160,8 @@ export function disposeViewTargets(world: World): void {
     }
     for (const c of state.normal.values()) c.texture.destroy();
     state.normal.clear();
+    for (const c of state.baseColor.values()) c.texture.destroy();
+    state.baseColor.clear();
     for (const c of state.entities.values()) c.texture.destroy();
     state.entities.clear();
     state.depth.clear();
@@ -189,6 +208,7 @@ function depthTarget(world: World, eid: number, w: number, h: number): DepthTarg
             storeOp: "store",
             clearValue: { r: 0, g: 0, b: 0, a: 0 },
         },
+        baseColorAttachment: null,
         entityAttachment: null,
     };
     state.depth.set(eid, target);
@@ -199,6 +219,7 @@ function depthTarget(world: World, eid: number, w: number, h: number): DepthTarg
 export function releasePrepassOutputs(world: World, eid: number): void {
     const state = world.resource(viewTargetsKey);
     retireTarget(world, state.normal, eid);
+    if (state.baseColor.size !== 0) retireTarget(world, state.baseColor, eid);
     if (state.entities.size !== 0) retireTarget(world, state.entities, eid);
 }
 
@@ -255,13 +276,14 @@ function outputTarget(
 }
 
 /** Borrow the camera's prepass descriptor until its next call; its attachments publish the requested
- * outputs, the normal target first and the entity target after it, and the caller opens and records
- * the pass. Entities require a single-sampled depth lane. */
+ * outputs in the order normal, base color, entity, each present one at the next location, and the
+ * caller opens and records the pass. Entities require a single-sampled depth lane. */
 export function prepassDescriptor(
     world: World,
     eid: number,
     view: View,
     normals = false,
+    baseColor = false,
     entities = false,
 ): GPURenderPassDescriptor {
     const depth = depthTarget(world, eid, view.width, view.height);
@@ -278,7 +300,20 @@ export function prepassDescriptor(
         "standard-normal",
         NORMAL_FORMAT,
     );
-    // A World that holds no entity target skips the lookup.
+    // A World that holds no base color or entity target skips its lookup.
+    const color =
+        baseColor || state.baseColor.size !== 0
+            ? outputTarget(
+                  world,
+                  state.baseColor,
+                  eid,
+                  view,
+                  baseColor,
+                  sampleCount,
+                  "standard-base-color",
+                  BASE_COLOR_FORMAT,
+              )
+            : null;
     const entity =
         entities || state.entities.size !== 0
             ? outputTarget(
@@ -293,11 +328,22 @@ export function prepassDescriptor(
               )
             : null;
     view.normal = normal?.view ?? null;
+    view.baseColor = color?.view ?? null;
     view.entities = entity?.view ?? null;
     let count = 0;
     if (normal) {
         depth.normalAttachment.view = normal.view;
         depth.colorAttachments[count++] = depth.normalAttachment;
+    }
+    if (color) {
+        depth.baseColorAttachment ??= {
+            view: color.view,
+            loadOp: "clear",
+            storeOp: "store",
+            clearValue: { r: 0, g: 0, b: 0, a: 0 },
+        };
+        depth.baseColorAttachment.view = color.view;
+        depth.colorAttachments[count++] = depth.baseColorAttachment;
     }
     if (entity) {
         depth.entityAttachment ??= {
