@@ -1,6 +1,6 @@
 # Migrating to 0.11
 
-Start with the compiler errors in your app. Search this guide for the old symbol or behavior. If you are already on 0.10.5 or 0.11.0-next.0, see the [orbit turn](#orbit-turns-by-a-share-of-the-viewport) and [manually built input and time values](#manually-built-input-and-time-values) for 0.11.0-next.1. The other entries cover changes already shipped in 0.10.x. For the engine's layers and extension rules, see [CONTRIBUTING.md](CONTRIBUTING.md).
+Start with the compiler errors in your app. Search this guide for the old symbol or behavior. If you are already on 0.10.5 or 0.11.0-next.0, see the [orbit turn](#orbit-turns-by-a-share-of-the-viewport) and [manually built input and time values](#manually-built-input-and-time-values) for 0.11.0-next.1. If you are on 0.11.0-next.1, see [Fly publish requires a persistent volume](#fly-publish-requires-a-persistent-volume), [Multiplayer](#multiplayer) and the `entities` field of a hand-built `View` under [camera preparation](#camera-preparation-precedes-frame-setup) for 0.11.0-next.2. The other entries cover changes already shipped in 0.10.x. For the engine's layers and extension rules, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Code fragments assume an owning `world`, an existing entity `eid`, and the imports named in the surrounding text.
 
@@ -13,10 +13,6 @@ Remove the deprecated `@dylanebert/shallot-gltf` dependency (`bun remove @dylane
 ### Web builds name their files relative to the page
 
 `shallot()` now builds with Vite's `base: "./"` unless your config sets `base`, so the output loads under any path, as itch.io and a subpath host serve it. A game that serves its page at nested routes through the History API sets `base: "/"` in its Vite config to keep root-absolute URLs.
-
-### Rooms distinguish game admission refusals from protocol refusals
-
-If you handle WebSocket close codes directly, an explicit `onAuth` refusal from `serveRooms` now closes with `4002` instead of `1008`. The refusal reason and `serveGame` behavior are unchanged.
 
 ### Fly publish requires a persistent volume
 
