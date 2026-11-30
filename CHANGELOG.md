@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.0-next.3
+
+### highlights
+
+- added `BaseColorPrepass`: a camera holding it gets `view.baseColor`, a `BASE_COLOR_FORMAT` (`rgba8unorm-srgb`) prepass target holding each pixel's material base color before lighting, written by every draw that writes prepass depth, for `StandardMaterial` with its textures and for custom `MaterialPlugin` types
+- changed `PhaseRenderer.prepass` target layouts to place a base color target, when set, after normals and before entities, and a hand-built `View` to supply `baseColor`. see [MIGRATION.md](https://github.com/dylanebert/shallot/blob/v0.11.0-next.3/MIGRATION.md#renderer-bindings-and-prepass-targets)
+
 ## 0.11.0-next.2
 
 ### highlights
