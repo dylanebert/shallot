@@ -30,8 +30,8 @@ export const NormalPrepassRequests = {
  * Standard writes it from every draw that writes prepass depth, opaque, masked and alpha-to-coverage,
  * skinned and morphed meshes included; a producer-table row has no entity and writes 0xFFFFFFFF. Blended
  * materials and materials with `depthPass.prepass: false` write no prepass, so a pixel they cover keeps
- * what is behind them. A camera without it costs one component check each frame its prepass records;
- * while no camera in the World holds an entity target, nothing else. */
+ * what is behind them. A camera without it creates no entity texture, attachment descriptor or pipeline,
+ * and skips entity-map lookups while no camera in the World holds an entity target. */
 export const EntityPrepass = component("EntityPrepass", {});
 export const ENTITY_FORMAT: GPUTextureFormat = "r32uint";
 const NO_ENTITY = 0xffffffff;
