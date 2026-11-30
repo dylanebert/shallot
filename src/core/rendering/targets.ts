@@ -23,10 +23,15 @@ export const NormalPrepassRequests = {
 
 /** Request each pixel's drawn entity in `view.entities`, an `ENTITY_FORMAT` texture: a texel holds the eid
  * whose surface passed the prepass depth test there last, or 0xFFFFFFFF, the invalid id, where no entity
- * drew. The target is single-sampled, since WebGPU cannot multisample it: a camera with it and a nonzero
- * `Camera.antialias` is refused when its prepass records. Also requests stored depth. Standard writes it
- * from every draw that writes prepass depth, opaque, masked and alpha-to-coverage, skinned and morphed
- * meshes included; a producer-table row has no entity and writes 0xFFFFFFFF. */
+ * drew. An eid names its entity only in the frame it was drawn: a destroyed entity's eid is reused by a
+ * later `world.create`, so a stored eid is not a persistent identity; resolve it to an `EntityRef` that frame.
+ * The target is single-sampled, since WebGPU cannot multisample it: a camera with it and a nonzero
+ * `Camera.antialias` is refused when its prepass records. Also requests stored depth.
+ * Standard writes it from every draw that writes prepass depth, opaque, masked and alpha-to-coverage,
+ * skinned and morphed meshes included; a producer-table row has no entity and writes 0xFFFFFFFF. Blended
+ * materials and materials with `depthPass.prepass: false` write no prepass, so a pixel they cover keeps
+ * what is behind them. A camera without it costs one component check each frame its prepass records;
+ * while no camera in the World holds an entity target, nothing else. */
 export const EntityPrepass = component("EntityPrepass", {});
 export const ENTITY_FORMAT: GPUTextureFormat = "r32uint";
 const NO_ENTITY = 0xffffffff;
@@ -48,7 +53,8 @@ interface DepthTarget extends Target {
     pass: GPURenderPassDescriptor;
     colorAttachments: GPURenderPassColorAttachment[];
     normalAttachment: ColorAttachment;
-    entityAttachment: ColorAttachment;
+    /** Created on the first entity request against this depth target. */
+    entityAttachment: ColorAttachment | null;
 }
 interface ColorTargets {
     color: GPUTexture | null;
@@ -183,12 +189,7 @@ function depthTarget(world: World, eid: number, w: number, h: number): DepthTarg
             storeOp: "store",
             clearValue: { r: 0, g: 0, b: 0, a: 0 },
         },
-        entityAttachment: {
-            view: null!,
-            loadOp: "clear",
-            storeOp: "store",
-            clearValue: { r: NO_ENTITY, g: 0, b: 0, a: 0 },
-        },
+        entityAttachment: null,
     };
     state.depth.set(eid, target);
     return target;
@@ -198,7 +199,7 @@ function depthTarget(world: World, eid: number, w: number, h: number): DepthTarg
 export function releasePrepassOutputs(world: World, eid: number): void {
     const state = world.resource(viewTargetsKey);
     retireTarget(world, state.normal, eid);
-    retireTarget(world, state.entities, eid);
+    if (state.entities.size !== 0) retireTarget(world, state.entities, eid);
 }
 
 function retireTarget(world: World, targets: Map<number, Target>, eid: number): void {
@@ -277,16 +278,20 @@ export function prepassDescriptor(
         "standard-normal",
         NORMAL_FORMAT,
     );
-    const entity = outputTarget(
-        world,
-        state.entities,
-        eid,
-        view,
-        entities,
-        sampleCount,
-        "standard-entities",
-        ENTITY_FORMAT,
-    );
+    // A World that holds no entity target skips the lookup.
+    const entity =
+        entities || state.entities.size !== 0
+            ? outputTarget(
+                  world,
+                  state.entities,
+                  eid,
+                  view,
+                  entities,
+                  sampleCount,
+                  "standard-entities",
+                  ENTITY_FORMAT,
+              )
+            : null;
     view.normal = normal?.view ?? null;
     view.entities = entity?.view ?? null;
     let count = 0;
@@ -295,6 +300,12 @@ export function prepassDescriptor(
         depth.colorAttachments[count++] = depth.normalAttachment;
     }
     if (entity) {
+        depth.entityAttachment ??= {
+            view: entity.view,
+            loadOp: "clear",
+            storeOp: "store",
+            clearValue: { r: NO_ENTITY, g: 0, b: 0, a: 0 },
+        };
         depth.entityAttachment.view = entity.view;
         depth.colorAttachments[count++] = depth.entityAttachment;
     }

@@ -288,7 +288,13 @@ export const TransparentPhases: Resource<Map<number, TransparentPhase>> = {
 
 /** Records into a core-owned pass. Records must not end the pass. Renderers contribute sorted or unsorted transparent items to the shared phase, prepare view-specific data before the pass, then draw only consecutive compatible items. */
 export interface PhaseRenderer {
-    /** Records into the core-owned depth prepass. Its color targets are, in order, `NORMAL_FORMAT` when `view.normal` is set and `ENTITY_FORMAT` when `view.entities` is set: a pipeline drawn here must declare each, write world normals encoded as `normal * 0.5 + 0.5` to the first and its drawn entity's eid to the second. Must not end the pass. */
+    /** Records into the core-owned depth prepass. Its color targets follow the view's requests:
+     * `NORMAL_FORMAT` at location 0 when only `view.normal` is set; `ENTITY_FORMAT` at location 0 when only
+     * `view.entities` is set; `NORMAL_FORMAT` at 0 and `ENTITY_FORMAT` at 1 when both are; none otherwise.
+     * A pipeline drawn here must declare exactly those targets. It writes world normals encoded as
+     * `normal * 0.5 + 0.5` to the normal target, and a `u32` output to the entity target: the eid it
+     * draws, or 0xFFFFFFFF for a draw with no entity. A draw that wins depth and leaves the entity
+     * target unwritten keeps the eid of the entity it occludes. Must not end the pass. */
     prepass?(world: World, eid: number, view: View, pass: GPURenderPassEncoder): void;
     opaque?(world: World, eid: number, view: View, pass: GPURenderPassEncoder): void;
     /** Records into the core-owned main pass after every renderer's opaque record and before the first transparent draw. Must not end the pass. */

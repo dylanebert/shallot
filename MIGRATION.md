@@ -63,7 +63,7 @@ The `pointLights` and `ambientOcclusion` bindings in `engineLayout` are now frag
 
 Material and background layouts now validate complete per-stage WebGPU binding budgets, including engine and shadow bindings; transparent pipelines also count registered fog. Reduce owned bindings or their stage visibility if preparation refuses the layout. Custom material varyings are checked against the device's inter-stage-variable limit; reduce varyings if refused.
 
-A `PhaseRenderer.prepass` receives a `NORMAL_FORMAT` color target when `view.normal` is set, then an `ENTITY_FORMAT` target when `view.entities` is set. Supply matching pipeline targets in that order, writing world normals encoded as `normal * 0.5 + 0.5` and each drawn entity's eid, or do not enable those prepasses for a renderer that cannot supply them. Material types reading `prepassDepth` or `prepassNormal` must declare `readsPrepass.depth` or `readsPrepass.normal` respectively.
+A `PhaseRenderer.prepass` receives a `NORMAL_FORMAT` color target when `view.normal` is set and an `ENTITY_FORMAT` (`r32uint`) target when `view.entities` is set: normals at location 0 and entities at location 1 when both are set, either alone at location 0. Declare exactly those targets. Write world normals encoded as `normal * 0.5 + 0.5`, and to the entity target a `u32`: the eid the draw shows, or `0xFFFFFFFF` for a draw with no entity, since a depth-winning draw that leaves it unwritten keeps the occluded entity's eid. Otherwise do not enable those prepasses for a renderer that cannot supply them. Material types reading `prepassDepth` or `prepassNormal` must declare `readsPrepass.depth` or `readsPrepass.normal` respectively.
 
 ### GPU light and entity-instance rows
 

@@ -1,12 +1,23 @@
-import { expect, setDefaultTimeout, test } from "bun:test";
+import { expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { TIMEOUT } from "@dylanebert/shallot/testing";
+import tgpu from "typegpu";
 import * as d from "typegpu/data";
 import { gpuApps } from "../../../scripts/gpu.fixture";
 import { MeshInstance } from "../../core/mesh";
-import { attachTexture, Camera, EntityPrepass, NormalPrepass, Views } from "../../core/rendering";
+import {
+    attachTexture,
+    Camera,
+    DEPTH_FORMAT,
+    ENTITY_FORMAT,
+    EntityPrepass,
+    NORMAL_FORMAT,
+    NormalPrepass,
+    RenderPhases,
+    Views,
+} from "../../core/rendering";
 import { viewTargetsKey } from "../../core/rendering/targets";
 import { Transform } from "../../core/transform";
-import { probeTexture, type World } from "../../engine";
+import { type Plugin, precompile, probeTexture, type World } from "../../engine";
 import { StandardRenderer } from "./forward";
 import {
     AlphaMode,
@@ -39,9 +50,22 @@ const Tinted = materialType({
         return d.vec4f(ctx.tint);
     },
 });
-// Left to right: opaque, masked, vertex-function; columns hold each box's projected center.
+const Unprepassed = materialType({
+    name: "EntityUnprepassed",
+    parameters: TintedParameters,
+    defaults: { color: d.vec4f(1) },
+    depthPass: { prepass: false },
+    fragment: (ctx) => {
+        "use gpu";
+        return d.vec4f(ctx.parameters.color);
+    },
+});
+// Row 16, left to right: opaque, masked, vertex-function; columns hold each box's projected center.
+// In front of them at z 1.5: a masked box whose alpha is below its cutoff, a blended box and a
+// depthPass.prepass false box, none of which may hide the box behind. Row 25: alpha-to-coverage.
 const meshes: number[] = [];
 const columns = [6, 16, 26];
+let coverage = 0;
 const cameras = { entities: 0, both: 0, normals: 0, multisampled: 0 };
 function camera(world: World, antialias: number, ...requests: (typeof EntityPrepass)[]) {
     const eid = world.create();
@@ -59,18 +83,114 @@ function scene(world: World) {
         materials.add(StandardMaterial(), { alphaMode: AlphaMode.Mask(0.5) }),
         world.resource(Tinted).add({ color: d.vec4f(1) }),
     ];
-    for (let i = 0; i < subjects.length; i++) {
+    const box = (translation: [number, number, number], material: (typeof subjects)[number]) => {
         const eid = world.create();
-        world.add(eid, Transform, { translation: [(i - 1) * 1.5, 0, 0, 0] });
+        world.add(eid, Transform, { translation: [...translation, 0] });
         world.add(eid, MeshInstance);
-        world.add(eid, MeshMaterial, subjects[i]!);
-        meshes.push(eid);
-    }
+        world.add(eid, MeshMaterial, material);
+        return eid;
+    };
+    for (let i = 0; i < subjects.length; i++) meshes.push(box([(i - 1) * 1.5, 0, 0], subjects[i]!));
+    const fronts = [
+        materials.add(StandardMaterial({ baseColor: [1, 1, 1, 0.2] }), {
+            alphaMode: AlphaMode.Mask(0.5),
+        }),
+        materials.add(StandardMaterial({ baseColor: [1, 1, 1, 0.5] }), {
+            alphaMode: AlphaMode.Blend,
+        }),
+        world.resource(Unprepassed).add({ color: d.vec4f(1) }),
+    ];
+    for (let i = 0; i < fronts.length; i++) box([(i - 1) * 1.5, 0, 1.5], fronts[i]!);
+    coverage = box(
+        [0, -1.5, 0],
+        materials.add(StandardMaterial(), { alphaMode: AlphaMode.AlphaToCoverage }),
+    );
     cameras.entities = camera(world, 0, EntityPrepass);
     cameras.both = camera(world, 0, EntityPrepass, NormalPrepass);
     cameras.normals = camera(world, 0, NormalPrepass);
     cameras.multisampled = camera(world, 1);
 }
+// A peer PhaseRenderer drawing depth with no entity over the left half of the view, in front of
+// standard's box, under each entity-enabled target layout.
+const peerVertex = tgpu.vertexFn({
+    in: { vidx: d.builtin.vertexIndex },
+    out: { pos: d.builtin.position },
+})(/* wgsl */ `{
+    let corners = array<vec2f, 6>(vec2f(-1, -1), vec2f(0, -1), vec2f(0, 1), vec2f(-1, -1), vec2f(0, 1), vec2f(-1, 1));
+    var out: Out;
+    out.pos = vec4f(corners[in.vidx], 0.9, 1);
+    return out;
+}`);
+const peerEntity = tgpu.fragmentFn({ in: {}, out: { entity: d.vec4u } })(/* wgsl */ `{
+    var out: Out;
+    out.entity = vec4u(0xffffffffu, 0u, 0u, 0u);
+    return out;
+}`);
+const peerBoth = tgpu.fragmentFn({
+    in: {},
+    out: { color: d.location(0, d.vec4f), entity: d.location(1, d.vec4u) },
+})(/* wgsl */ `{
+    var out: Out;
+    out.color = vec4f(0.5, 0.5, 1, 1);
+    out.entity = vec4u(0xffffffffu, 0u, 0u, 0u);
+    return out;
+}`);
+const peerCameras = { entities: 0, both: 0 };
+let peerBox = 0;
+const PeerPipelines = {
+    create(world: World) {
+        const depthStencil = {
+            format: DEPTH_FORMAT,
+            depthWriteEnabled: true,
+            depthCompare: "greater" as const,
+        };
+        const entity = world.gpu.root
+            .createRenderPipeline({
+                vertex: peerVertex,
+                fragment: peerEntity,
+                targets: { entity: { format: ENTITY_FORMAT } },
+                depthStencil,
+            })
+            .$name("peer-prepass-entities");
+        const both = world.gpu.root
+            .createRenderPipeline({
+                vertex: peerVertex,
+                fragment: peerBoth,
+                targets: {
+                    color: { format: NORMAL_FORMAT },
+                    entity: { format: ENTITY_FORMAT },
+                },
+                depthStencil,
+            })
+            .$name("peer-prepass-both");
+        precompile(world, "peer-prepass", () => [entity, both]);
+        return { entity, both };
+    },
+};
+const PeerPlugin: Plugin = {
+    name: "PeerPrepass",
+    dependencies: [StandardRenderingPlugin, MeshRenderPlugin],
+    initialize(world) {
+        peerBox = world.create();
+        world.add(peerBox, Transform, { scale: [3, 3, 1, 0] });
+        world.add(peerBox, MeshInstance);
+        world.add(peerBox, MeshMaterial, world.resource(Materials).add(StandardMaterial()));
+        peerCameras.entities = camera(world, 0, EntityPrepass);
+        peerCameras.both = camera(world, 0, EntityPrepass, NormalPrepass);
+        world.resource(RenderPhases).push({
+            prepass(world, _eid, view, pass) {
+                if (!view.entities) return;
+                const pipelines = world.resource(PeerPipelines);
+                const pipeline = view.normal ? pipelines.both : pipelines.entity;
+                pass.setPipeline(world.gpu.root.unwrap(pipeline));
+                pass.draw(6);
+            },
+        });
+    },
+    warm(world) {
+        world.resource(PeerPipelines);
+    },
+};
 const subjects = gpuApps(import.meta.path, [
     {
         defaults: false,
@@ -78,6 +198,7 @@ const subjects = gpuApps(import.meta.path, [
             StandardRenderingPlugin,
             MeshRenderPlugin,
             MaterialPlugin(Tinted),
+            MaterialPlugin(Unprepassed),
             {
                 name: "EntityScene",
                 dependencies: [StandardRenderingPlugin, MeshRenderPlugin],
@@ -85,6 +206,7 @@ const subjects = gpuApps(import.meta.path, [
             },
         ],
     },
+    { defaults: false, plugins: [StandardRenderingPlugin, MeshRenderPlugin, PeerPlugin] },
 ]);
 async function entities(world: World, camera: number): Promise<Uint32Array> {
     const target = world.resource(viewTargetsKey).entities.get(camera);
@@ -101,8 +223,9 @@ for (const label of ["entities", "both"] as const)
         expect(await world.gpu.device.popErrorScope()).toBeNull();
         const texels = await entities(world, cameras[label]);
         expect(columns.map((x) => at(texels, x))).toEqual(meshes);
+        expect(at(texels, 16, 25)).toBe(coverage);
         expect(at(texels, 0, 0)).toBe(NO_ENTITY);
-        expect(new Set(texels)).toEqual(new Set([...meshes, NO_ENTITY]));
+        expect(new Set(texels)).toEqual(new Set([...meshes, coverage, NO_ENTITY]));
         expect(world.resource(Views).get(cameras[label])!.entities).not.toBeNull();
     });
 
@@ -142,7 +265,24 @@ test("a camera without EntityPrepass allocates and publishes no entity target", 
         expect(world.resource(Views).get(eid)!.entities).toBeNull();
     }
     expect(targets.depth.get(fresh)!.colorAttachments).toHaveLength(1);
+    expect(targets.depth.get(fresh)!.entityAttachment).toBeNull();
     world.destroy(fresh);
+    world.step(1 / 60);
+
+    // Once no camera holds an entity target, no camera's frame touches the entity map.
+    for (const eid of [cameras.entities, cameras.both]) world.remove(eid, EntityPrepass);
+    world.step(1 / 60);
+    expect(targets.entities.size).toBe(0);
+    const touches = (["get", "has", "delete", "set"] as const).map((method) =>
+        spyOn(targets.entities, method),
+    );
+    try {
+        world.step(1 / 60);
+        expect(touches.map((spy) => spy.mock.calls.length)).toEqual([0, 0, 0, 0]);
+    } finally {
+        for (const spy of touches) spy.mockRestore();
+        for (const eid of [cameras.entities, cameras.both]) world.add(eid, EntityPrepass);
+    }
     world.step(1 / 60);
 });
 
@@ -166,3 +306,30 @@ test("EntityPrepass on an antialiased camera is refused", () => {
     }
     world.step(1 / 60);
 });
+
+test("a recycled eid's first frame clears its old footprint and names its new one", async () => {
+    const { world } = subjects()[0];
+    const old = meshes[0]!;
+    const material = world.get(old, MeshMaterial)!;
+    world.destroy(old);
+    const eid = world.create();
+    expect(eid).toBe(old);
+    world.add(eid, Transform, { translation: [-1.5, 1.5, 0, 0] });
+    world.add(eid, MeshInstance);
+    world.add(eid, MeshMaterial, material);
+    world.step(1 / 60);
+    const texels = await entities(world, cameras.entities);
+    expect(at(texels, 6)).toBe(NO_ENTITY);
+    expect(at(texels, 6, 8)).toBe(eid);
+});
+
+for (const label of ["entities", "both"] as const)
+    test(`a peer prepass draw with no entity hides the entity it occludes (${label})`, async () => {
+        const { world } = subjects()[1];
+        world.gpu.device.pushErrorScope("validation");
+        world.step(1 / 60);
+        expect(await world.gpu.device.popErrorScope()).toBeNull();
+        const texels = await entities(world, peerCameras[label]);
+        expect(at(texels, 10)).toBe(NO_ENTITY);
+        expect(at(texels, 22)).toBe(peerBox);
+    });
