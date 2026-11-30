@@ -180,10 +180,10 @@ Layers run from `engine` outward through `core`, `standard` and `extras`. Depend
 ### Checking a rendering change
 
 - While iterating, run the tests of the modules the change touches and, if it changes what a view draws, one browser subject that shows it
-- The final candidate runs once every `*.test.ts` and `*.node.ts` under `src/core/rendering`, `src/standard/rendering` and `src/extras`, passed explicitly to `bun test`, with the render allocation oracle:
+- The final candidate runs once every `*.test.ts` and `*.node.ts` under `src/core/rendering`, `src/standard/rendering` and `src/extras`, passed explicitly to `bun test`, with `scripts/compile.node.ts`, which holds the exact pipeline counts and labels, and the render allocation oracle:
 
 ```sh
-bun test $(find ./src/core/rendering ./src/standard/rendering ./src/extras \( -name '*.test.ts' -o -name '*.node.ts' \) -print | sort) ./diagnostics/readback-allocation/render.oracle.ts
+bun test $(find ./src/core/rendering ./src/standard/rendering ./src/extras \( -name '*.test.ts' -o -name '*.node.ts' \) -print | sort) ./scripts/compile.node.ts ./diagnostics/readback-allocation/render.oracle.ts
 ```
 
 - A final candidate that changes what an existing view draws also runs that set and every browser subject that reads pixels through `scripts/lavapipe.sh`; one that only adds a pass no existing subject enables runs its own tests there. The script tests software adapters, not hardware qualification, and runs a `git archive` of the given revision, so commit the candidate first
