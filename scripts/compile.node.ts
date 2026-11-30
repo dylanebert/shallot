@@ -117,11 +117,10 @@ for (const antialias of [0, 1]) {
         );
         expect(result.pipelines).toBe(antialias ? 35 : 39);
         expect(result.latePipelines).toBe(0);
+        const prepass = `standard-prepass-StandardMaterial-0-${antialias ? 4 : 1}x`;
         expect(
-            labels.filter(
-                (label) => label === `standard-prepass-StandardMaterial-0-${antialias ? 4 : 1}x`,
-            ),
-        ).toHaveLength(2);
+            labels.filter((label) => label === prepass || label === `${prepass}-normal`).sort(),
+        ).toEqual([prepass, `${prepass}-normal`]);
     });
 }
 
