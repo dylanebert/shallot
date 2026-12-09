@@ -142,7 +142,8 @@ function fixtureTarget() {
             listeners.get(type)?.delete(listener);
         },
         emit(type: string, event: Record<string, unknown> = {}) {
-            for (const listener of listeners.get(type) ?? []) listener({ ...event, type });
+            for (const listener of listeners.get(type) ?? [])
+                listener(Object.assign(Object.create(event), { type }));
         },
         listenerCount() {
             let count = 0;
@@ -256,7 +257,9 @@ function declaredHost(
             event: Record<string, unknown> = {},
             targetCanvas: HTMLCanvasElement = canvas,
         ) {
-            canvasTargets.get(targetCanvas)?.emit(type, { ...event, target: targetCanvas });
+            canvasTargets
+                .get(targetCanvas)
+                ?.emit(type, Object.assign(Object.create(event), { target: targetCanvas }));
         },
         setHidden(value: boolean) {
             hidden = value;
@@ -458,6 +461,39 @@ function replaceGlobal(name: "document" | "window", value: unknown): () => void 
         else Reflect.deleteProperty(globalThis, name);
     };
 }
+
+test("line- and page-mode wheel deltas reach readers in CSS pixels, and a browser's own pixel conversion stands", () => {
+    const fixture = declaredHost();
+    Object.assign(fixture.canvas, { clientHeight: 600 });
+    const world = inputState();
+    const plugin = createBrowserInputPlugin(fixture.host);
+    for (const system of plugin.systems ?? []) world.addSystem(system, plugin.name);
+    // Firefox reports a line-mode notch as pixels once deltaY is read before deltaMode.
+    const firefoxNotch = () => {
+        let mode: number | null = null;
+        return {
+            get deltaMode() {
+                mode ??= 1;
+                return mode;
+            },
+            get deltaY() {
+                mode ??= 0;
+                return mode === 1 ? 3 : 57;
+            },
+            preventDefault() {},
+        };
+    };
+    try {
+        world.step(0);
+        const pointer = world.resource(Devices).pointer;
+        fixture.emitCanvas("wheel", { deltaY: 3, deltaMode: 1, preventDefault() {} });
+        fixture.emitCanvas("wheel", { deltaY: -1, deltaMode: 2, preventDefault() {} });
+        fixture.emitCanvas("wheel", firefoxNotch());
+        expect(pointer.wheel.map(({ delta }) => delta)).toEqual([48, -600, 57]);
+    } finally {
+        world.dispose();
+    }
+});
 
 test("a browser adapter setup exception unwinds its listeners and canvas capture effects", () => {
     const fixture = declaredHost({ failOn: "wheel" });

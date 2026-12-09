@@ -46,7 +46,7 @@ export interface PointerMotion {
     readonly modifiers: number;
 }
 
-/** Pooled wheel movement with event-time provenance; positive delta scrolls down/away.
+/** Pooled wheel movement in CSS pixels with event-time provenance; positive delta scrolls down/away.
  * Bits 0/1/2 of buttons mean left/middle/right; contacts is the held touch count. */
 export interface PointerWheel {
     readonly delta: number;
@@ -84,7 +84,7 @@ export interface Pointer {
     deltaX: number;
     /** vertical pointer movement since the last frame, in CSS pixels */
     deltaY: number;
-    /** wheel movement accumulated this frame; positive scrolls down/away */
+    /** wheel movement in CSS pixels accumulated this frame; positive scrolls down/away */
     scroll: number;
     left: boolean;
     right: boolean;
@@ -580,7 +580,7 @@ export function pointerButtons(world: World, buttons: number, modifiers?: Pointe
     setButton(world, "middle", (buttons & 4) !== 0, modifiers);
 }
 
-/** Accumulate wheel movement; positive scrolls down/away. */
+/** Accumulate wheel movement in CSS pixels; positive scrolls down/away. */
 export function pointerWheel(world: World, delta: number): void {
     const d = record(world);
     if (!d.enabled) return;
@@ -914,6 +914,9 @@ function canvasPosition(
     });
 }
 
+/** CSS pixels per line-mode wheel line, three.js OrbitControls' factor. */
+const WHEEL_LINE_PIXELS = 16;
+
 function createHandlers(a: BrowserAdapter, d: DeviceRecord, world: World): void {
     const { document, window } = a.host;
     a.pointerHover = (e) => {
@@ -1083,7 +1086,16 @@ function createHandlers(a: BrowserAdapter, d: DeviceRecord, world: World): void 
     };
     a.wheel = (e) => {
         if (!a.canvases.has(e.target as HTMLCanvasElement)) return;
-        pointerWheel(world, e.deltaY);
+        // Read deltaY before deltaMode so Firefox keeps its own pixel conversion; line or page
+        // mode still arrives, such as when another listener read deltaMode first.
+        const delta = e.deltaY;
+        const scale =
+            e.deltaMode === 1
+                ? WHEEL_LINE_PIXELS
+                : e.deltaMode === 2
+                  ? (e.target as HTMLCanvasElement).clientHeight
+                  : 1;
+        pointerWheel(world, delta * scale);
         e.preventDefault();
     };
     a.contextMenu = (e) => {
