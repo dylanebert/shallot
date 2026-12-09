@@ -11,7 +11,9 @@ import { gunzipSync } from "node:zlib";
 import { removeTestDirectory } from "./test-directory";
 
 test("the packed package passes size, publint and declaration checks", () => {
-    const MaxUnpackedBytes = 14_432_771;
+    // Sized to red on a 1 MB leak, such as physics oracle fixtures or build output, not to the
+    // measured size: legitimate growth raises it to a round size less than 1 MB above the pack.
+    const MaxUnpackedBytes = 15_400_000;
     const root = resolve(import.meta.dir, "..");
     const manifest = JSON.parse(readFileSync(resolve(root, "package.json"), "utf8"));
     const packageFile = `${manifest.name.replace(/^@/, "").replace("/", "-")}-${manifest.version}.tgz`;
@@ -63,7 +65,7 @@ test("the packed package passes size, publint and declaration checks", () => {
         const size = unpackedSize(tarball);
         if (size > MaxUnpackedBytes)
             throw new Error(
-                `packed tarball unpacked size ${size.toLocaleString()} bytes exceeds ceiling ${MaxUnpackedBytes.toLocaleString()} bytes`,
+                `packed tarball unpacked size ${size.toLocaleString()} bytes exceeds ceiling ${MaxUnpackedBytes.toLocaleString()} bytes: remove a leak, or for legitimate growth raise the ceiling to a round size less than 1,000,000 bytes above the pack`,
             );
         console.log(
             `✓ packed unpacked size ${size.toLocaleString()} bytes (ceiling ${MaxUnpackedBytes.toLocaleString()} bytes)`,
