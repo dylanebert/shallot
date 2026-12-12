@@ -297,11 +297,11 @@ pub extern "C" fn free_manifolds_in_world(world_index: usize, contact: usize) {
     unlock(id);
 }
 #[export_name = "manifoldLayoutPtr"]
-pub extern "C" fn manifold_layout_ptr() -> *const u32 {
+pub extern "C" fn manifold_layout_ptr() -> *const usize {
     manifold_layout_ptr_in_world(crate::regions::active())
 }
 
-pub extern "C" fn manifold_layout_ptr_in_world(world_index: usize) -> *const u32 {
+pub extern "C" fn manifold_layout_ptr_in_world(world_index: usize) -> *const usize {
     unsafe { COLUMNS[world_index].layout.as_ptr() }
 }
 #[export_name = "contactRecordCapacity"]

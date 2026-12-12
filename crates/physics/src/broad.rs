@@ -26,7 +26,7 @@ unsafe fn world(world_index: usize) -> &'static Broad {
     &WORLDS[world_index]
 }
 fn base(world_index: usize, column: usize) -> usize {
-    unsafe { world(world_index).columns.layout[column] as usize }
+    unsafe { world(world_index).columns.layout[column] }
 }
 fn tree_bytes(cap: usize) -> usize {
     if cap == 0 {
@@ -317,11 +317,11 @@ pub unsafe extern "C" fn is_moved(key: u32) -> u32 {
     (node >= 0 && t.nodes[node as usize].flags & crate::dynamic_tree::MOVED != 0) as u32
 }
 #[export_name = "broadLayoutPtr"]
-pub extern "C" fn broad_layout_ptr() -> *const u32 {
+pub extern "C" fn broad_layout_ptr() -> *const usize {
     broad_layout_ptr_in_world(crate::regions::active())
 }
 
-pub extern "C" fn broad_layout_ptr_in_world(world_index: usize) -> *const u32 {
+pub extern "C" fn broad_layout_ptr_in_world(world_index: usize) -> *const usize {
     unsafe {
         for i in 0..3 {
             if world(world_index).owned[i] != 0 {

@@ -2,13 +2,13 @@
 //! Preserve scalar operand order and intermediate rounding without FMA contraction.
 //! Shape bounds commit follows finalize; proxy enlargement runs serially.
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 use crate::body::{
     clear_sim_force_torque, flags::DYNAMIC, read_fin, read_sim, read_state, write_sim_center,
     write_sim_inv_inertia_world, write_sim_rotation, write_sim_transform_p, BODY_ID, CENTER0,
     FLAGS, MIN_EXTENT, ROTATION0, SIM_STRIDE,
 };
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 use crate::col::Col;
 use crate::math::{maxf, minf, Mat3, Transform, Vec3};
 
@@ -115,7 +115,7 @@ pub fn convex_bounds(shape_type: u32, geom: &[f32], xf: Transform) -> [f32; 6] {
 /// # Safety
 /// Resident body records and continuous scratch must be reserved. Only this worker may write
 /// bodies in the requested range, and no worker may grow memory while it runs.
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 pub unsafe fn finalize(
     world_index: usize,
     worker: usize,
@@ -239,7 +239,7 @@ pub unsafe fn finalize(
     }
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 pub(crate) unsafe fn finish_body(
     world_index: usize,
     worker: usize,

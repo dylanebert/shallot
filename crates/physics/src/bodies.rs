@@ -101,7 +101,7 @@ fn base(world_index: usize, column: usize) -> usize {
         if column < 6 {
             crate::solver_set::awake_base(world_index, column)
         } else {
-            world(world_index).columns.layout[column] as usize
+            world(world_index).columns.layout[column]
         }
     }
 }
@@ -233,15 +233,15 @@ pub extern "C" fn body_cap_in_world(world_index: usize) -> usize {
     unsafe { world(world_index).cap }
 }
 #[export_name = "bodyLayoutPtr"]
-pub extern "C" fn body_layout_ptr() -> *const u32 {
+pub extern "C" fn body_layout_ptr() -> *const usize {
     body_layout_ptr_in_world(crate::regions::active())
 }
 
-pub extern "C" fn body_layout_ptr_in_world(world_index: usize) -> *const u32 {
+pub extern "C" fn body_layout_ptr_in_world(world_index: usize) -> *const usize {
     unsafe {
         let w = world_mut(world_index);
         for c in [B_STATE, B_SIM, B_FLAGS] {
-            w.columns.layout[c] = crate::solver_set::awake_base(world_index, c) as u32;
+            w.columns.layout[c] = crate::solver_set::awake_base(world_index, c);
         }
         w.columns.layout.as_ptr()
     }

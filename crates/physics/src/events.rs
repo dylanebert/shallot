@@ -68,10 +68,10 @@ pub struct BodyMove {
     pub fell_asleep: bool,
     pub padding: [u8; 3],
 }
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 pub(crate) use runtime::*;
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 mod runtime {
     use super::*;
     use crate::{bodies, body, geo, manifold_abi::*, manifolds, math::Vec3, regions, shapes};

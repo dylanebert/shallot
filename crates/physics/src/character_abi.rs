@@ -1,6 +1,9 @@
 //! Resident-world adapter for the sample character movement phase.
 use crate::{character::*, math::Vec3};
 use core::mem::MaybeUninit;
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod transition_fixture;
 static mut INPUT: MaybeUninit<Input> = MaybeUninit::uninit();
 static mut OUTPUT: MaybeUninit<Output> = MaybeUninit::uninit();
 #[export_name = "characterInputPtr"]

@@ -133,7 +133,7 @@ pub fn prepare(
 /// # Safety
 /// `slot` must address a joint in `joints` whose bodies are live in the active world, and no other thread
 /// may write that joint or grow memory while this runs.
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 pub unsafe fn prepare_world(
     world_index: usize,
     joints: Col<f32>,

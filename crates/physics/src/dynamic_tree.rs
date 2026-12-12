@@ -774,7 +774,7 @@ impl Tree {
             self.swap[item.1].flags = (self.swap[item.1].flags & !INDEX) | new as u32;
         }
     }
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(any(target_arch = "wasm32", test))]
     pub fn snapshot(&self, out: &mut Vec<u8>) {
         for value in [
             self.nodes.len(),
@@ -817,7 +817,7 @@ impl Tree {
             }
         }
     }
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(any(target_arch = "wasm32", test))]
     pub fn restore(input: &mut &[u8]) -> Self {
         let cap = crate::regions::read_word(input);
         let pc = crate::regions::read_word(input);

@@ -72,7 +72,8 @@ impl World for Transcript {
         )
     }
     fn cast_support(&mut self, _: Vec3, _: Vec3) -> Option<Ground> {
-        // The native sample records movement casts, not speculative Shallot floor probes.
+        // The Box3D sample has no floor probes. character-transition.node.ts compares the
+        // resident solve's real support casts across native and both WASM artifacts.
         None
     }
     fn body(&mut self, shape: u32) -> Body {

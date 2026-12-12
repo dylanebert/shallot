@@ -89,8 +89,7 @@ mod tests {
     }
 }
 
-#[cfg(target_arch = "wasm32")]
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 pub(crate) mod runtime {
     use crate::math::Mat3;
     use crate::solver_set::{AWAKE_SET, DISABLED_SET, FIRST_SLEEPING_SET, STATIC_SET};

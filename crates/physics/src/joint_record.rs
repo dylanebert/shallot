@@ -45,10 +45,10 @@ impl JointRecord {
     };
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 pub use runtime::*;
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 mod runtime {
     use super::JointRecord;
     use crate::regions::{self, Columns, MAX_WORLDS};
@@ -68,10 +68,10 @@ mod runtime {
     static mut WORLDS: [Records; MAX_WORLDS] = [const { Records::EMPTY }; MAX_WORLDS];
 
     pub unsafe fn record(world_index: usize, id: usize) -> &'static JointRecord {
-        &*(WORLDS[world_index].records.layout[0] as usize as *const JointRecord).add(id)
+        &*(WORLDS[world_index].records.layout[0] as *const JointRecord).add(id)
     }
     pub unsafe fn record_mut(world_index: usize, id: usize) -> &'static mut JointRecord {
-        &mut *(WORLDS[world_index].records.layout[0] as usize as *mut JointRecord).add(id)
+        &mut *(WORLDS[world_index].records.layout[0] as *mut JointRecord).add(id)
     }
 
     pub unsafe fn alloc(world_index: usize) -> u32 {
@@ -88,7 +88,7 @@ mod runtime {
                 .reserve(0, w.next * core::mem::size_of::<JointRecord>());
             (id as u32, 1)
         };
-        (w.records.layout[0] as usize as *mut JointRecord)
+        (w.records.layout[0] as *mut JointRecord)
             .add(id as usize)
             .write(JointRecord {
                 generation,
@@ -193,7 +193,7 @@ mod runtime {
     }
 
     pub unsafe extern "C" fn pointer_in_world(world_index: usize) -> usize {
-        WORLDS[world_index].records.layout[0] as usize
+        WORLDS[world_index].records.layout[0]
     }
 
     #[export_name = "jointRecordCount"]

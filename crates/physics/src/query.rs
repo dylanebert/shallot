@@ -58,7 +58,7 @@ pub enum Shape<'a> {
     Hull(HullData<'a>),
     Mesh(Mesh<'a>),
     Height(HeightField<'a>),
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(any(target_arch = "wasm32", test))]
     Compound(crate::compound_query::Compound<'a>),
 }
 
@@ -81,7 +81,7 @@ pub(crate) fn ray_cast_local(shape: &Shape, input: &RayCastInput) -> CastOutput 
         Shape::Hull(s) => ray_cast_hull(s, input),
         Shape::Mesh(s) => ray_cast_mesh(*s, input),
         Shape::Height(s) => ray_cast_height(*s, input),
-        #[cfg(target_arch = "wasm32")]
+        #[cfg(any(target_arch = "wasm32", test))]
         Shape::Compound(s) => crate::compound_query::ray_cast_compound(*s, input),
     }
 }
@@ -138,7 +138,7 @@ pub(crate) fn shape_cast_local(shape: &Shape, input: &ShapeCastInput) -> CastOut
         ),
         Shape::Mesh(s) => shape_cast_mesh(*s, input),
         Shape::Height(s) => shape_cast_height(*s, input),
-        #[cfg(target_arch = "wasm32")]
+        #[cfg(any(target_arch = "wasm32", test))]
         Shape::Compound(s) => crate::compound_query::shape_cast_compound(*s, input),
     }
 }
@@ -174,7 +174,7 @@ pub fn overlap_shape(shape: &Shape, transform: Transform, proxy: ShapeProxy) -> 
         ),
         Shape::Mesh(s) => overlap_mesh(*s, transform, proxy),
         Shape::Height(s) => overlap_height(*s, transform, proxy),
-        #[cfg(target_arch = "wasm32")]
+        #[cfg(any(target_arch = "wasm32", test))]
         Shape::Compound(s) => crate::compound_query::overlap_compound(*s, transform, proxy),
     }
 }
@@ -217,7 +217,7 @@ pub(crate) fn collide_mover_local(
         Shape::Hull(s) => collide_mover_hull(s, mover),
         Shape::Mesh(s) => return collide_mover_mesh(planes, *s, mover),
         Shape::Height(s) => return collide_mover_height(planes, *s, mover),
-        #[cfg(target_arch = "wasm32")]
+        #[cfg(any(target_arch = "wasm32", test))]
         Shape::Compound(s) => {
             return crate::compound_query::collide_mover_compound(planes, *s, mover)
         }

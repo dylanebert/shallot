@@ -71,11 +71,23 @@ pub(crate) unsafe fn geometry(kind: u32, r: &[u32]) -> Shape<'static> {
 pub(crate) unsafe fn shape(world: usize, id: usize) -> (Shape<'static>, i32) {
     active_shape(world, id)
 }
+// The native resident test fixture keeps the high half of its mesh address in an unused lane.
+#[cfg(all(test, target_pointer_width = "64"))]
+pub(crate) const TEST_MESH_ADDRESS_HI: usize = 4;
+
 pub(crate) unsafe fn active_shape(world_index: usize, id: usize) -> (Shape<'static>, i32) {
     let col = crate::shapes::col(world_index);
     let o = id * SHAPE_STRIDE;
     let kind = col.get(o + S_TYPE);
     let r = &crate::shapes::col_slice(world_index)[o + S_GEOM..o + S_GEOM + 7];
+    #[cfg(all(test, target_pointer_width = "64"))]
+    if kind == TY_MESH {
+        let address = ((r[TEST_MESH_ADDRESS_HI] as usize) << 32) | r[0] as usize;
+        return (
+            Shape::Mesh(crate::geo::mesh_view(address as *const u32, vec(r, 1))),
+            col.get(o + S_MATERIAL_COUNT) as i32,
+        );
+    }
     (geometry(kind, r), col.get(o + S_MATERIAL_COUNT) as i32)
 }
 pub(crate) unsafe fn input() -> (&'static [f32], Transform, ShapeProxy<'static>) {

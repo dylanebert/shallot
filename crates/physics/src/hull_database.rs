@@ -25,7 +25,7 @@ struct Database {
     buckets: &'static mut [Bucket],
     metadata: &'static mut [u16],
     count: usize,
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(any(target_arch = "wasm32", test))]
     upload: Vec<u64>,
 }
 impl Database {
@@ -35,7 +35,7 @@ impl Database {
             buckets: &mut [],
             metadata: &mut [],
             count: 0,
-            #[cfg(target_arch = "wasm32")]
+            #[cfg(any(target_arch = "wasm32", test))]
             upload: Vec::new(),
         }
     }
@@ -290,9 +290,9 @@ mod tests {
     }
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 pub use runtime::*;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 mod runtime {
     use super::*;
     use crate::regions::{self, MAX_WORLDS};

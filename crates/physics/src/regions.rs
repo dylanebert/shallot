@@ -168,7 +168,8 @@ impl Buffer {
 
 #[derive(Clone, Copy)]
 pub struct Columns<const N: usize> {
-    pub layout: [u32; N],
+    // Pointers occupy one ABI word on wasm32 and retain their full width in native tests.
+    pub layout: [usize; N],
     buffers: [Buffer; N],
 }
 impl<const N: usize> Columns<N> {
@@ -179,14 +180,14 @@ impl<const N: usize> Columns<N> {
     pub unsafe fn reserve(&mut self, column: usize, bytes: usize) {
         invalidate_views();
         self.buffers[column].reserve(bytes);
-        self.layout[column] = self.buffers[column].ptr as u32;
+        self.layout[column] = self.buffers[column].ptr;
     }
     pub unsafe fn replace_zeroed(&mut self, column: usize, bytes: usize) -> Buffer {
         let old = self.buffers[column];
         let next = Buffer::allocate(bytes);
         (next.ptr as *mut u8).write_bytes(0, bytes);
         self.buffers[column] = next;
-        self.layout[column] = next.ptr as u32;
+        self.layout[column] = next.ptr;
         old
     }
     pub unsafe fn snapshot_prefix(&self, out: &mut Vec<u8>, bytes: [usize; N]) {

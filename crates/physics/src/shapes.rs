@@ -117,7 +117,7 @@ unsafe fn world_mut(id: usize) -> &'static mut Shapes {
     &mut WORLDS[id]
 }
 fn base(world_index: usize) -> usize {
-    unsafe { world(world_index).columns.layout[0] as usize }
+    unsafe { world(world_index).columns.layout[0] }
 }
 pub fn col(world_index: usize) -> Col<'static, u32> {
     unsafe {
@@ -199,11 +199,11 @@ pub extern "C" fn shape_set_active_world(id: u32) {
     regions::select(id);
 }
 #[export_name = "shapeLayoutPtr"]
-pub extern "C" fn shape_layout_ptr() -> *const u32 {
+pub extern "C" fn shape_layout_ptr() -> *const usize {
     shape_layout_ptr_in_world(crate::regions::active())
 }
 
-pub extern "C" fn shape_layout_ptr_in_world(world_index: usize) -> *const u32 {
+pub extern "C" fn shape_layout_ptr_in_world(world_index: usize) -> *const usize {
     unsafe { world(world_index).columns.layout.as_ptr() }
 }
 #[export_name = "shapeCap"]

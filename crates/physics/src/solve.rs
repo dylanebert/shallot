@@ -585,7 +585,7 @@ pub extern "C" fn solve_build_in_world(
             restitution_iterations,
             worker_count: thread_count,
         };
-        SOLVE_PAGES = core::arch::wasm32::memory_size::<0>();
+        SOLVE_PAGES = memory_pages();
         SPLIT_TASK = if SPLIT_ID != -1 {
             SCHEDULER.enqueue(split_task, world_index, 0)
         } else {
@@ -618,6 +618,13 @@ static mut SPLIT_ID: i32 = -1;
 static mut SOLVE_THREADS: usize = 1;
 static mut SPLIT_TASK: Option<usize> = None;
 static mut SOLVE_PAGES: usize = 0;
+
+fn memory_pages() -> usize {
+    #[cfg(target_arch = "wasm32")]
+    return core::arch::wasm32::memory_size::<0>();
+    #[cfg(not(target_arch = "wasm32"))]
+    0
+}
 
 /// One built parallel-for: its partition and phase parameters.
 struct Par {
@@ -653,7 +660,7 @@ pub extern "C" fn parallel_for(kind: u32, count: usize, thread_count: usize) {
         thread_count,
     );
 
-    let pages = core::arch::wasm32::memory_size::<0>();
+    let pages = memory_pages();
     let p = Par {
         kind: job,
         world: crate::regions::active(),
@@ -674,7 +681,7 @@ pub extern "C" fn parallel_for(kind: u32, count: usize, thread_count: usize) {
     // task grows only what it owns, so none moves storage another task reads.
     if job != Job::Contacts && job != Job::Sensors && job != Job::Pairs && !SCHEDULER.faulted() {
         assert_eq!(
-            core::arch::wasm32::memory_size::<0>(),
+            memory_pages(),
             pages,
             "memory grew during scheduled {job:?}"
         );
@@ -743,11 +750,7 @@ pub unsafe fn run_solve(world: usize) {
     SCHEDULER.finish(SPLIT_TASK);
     SPLIT_TASK = None;
     if !SCHEDULER.faulted() {
-        assert_eq!(
-            core::arch::wasm32::memory_size::<0>(),
-            pages,
-            "memory grew during the solver tasks"
-        );
+        assert_eq!(memory_pages(), pages, "memory grew during the solver tasks");
     }
 }
 

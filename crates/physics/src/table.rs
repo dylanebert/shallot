@@ -142,7 +142,7 @@ fn rehash(old: (&[u32], &[u32], &[u32]), new: (&mut [u32], &mut [u32], &mut [u32
         }
     }
 }
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 pub extern "C" fn create_set_in_world(world_index: usize, need: usize) {
     crate::broad::reserve_broad_in_world(world_index, 0, 0, 0, capacity(need));
 }
@@ -151,13 +151,13 @@ pub extern "C" fn create_set_in_world(world_index: usize, need: usize) {
 pub extern "C" fn ensure_set(need: usize) {
     ensure_set_in_world(crate::regions::active(), need)
 }
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 pub extern "C" fn ensure_set_in_world(world_index: usize, need: usize) {
     if crate::broad::set_cap(world_index) == 0 {
         create_set_in_world(world_index, need);
     }
 }
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 unsafe fn resident(world_index: usize) -> &'static mut [Item] {
     core::slice::from_raw_parts_mut(
         crate::broad::set_items(world_index),
@@ -171,7 +171,7 @@ unsafe fn resident(world_index: usize) -> &'static mut [Item] {
 pub unsafe extern "C" fn add_pair(a: u32, b: u32, child: u32) -> u32 {
     unsafe { add_pair_in_world(crate::regions::active(), a, b, child) }
 }
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 /// # Safety
 /// `world_index` must identify a live world, exclusively accessed while its set may grow.
 pub unsafe extern "C" fn add_pair_in_world(world_index: usize, a: u32, b: u32, child: u32) -> u32 {
@@ -196,7 +196,7 @@ pub unsafe extern "C" fn add_pair_in_world(world_index: usize, a: u32, b: u32, c
 pub unsafe extern "C" fn remove_pair(a: u32, b: u32, child: u32) -> u32 {
     unsafe { remove_pair_in_world(crate::regions::active(), a, b, child) }
 }
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 /// # Safety
 /// `world_index` must identify a live world, with no concurrent access to its set.
 pub unsafe extern "C" fn remove_pair_in_world(

@@ -28,18 +28,18 @@ mod aabb;
 mod bitset;
 pub mod body;
 pub mod col;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 mod constraint_graph;
 pub mod contact;
 pub mod contact_spans;
 pub mod contact_wide;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 pub mod continuous;
 pub mod continuous_shape;
 pub mod distance;
 pub mod dynamic_tree;
 pub mod finalize;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 mod geometry_database;
 pub mod height_build;
 pub mod height_query;
@@ -48,13 +48,13 @@ pub mod hull2d;
 mod hull_abi;
 pub mod hull_build;
 pub mod integrate;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 mod island;
 pub mod joint;
 pub mod joint_abi;
 mod joint_layout;
 pub mod joint_sim;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 mod joints;
 pub mod manifold;
 pub mod manifold_abi;
@@ -67,13 +67,13 @@ pub mod narrowphase;
 mod nonconvex_abi;
 pub mod nonconvex_build;
 pub mod parfor;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 mod physics_world;
 pub mod query;
 pub mod recycle;
 mod scheduler;
 mod simd;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 mod solver_set;
 pub mod stages;
 pub mod table;
@@ -101,83 +101,82 @@ mod checked {
     }
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 mod allocation;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 mod arena;
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 mod bodies;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 mod body_mutation;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 mod body_query;
 mod body_record;
 #[cfg(all(target_arch = "wasm32", feature = "box3d-oracle"))]
 mod box3d_oracle;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 mod broad;
 mod callback_work;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 mod callbacks;
 pub mod character;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 mod character_abi;
 mod collision_abi;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 mod compound_query;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 mod contact_layout;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 mod contact_lifecycle;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 mod contact_list;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 mod draw;
 #[cfg(any(target_arch = "wasm32", test))]
 mod events;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 mod explosion;
-#[cfg(target_arch = "wasm32")]
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 mod geo;
 pub mod geometry_read;
 #[cfg(any(target_arch = "wasm32", test))]
 mod hull_database;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 mod joint_creation;
 mod joint_draw;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 mod joint_lifecycle;
 pub mod joint_read;
 mod joint_record;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 mod manifolds;
 mod mover;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 mod pairwork;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 mod query_abi;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 mod regions;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 mod sensor;
 mod shape_geometry;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 mod shape_lifecycle;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 mod shapes;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 mod solve;
 #[cfg(target_arch = "wasm32")]
 mod standalone_manifold;
 #[cfg(target_arch = "wasm32")]
 mod standalone_tree;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 mod treework;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 mod wind;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 mod world_counters;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 mod world_query;

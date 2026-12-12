@@ -1,25 +1,23 @@
 import { expect, test } from "bun:test";
-import { Body, BodyType, PhysicsMeshes, PhysicsPlugin, Shape, ShapeKind } from "../../core/physics";
+import { Body, BodyType, PhysicsPlugin, Shape, ShapeKind } from "../../core/physics";
 import { GlobalTransform, Transform, TransformPlugin } from "../../core/transform";
 import { createApp, Time, World } from "../../engine";
 import { characterScratch } from "./character";
+import { artifacts, transition, transitions, walkTransition } from "./character-transition.fixture";
 import {
     Character,
     CharacterPlugin,
     GroundState,
-    PhysicsWorldDefinition,
     StandardPhysicsPlugin,
     setLinearVelocity,
 } from "./index";
 import { shapeBodyId } from "./kernel/filtercolumns";
-import { artifact } from "./kernel/kernel";
 import { physicsBodyIndex, physicsState } from "./runtime";
 
-async function scene(workerCount?: number) {
+async function scene() {
     const world = new World();
     for (const plugin of [TransformPlugin, PhysicsPlugin, CharacterPlugin])
         for (const registration of plugin.components!) world.registry.register(registration);
-    if (workerCount !== undefined) world.resource(PhysicsWorldDefinition).workerCount = workerCount;
     await StandardPhysicsPlugin.initialize!(world);
     await StandardPhysicsPlugin.warm!(world);
     for (const system of [...StandardPhysicsPlugin.systems!, ...CharacterPlugin.systems!])
@@ -249,104 +247,35 @@ test("walkable floors hold commanded horizontal speed uphill and downhill, but s
     expect(steep.furthest).toBeLessThan(0.05);
 });
 
-function joinedFloors(world: World, before: number, after: number) {
-    const geometry = world.resource(PhysicsMeshes).add({
-        name: "joined floors",
-        vertices: new Float32Array([
-            -4,
-            -4 * before,
-            -2,
-            -4,
-            -4 * before,
-            2,
-            0,
-            0,
-            -2,
-            0,
-            0,
-            2,
-            4,
-            4 * after,
-            -2,
-            4,
-            4 * after,
-            2,
-        ]),
-        indices: new Uint32Array([0, 1, 2, 2, 1, 3, 2, 3, 4, 4, 3, 5]),
-    });
-    const floor = world.create();
-    world.add(floor, Transform);
-    world.add(floor, Body);
-    world.add(floor, Shape, { kind: ShapeKind.Mesh, geometry });
-}
-
-for (const [kernel, workers] of [
-    ["single", 0],
-    ["shared", 2],
-] as const) {
-    for (const edge of ["ramp foot", "crest", "walkable boundary"] as const) {
+for (const [kernel, workers] of artifacts) {
+    for (const edge of transitions) {
         test(`${kernel} kernel follows ${edge}`, async () => {
-            const { world, eid, dispose } = await scene(workers);
-            try {
-                expect(artifact(world)).toBe(kernel);
-                const boundary = edge === "walkable boundary";
-                const before =
-                    edge === "ramp foot" ? 0 : Math.tan((Math.PI / 180) * (boundary ? 29.9 : 30));
-                const after =
-                    edge === "crest" ? 0 : Math.tan((Math.PI / 180) * (boundary ? 30.1 : 30));
-                joinedFloors(world, before, after);
-                const position = world.storage(Transform).translation;
-                const c = world.storage(Character);
-                if (boundary) c.maxSlope.set(eid, Math.PI / 6);
-                c.pogoRest.set(eid, 1 + 0.01 / 0.3);
-                const startX = boundary ? -0.05 : -0.22;
-                const radius = 0.3;
-                const support = (x: number) => {
-                    const left = before * x + radius * Math.hypot(1, before);
-                    const right = after * x + radius * Math.hypot(1, after);
-                    if (edge !== "crest") return Math.max(left, right);
-                    if (x <= -radius * Math.sin(Math.PI / 6)) return left;
-                    if (x >= 0) return right;
-                    return Math.sqrt(radius * radius - x * x);
-                };
-                position.set(eid, startX, 0.5 + support(startX), 0);
-                const samples = [];
-                for (let tick = 0; tick < (boundary ? 1 : 8); ++tick) {
-                    const x = position.x.get(eid);
-                    c.velocity.set(eid, 3.1, 0, 0, 0);
-                    world.tick();
-                    const end = position.x.get(eid);
-                    samples.push({
-                        x: end,
-                        clearance: position.y.get(eid) - 0.5 - support(end),
-                        speed: (end - x) / Time.FIXED_DT,
-                        vy: c.velocity.y.get(eid),
-                        vx: c.velocity.x.get(eid),
-                        state: c.groundState.get(eid),
-                    });
-                }
-                if (boundary) {
-                    const [sample] = samples;
-                    expect(sample.vx).toBeLessThan(3);
-                    expect(sample.speed).toBeLessThan(3);
-                    expect(sample.x).toBeLessThan(0);
-                    expect(sample.state).toBe(GroundState.OnGround);
-                    expect(sample.clearance).toBeGreaterThan(-0.007);
-                    expect(sample.clearance).toBeLessThan(0.02);
-                    // The steep face clips into its tangent, not into the walkable floor's motion.
-                    expect(sample.vy).toBeCloseTo((3.1 * after) / (1 + after * after), 4);
+            const input = transition(edge);
+            const walk = await walkTransition(input, workers);
+            expect(walk.artifact).toBe(kernel);
+            let previousX = Math.fround(input.position[0]);
+            for (const {
+                position: [x, y],
+                velocity: [vx, vy],
+                groundState,
+            } of walk.frames) {
+                const speed = (x - previousX) / input.dt;
+                previousX = x;
+                const clearance = y - 0.5 - input.support(x);
+                expect(groundState).toBe(GroundState.OnGround);
+                expect(clearance).toBeGreaterThan(-0.007);
+                expect(clearance).toBeLessThan(0.02);
+                if (edge === "walkable boundary") {
+                    expect(x).toBeLessThan(0);
+                    expect(vx).toBeLessThan(3);
+                    expect(speed).toBeLessThan(3);
+                    // The steep face clips into its tangent, not into walkable floor motion.
+                    expect(vy).toBeCloseTo((3.1 * input.after) / (1 + input.after ** 2), 4);
                 } else {
-                    for (const sample of samples) expect(Math.abs(sample.vy)).toBeLessThan(0.001);
-                    for (const sample of samples) {
-                        expect(sample.state).toBe(GroundState.OnGround);
-                        expect(Math.abs(sample.speed - 3.1)).toBeLessThan(0.031);
-                        expect(Math.abs(sample.vx - 3.1)).toBeLessThan(0.031);
-                        expect(sample.clearance).toBeGreaterThan(-0.007);
-                        expect(sample.clearance).toBeLessThan(0.02);
-                    }
+                    expect(Math.abs(vy)).toBeLessThan(0.001);
+                    expect(Math.abs(speed - 3.1)).toBeLessThan(0.031);
+                    expect(Math.abs(vx - 3.1)).toBeLessThan(0.031);
                 }
-            } finally {
-                dispose();
             }
         });
     }

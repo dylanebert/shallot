@@ -312,7 +312,7 @@ pub struct MeshStorage {
 }
 
 impl MeshScratch<'_> {
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(any(target_arch = "wasm32", test))]
     pub(crate) unsafe fn from_arena(mut arena: crate::task_memory::Arena, count: usize) -> Self {
         let accepted = arena.span(count);
         let tentative = arena.span(count);
@@ -332,6 +332,8 @@ impl MeshScratch<'_> {
             point_materials: &mut [],
             projected: &mut [],
             consumed: &mut [],
+            #[cfg(not(target_arch = "wasm32"))]
+            output: &mut [],
             materials: &mut [],
         }
     }

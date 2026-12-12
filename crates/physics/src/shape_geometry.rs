@@ -67,8 +67,8 @@ pub(crate) fn capsule_mass(a: Vec3, b: Vec3, r: f32, density: f32) -> MassData {
     }
 }
 
-#[cfg(target_arch = "wasm32")]
-mod wasm {
+#[cfg(any(target_arch = "wasm32", test))]
+mod resident {
     use super::*;
     use crate::finalize::{TY_CAPSULE, TY_COMPOUND, TY_HEIGHT_FIELD, TY_HULL, TY_MESH, TY_SPHERE};
     use crate::{
@@ -425,8 +425,8 @@ mod wasm {
         t
     }
 }
-#[cfg(target_arch = "wasm32")]
-pub(crate) use wasm::{bounds, centroid, extent, finish_geometry_in_world, mass};
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) use resident::{bounds, centroid, extent, finish_geometry_in_world, mass};
 
 #[cfg(test)]
 #[path = "shape_geometry_tests.rs"]
