@@ -33,7 +33,7 @@ export const GroundState = { InAir: 0, OnGround: 1, OnSteepGround: 2 } as const;
 export const Character = component(
     "Character",
     {
-        /** World-space meters per second. */
+        /** World-space meters per second. When grounded with no vertical motion relative to the floor, horizontal motion follows walkable slopes without losing horizontal speed. Ramp rise or fall is not written back as velocity. */
         velocity: vec3,
         groundState: u32,
         /** World-space unit normal at the pogo ray hit, or zero in air. */

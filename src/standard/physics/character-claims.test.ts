@@ -180,6 +180,67 @@ test("a sideways-moving kinematic platform reports velocity but does not carry t
     }
 });
 
+test("walkable floors hold commanded horizontal speed uphill and downhill, but steep ground blocks", async () => {
+    const speed = 3.1;
+    const ticks = 60;
+    const samples = [];
+    for (const degrees of [0, -15, 15, -30, 30, 44, 60]) {
+        const { world, eid, dispose } = await scene();
+        try {
+            const angle = (degrees * Math.PI) / 180;
+            const slope = world.create();
+            world.add(slope, Transform, {
+                translation: [0.5 * Math.sin(angle), -0.5 * Math.cos(angle), 0],
+                rotation: [0, 0, Math.sin(angle / 2), Math.cos(angle / 2)],
+            });
+            world.add(slope, Body);
+            world.add(slope, Shape, { scale: [40, 1, 40, 0] });
+            const position = world.storage(Transform).translation;
+            position.set(eid, 0, 0.55 + 0.3 / Math.cos(angle), 0);
+            const c = world.storage(Character);
+            c.pogoRest.set(eid, 1 + 0.05 / 0.3);
+            c.steepWalls.set(eid, 1);
+            const startY = position.y.get(eid);
+            let grounded = 0;
+            let maxError = 0;
+            let furthest = 0;
+            for (let tick = 0; tick < ticks; ++tick) {
+                const x = position.x.get(eid);
+                c.velocity.set(eid, speed, 0, 0, 0);
+                world.tick();
+                if (c.groundState.get(eid) === GroundState.OnGround) ++grounded;
+                furthest = Math.max(furthest, position.x.get(eid));
+                maxError = Math.max(
+                    maxError,
+                    Math.abs((position.x.get(eid) - x) / Time.FIXED_DT - speed),
+                    Math.abs(c.velocity.x.get(eid) - speed),
+                );
+            }
+            samples.push({
+                grounded,
+                maxError,
+                speed: position.x.get(eid) / (ticks * Time.FIXED_DT),
+                heightError: position.y.get(eid) - startY - position.x.get(eid) * Math.tan(angle),
+                furthest,
+                state: c.groundState.get(eid),
+            });
+        } finally {
+            dispose();
+        }
+    }
+    const flat = samples[0].speed;
+    expect(Math.abs(flat - speed)).toBeLessThan(speed * 0.01);
+    for (const sample of samples.slice(0, -1)) {
+        expect(sample.grounded).toBe(ticks);
+        expect(Math.abs(sample.speed - flat)).toBeLessThan(flat * 0.01);
+        expect(sample.maxError).toBeLessThan(flat * 0.01);
+        expect(Math.abs(sample.heightError)).toBeLessThan(0.1);
+    }
+    const steep = samples.at(-1)!;
+    expect(steep.state).toBe(GroundState.OnSteepGround);
+    expect(steep.furthest).toBeLessThan(0.05);
+});
+
 async function walkInto(stepHeight: number, steepWalls: number): Promise<number> {
     const { world, eid, dispose } = await scene();
     try {

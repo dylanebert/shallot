@@ -124,7 +124,10 @@ pub fn run(world: &mut impl World, input: &Input) -> Output {
             .max((ground_center.z as f64).abs())
         * ((up.x as f64).abs() + (up.y as f64).abs() + (up.z as f64).abs())
         / input.dt as f64;
-    if ground.is_none() || input.velocity.sub(out.ground_velocity).dot(up) as f64 > residue {
+    let relative_up_speed = input.velocity.sub(out.ground_velocity).dot(up) as f64;
+    let mut floor_speed = 0.0;
+    let mut following_floor = false;
+    if ground.is_none() || relative_up_speed > residue {
         out.pogo = 0.0;
         out.ground_velocity = Vec3::ZERO;
     } else if let Some(hit) = ground {
@@ -136,11 +139,28 @@ pub fn run(world: &mut impl World, input: &Input) -> Output {
         };
         let length = hit.fraction * ray_length;
         out.pogo = spring_damper(4.0, 0.7, length - rest, out.pogo, input.dt);
+        let normal_up = hit.normal.dot(up);
+        let horizontal = input.velocity.mul_sub(input.velocity.dot(up), up);
+        if out.ground_state == 1
+            && relative_up_speed >= -residue
+            && normal_up > 0.0
+            && normal_up < 1.0
+            && horizontal.length_sq() > 0.0
+        {
+            // Follow the floor along the ramp without projecting away horizontal travel.
+            let ramp_speed = -hit.normal.dot(horizontal) / normal_up;
+            let lower_center = hit.normal.dot(center2.sub(center1)).min(0.0);
+            let clearance = length + (lower_center - input.radius) / normal_up;
+            // A low pogo rest length can lie inside the floor on a slope.
+            out.pogo = out.pogo.max(-clearance / input.dt);
+            floor_speed = ramp_speed;
+            following_floor = true;
+        }
     }
     let target = input
         .position
         .mul_add(input.dt, input.velocity)
-        .mul_add(input.dt * out.pogo, up);
+        .mul_add(input.dt * (out.pogo + floor_speed), up);
     let mut planes = [CollisionPlane {
         plane: Plane {
             normal: Vec3::ZERO,
@@ -164,7 +184,14 @@ pub fn run(world: &mut impl World, input: &Input) -> Output {
     for _ in 0..5 {
         count = world.collide(out.position, center1, center2, input.radius, &mut contacts);
         for i in 0..count {
-            planes[i].plane = contacts[i].plane;
+            let contact = contacts[i];
+            planes[i].plane = contact.plane;
+            // Ramp lift is positional, not persistent vertical velocity or a jump.
+            planes[i].clip_velocity = u32::from(
+                !following_floor
+                    || contact.shape != out.ground_shape
+                    || contact.plane.normal.dot(out.normal) < 0.9999,
+            );
         }
         plane_count = count;
         if input.steep != 0 {
