@@ -39,6 +39,7 @@ pub trait World {
         contacts: &mut [Contact; 8],
     ) -> usize;
     fn cast(&mut self, position: Vec3, delta: Vec3) -> f32;
+    fn cast_support(&mut self, position: Vec3, delta: Vec3) -> Option<Ground>;
     fn body(&mut self, shape: u32) -> Body;
     fn impulse(&mut self, body: u32, impulse: Vec3, point: Vec3);
 }
@@ -125,8 +126,8 @@ pub fn run(world: &mut impl World, input: &Input) -> Output {
         * ((up.x as f64).abs() + (up.y as f64).abs() + (up.z as f64).abs())
         / input.dt as f64;
     let relative_up_speed = input.velocity.sub(out.ground_velocity).dot(up) as f64;
-    let mut floor_speed = 0.0;
-    let mut following_floor = false;
+    let horizontal = input.velocity.mul_sub(input.velocity.dot(up), up);
+    let walking = relative_up_speed.abs() <= residue && horizontal.length_sq() > 0.0;
     if ground.is_none() || relative_up_speed > residue {
         out.pogo = 0.0;
         out.ground_velocity = Vec3::ZERO;
@@ -139,28 +140,14 @@ pub fn run(world: &mut impl World, input: &Input) -> Output {
         };
         let length = hit.fraction * ray_length;
         out.pogo = spring_damper(4.0, 0.7, length - rest, out.pogo, input.dt);
-        let normal_up = hit.normal.dot(up);
-        let horizontal = input.velocity.mul_sub(input.velocity.dot(up), up);
-        if out.ground_state == 1
-            && relative_up_speed >= -residue
-            && normal_up > 0.0
-            && normal_up < 1.0
-            && horizontal.length_sq() > 0.0
-        {
-            // Follow the floor along the ramp without projecting away horizontal travel.
-            let ramp_speed = -hit.normal.dot(horizontal) / normal_up;
-            let lower_center = hit.normal.dot(center2.sub(center1)).min(0.0);
-            let clearance = length + (lower_center - input.radius) / normal_up;
-            // A low pogo rest length can lie inside the floor on a slope.
-            out.pogo = out.pogo.max(-clearance / input.dt);
-            floor_speed = ramp_speed;
-            following_floor = true;
-        }
     }
-    let target = input
+    let horizontal_delta = horizontal.scale(input.dt);
+    let mut target = input
         .position
         .mul_add(input.dt, input.velocity)
-        .mul_add(input.dt * (out.pogo + floor_speed), up);
+        .mul_add(input.dt * out.pogo, up);
+    let mut support = None;
+    let mut ramp_rise = 0.0;
     let mut planes = [CollisionPlane {
         plane: Plane {
             normal: Vec3::ZERO,
@@ -181,17 +168,56 @@ pub fn run(world: &mut impl World, input: &Input) -> Output {
     let mut contacts = [empty; 8];
     let mut count = 0;
     let mut plane_count = 0;
-    for _ in 0..5 {
+    for pass in 0..5 {
         count = world.collide(out.position, center1, center2, input.radius, &mut contacts);
+        if pass == 0 && walking && out.ground_state == 1 && cos_slope > 0.0 {
+            // Sweep for capsule support at both ends. The pogo ray alone cannot see a ramp
+            // under the capsule's leading edge or the rounded path over a crest.
+            let max_grade = ((1.0 - cos_slope * cos_slope).sqrt() / cos_slope) as f32;
+            let max_rise = horizontal_delta.length() * max_grade;
+            let lift = max_rise + 0.02;
+            let reach = ray_length + 2.0 * lift;
+            let origin = input.position.mul_add(lift, up);
+            let down = up.scale(-reach);
+            if let (Some(start), Some(end)) = (
+                world.cast_support(origin, down),
+                world.cast_support(origin.add(horizontal_delta), down),
+            ) {
+                let start_up = start.normal.dot(up) as f64;
+                let end_up = end.normal.dot(up) as f64;
+                let rise = (start.fraction - end.fraction) * reach;
+                if start_up >= cos_slope
+                    && end_up >= cos_slope
+                    && (start_up < 1.0 || end_up < 1.0)
+                    && rise.abs() <= max_rise + 0.005
+                {
+                    let clearance = start.fraction * reach - lift;
+                    out.pogo = out.pogo.max(-clearance / input.dt);
+                    target = input
+                        .position
+                        .mul_add(input.dt, input.velocity)
+                        .mul_add(input.dt * out.pogo + rise, up);
+                    support = Some((start, end));
+                    ramp_rise = rise;
+                }
+            }
+        }
         for i in 0..count {
             let contact = contacts[i];
             planes[i].plane = contact.plane;
             // Ramp lift is positional, not persistent vertical velocity or a jump.
-            planes[i].clip_velocity = u32::from(
-                !following_floor
-                    || contact.shape != out.ground_shape
-                    || contact.plane.normal.dot(out.normal) < 0.9999,
-            );
+            let on_ramp = walking
+                && out.ground_state == 1
+                && contact.plane.normal.dot(up) as f64 >= cos_slope
+                && {
+                    let matches = |floor: Ground| {
+                        contact.shape == floor.shape
+                            && contact.plane.normal.dot(floor.normal) >= 0.9999
+                    };
+                    ground.is_some_and(matches)
+                        || support.is_some_and(|(start, end)| matches(start) || matches(end))
+                };
+            planes[i].clip_velocity = u32::from(!on_ramp);
         }
         plane_count = count;
         if input.steep != 0 {
@@ -212,13 +238,27 @@ pub fn run(world: &mut impl World, input: &Input) -> Output {
                     ),
                     offset: (contact.plane.offset as f64 / length) as f32,
                 };
+                planes[plane_count].clip_velocity = 1;
                 plane_count += 1;
             }
         }
-        let (delta, iterations) =
-            mover::solve(target.sub(out.position), &mut planes[..plane_count]);
+        let remaining = target.sub(out.position);
+        let (mut delta, iterations) = mover::solve(remaining, &mut planes[..plane_count]);
         out.passes += 1;
         out.iterations += iterations;
+        if ramp_rise != 0.0 {
+            // Do not spend ramp rise on horizontal travel stopped by a wall.
+            let blocked = remaining.sub(delta).dot(horizontal_delta);
+            if blocked > 0.005 * horizontal_delta.length() {
+                let fraction = (blocked / horizontal_delta.length_sq()).min(1.0);
+                let (limited, iterations) = mover::solve(
+                    remaining.mul_sub(fraction * ramp_rise, up),
+                    &mut planes[..plane_count],
+                );
+                delta = limited;
+                out.iterations += iterations;
+            }
+        }
         let fraction = world.cast(out.position, delta);
         let delta = delta.scale(fraction);
         out.position = out.position.add(delta);

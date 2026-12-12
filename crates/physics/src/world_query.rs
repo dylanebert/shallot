@@ -213,6 +213,14 @@ pub extern "C" fn run(world: usize, operation: u32, user_callback: u32) {
 }
 
 pub extern "C" fn run_in_world(world: usize, operation: u32, user_callback: u32) {
+    run_query(world, operation, user_callback, false);
+}
+
+pub(crate) fn run_support_cast(world: usize) {
+    run_query(world, 6, 0, true);
+}
+
+fn run_query(world: usize, operation: u32, user_callback: u32, support_cast: bool) {
     unsafe {
         let header = HEADER;
         let exclude_body = matches!(operation, 3 | 5 | 6) && header[19] != 0;
@@ -359,7 +367,9 @@ pub extern "C" fn run_in_world(world: usize, operation: u32, user_callback: u32)
                 if !output.hit || ((operation == 3 || operation == 6) && output.fraction == 0.0) {
                     return clip;
                 }
-                if (user_callback != 0 && operation != 6) || operation == 3 {
+                if support_cast {
+                    write_cast(&output, result.add(4), 0);
+                } else if (user_callback != 0 && operation != 6) || operation == 3 {
                     let material_count = shape_material_count(world as u32, id as u32);
                     write_cast(
                         &output,
@@ -378,7 +388,7 @@ pub extern "C" fn run_in_world(world: usize, operation: u32, user_callback: u32)
                 if (0.0..=1.0).contains(&value) {
                     fraction = value;
                 }
-                if operation == 3 {
+                if operation == 3 || support_cast {
                     result.write(shape_id as u32);
                 }
                 value
