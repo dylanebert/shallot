@@ -13,5 +13,8 @@ for manifest in crates/*/Cargo.toml; do
     # The other crates build WASM libraries.
     if [ "$crate" != crates/native ]; then
         cargo clippy -p "$package" --lib --target wasm32-unknown-unknown -- -D warnings
+        # MSVC's link.exe resolves every symbol before dropping dead code, so a native test that reaches an
+        # unresolved wasm import fails only on Windows; ld64 and GNU ld strip it first. Keeping dead code models it.
+        RUSTFLAGS="-C link-dead-code" CARGO_TARGET_DIR=target/link-dead-code cargo test -p "$package" --no-run
     fi
 done
