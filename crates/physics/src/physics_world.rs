@@ -256,10 +256,14 @@ pub unsafe extern "C" fn solve_build_in_world(
     );
 }
 
+#[cfg(target_arch = "wasm32")]
 #[link(wasm_import_module = "env")]
 extern "C" {
     fn now(output: *mut f64);
 }
+// Without a host clock, profile timings read zero.
+#[cfg(not(target_arch = "wasm32"))]
+unsafe fn now(_output: *mut f64) {}
 pub(crate) fn ticks() -> f64 {
     let mut value = 0.0;
     unsafe { now(&mut value) };

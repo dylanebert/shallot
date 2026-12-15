@@ -3,9 +3,16 @@ use crate::body::flags::{ENLARGE_BOUNDS, IS_BULLET, IS_FAST};
 use crate::body::{BODY_ID, FLAGS, SIM_STRIDE};
 use crate::regions::Buffer;
 static mut SCRATCH: [Buffer; 64] = [Buffer::EMPTY; 64];
+#[cfg(target_arch = "wasm32")]
 #[link(wasm_import_module = "env")]
 extern "C" {
     fn queryCallback(kind: u32, shape: u32, data: u32, count: u32) -> f32;
+}
+// Without a host, every query continues, as in `world_query::callback`.
+#[cfg(not(target_arch = "wasm32"))]
+#[allow(non_snake_case)]
+unsafe fn queryCallback(_kind: u32, _shape: u32, _data: u32, _count: u32) -> f32 {
+    1.0
 }
 #[export_name = "reserveTreeWork"]
 pub extern "C" fn reserve(depth: usize, words: usize) -> *mut u32 {

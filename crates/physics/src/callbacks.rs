@@ -36,9 +36,16 @@ pub unsafe fn filter_enabled(world: usize) -> bool {
     FILTER[world]
 }
 
+#[cfg(target_arch = "wasm32")]
 #[link(wasm_import_module = "env")]
 extern "C" {
     fn collisionCallback(kind: u32, a: usize, b: usize, data: *const f32) -> bool;
+}
+// Without a host, every pair is kept.
+#[cfg(not(target_arch = "wasm32"))]
+#[allow(non_snake_case)]
+unsafe fn collisionCallback(_kind: u32, _a: usize, _b: usize, _data: *const f32) -> bool {
+    true
 }
 
 pub unsafe fn filter_needed(world: usize, a: usize, b: usize) -> bool {
