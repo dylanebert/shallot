@@ -65,8 +65,10 @@ async function expectCopyFeedback(page: Page, button: Locator) {
     await expect(announcement).toHaveCount(1);
     await expect(announcement).toHaveAttribute("role", "status");
     await expect(announcement).toHaveCSS("clip-path", "inset(50%)");
+    await page.clock.runFor(1501);
     await expect(button.locator("svg")).toHaveAttribute("data-icon", "copy");
     await expect(announcement).toHaveCount(0);
+    await page.clock.resume();
 }
 
 async function expectProfilerToggle(page: Page, advance: () => Promise<void>) {
@@ -450,6 +452,8 @@ for (const phone of [false, true]) {
             const host = await server();
             try {
                 await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+                // Install for both tabs before holdFrames wraps requestAnimationFrame.
+                await page.clock.install();
                 const twoMembers = "#players li:nth-child(2) .member";
                 const leaderFrames = await holdFrames(page, twoMembers);
                 await page.goto(host.address);
@@ -460,6 +464,7 @@ for (const phone of [false, true]) {
                 await expect(codeButton).toHaveAttribute("title", "Copy room code");
                 const code = await codeButton.innerText();
                 await expect(codeButton).toHaveAccessibleDescription(code);
+                await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
                 await use(codeButton);
                 expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(code);
                 await expectCopyFeedback(page, page.locator("#copy"));
@@ -527,6 +532,7 @@ for (const phone of [false, true]) {
                 expect(actions.x).toBeGreaterThan(seat.x + seat.width);
                 if (phone) await touchTargets(friend);
                 await friend.evaluate(() => navigator.clipboard.writeText(""));
+                await friend.clock.pauseAt((await friend.evaluate(() => Date.now())) + 1000);
                 await use(fallback);
                 expect(await friend.evaluate(() => navigator.clipboard.readText())).toBe(code);
                 await expect(fallback).toBeHidden();
