@@ -344,9 +344,8 @@ function compactMetaScratch(world: World, count: number): Uint32Array {
 
 /**
  * Writes selected combo view slots and their original indices into `slots` and `indices`.
- * An unselected or missing combo view is skipped and warns once per episode until a clean frame.
- * Returns the valid prefix length; callers must compact
- * faceVP/comboMeta by the same indices to preserve dense combo addressing.
+ * Unselected views are skipped silently. Missing views warn once until a call finds none.
+ * Returns the valid prefix length; callers compact faceVP/comboMeta by the same indices.
  */
 export function comboViewSlots(
     world: World,
@@ -360,13 +359,14 @@ export function comboViewSlots(
     let missed = 0;
     for (let c = 0; c < combos.length; c++) {
         const view = world.resource(Views).get(combos[c]);
-        if (view && view.slot < MAX_SLOTS) {
-            slots[count] = view.slot;
-            indices[count] = c;
-            count++;
-        } else {
+        if (!view) {
             missed++;
+            continue;
         }
+        if (view.slot >= MAX_SLOTS) continue;
+        slots[count] = view.slot;
+        indices[count] = c;
+        count++;
     }
     if (missed > 0) {
         if (!_atlasState.comboMissWarned) {
