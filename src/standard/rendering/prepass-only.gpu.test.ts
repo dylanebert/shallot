@@ -112,10 +112,12 @@ struct Sample { depth: u32, normal: u32, baseColor: array<u32, 4> }
     };
 }
 
+const BlendParameters = d.struct({ opacity: d.f32 });
+const blendValues = { opacity: 0.75 };
 const BlendReader = materialType({
     name: "PrepassOnlyBlendReader",
-    parameters: d.struct({ opacity: d.f32 }),
-    defaults: { opacity: 0.75 },
+    parameters: BlendParameters,
+    defaults: blendValues,
     readsPrepass: { depth: true },
     fragment: (ctx) => {
         "use gpu";
@@ -141,7 +143,7 @@ const subject = gpuScene(
         world.add(
             blend,
             MeshMaterial,
-            world.resource(BlendReader).add({}, { alphaMode: AlphaMode.Blend }),
+            world.resource(BlendReader).add(blendValues, { alphaMode: AlphaMode.Blend }),
         );
         const background = registerBackground(world, {
             name: "PrepassOnlyBackground",
