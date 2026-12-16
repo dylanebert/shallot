@@ -145,6 +145,10 @@ export {
 
 const SLOT_FLOATS = VIEW_BYTES / 4;
 const CAMERAS = [Camera];
+
+function cameraIsActive(world: World, eid: number): boolean {
+    return world.storage(Camera).active.get(eid) !== 0;
+}
 const GLOBAL_TRANSFORM_PASS: GPUComputePassDescriptor = {};
 function basisColumn(world: Float32Array, base: number, out: Float32Array, at: number): void {
     const x = world[base];
@@ -385,7 +389,7 @@ export function initialStackedViews(world: World): ViewSlot[] {
     const eids: number[] = [];
     const views: ViewSlot[] = [];
     for (const [eid, view] of world.resource(Views)) {
-        if (!world.has(eid, Camera) || !view.target) continue;
+        if (!view.target || !world.has(eid, Camera) || !cameraIsActive(world, eid)) continue;
         eids.push(eid);
         views.push(view);
     }
@@ -405,9 +409,8 @@ export const PrepareViewsSystem: System = {
         pruneViews(world);
         const frame = world.resource(renderFrameKey);
         let count = 0;
-        const active = world.storage(Camera).active;
         for (const eid of world.query(CAMERAS)) {
-            if (!active.get(eid)) continue;
+            if (!cameraIsActive(world, eid)) continue;
             const view = bindCamera(eid, world);
             if (!view || (!view.context && !view.texture)) continue;
             frame.targetEids[count] = eid;
@@ -453,7 +456,6 @@ export const BeginFrameSystem: System = {
         const targetViews = _renderFrame.targetViews;
         // Presenting views own the low uniform slots; depth-only views stack above them in the
         // fixed cull-table tail. These scratch arrays are retained by renderFrameKey across frames.
-        const active = world.storage(Camera).active;
         for (const eid of world.query(CAMERAS)) {
             const view = world.resource(Views).get(eid);
             if (!view) continue;
@@ -462,7 +464,7 @@ export const BeginFrameSystem: System = {
             view.present = null;
             view.canvasTexture = undefined;
             view.slot = MAX_SLOTS;
-            if (!active.get(eid) || view.context || view.texture) continue;
+            if (view.context || view.texture || !cameraIsActive(world, eid)) continue;
             sizeView(world, eid, view);
             if (view.width === 0 || view.height === 0) continue;
             _renderFrame.depthOnlyEids[depthOnly] = eid;
