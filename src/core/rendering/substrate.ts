@@ -405,7 +405,9 @@ export const PrepareViewsSystem: System = {
         pruneViews(world);
         const frame = world.resource(renderFrameKey);
         let count = 0;
+        const active = world.storage(Camera).active;
         for (const eid of world.query(CAMERAS)) {
+            if (!active.get(eid)) continue;
             const view = bindCamera(eid, world);
             if (!view || (!view.context && !view.texture)) continue;
             frame.targetEids[count] = eid;
@@ -451,6 +453,7 @@ export const BeginFrameSystem: System = {
         const targetViews = _renderFrame.targetViews;
         // Presenting views own the low uniform slots; depth-only views stack above them in the
         // fixed cull-table tail. These scratch arrays are retained by renderFrameKey across frames.
+        const active = world.storage(Camera).active;
         for (const eid of world.query(CAMERAS)) {
             const view = world.resource(Views).get(eid);
             if (!view) continue;
@@ -458,7 +461,7 @@ export const BeginFrameSystem: System = {
             view.framebufferFormat = undefined;
             view.present = null;
             view.canvasTexture = undefined;
-            if (view.context || view.texture) continue;
+            if (!active.get(eid) || view.context || view.texture) continue;
             sizeView(world, eid, view);
             if (view.width === 0 || view.height === 0) continue;
             _renderFrame.depthOnlyEids[depthOnly] = eid;

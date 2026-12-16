@@ -47,6 +47,9 @@ export const Camera = component(
     {
         /** a {@link CameraMode}: perspective (0) or orthographic (1) projection */
         mode: u32,
+        /** 0 omits this camera from rendering and target order, leaving its target untouched by
+         * this camera. Set to 1 (default) to render on the next frame. */
+        active: u32,
         /** field of view in degrees (perspective mode) */
         fov: f32,
         /** Near-plane distance in world units; may be negative for an orthographic camera. */
@@ -65,6 +68,7 @@ export const Camera = component(
     {
         defaults: () => ({
             mode: CameraMode.Perspective,
+            active: 1,
             fov: 60,
             near: 0.1,
             far: 1000,
