@@ -240,6 +240,17 @@ function createStandardRendererState(): StandardRendererState {
 export const StandardRenderer = component("StandardRenderer", {});
 
 /**
+ * Keep standard's draws in the camera's requested prepass, but omit its opaque, background and
+ * blended draws from the main pass. The main pass still clears and runs other renderers' records.
+ * This marker does not request a prepass on its own.
+ */
+export const PrepassOnly = component("PrepassOnly", {}, { requires: [StandardRenderer] });
+
+function recordsMainPass(world: World, eid: number): boolean {
+    return world.has(eid, StandardRenderer) && !world.has(eid, PrepassOnly);
+}
+
+/**
  * select a StandardRenderer camera's backdrop: the {@link Backgrounds} recipe drawn behind the scene as a fullscreen
  * view-ray → color fill on the un-rendered pixels. Without it the camera shows the flat `Camera.clearColor`
  * (the opt-in fallback). The recipe is registered in code with `registerBackground`; this picks one per
@@ -970,7 +981,7 @@ const transparentPlacement = new Float32Array(12);
 /** Queue one standard item per visible blended MeshInstance, not per GPU-compacted pair. */
 function queueTransparent(world: World, eid: number, view: View, phase: TransparentPhase): void {
     const buffers = world.resource(MeshDrawBuffers);
-    if (!world.has(eid, StandardRenderer) || !buffers.transparentEids) return;
+    if (!recordsMainPass(world, eid) || !buffers.transparentEids) return;
     const state = world.resource(standardRendererStateKey);
     const meshRegistry = world.resource(Meshes);
     const meshCount = world.resource(meshResourcesKey).meshes.capacity;
@@ -1115,7 +1126,7 @@ function prepareTransparent(
     phase: TransparentPhase,
     renderer: number,
 ): void {
-    if (!world.has(eid, StandardRenderer)) return;
+    if (!recordsMainPass(world, eid)) return;
     const state = world.resource(standardRendererStateKey);
     const draws = world.resource(MeshDrawBuffers);
     const eids = draws.transparentEids;
@@ -1446,7 +1457,7 @@ export const StandardRenderingPlugin: Plugin = {
     },
     name: "StandardRendering",
     recovery: recoverTransparentTransformHistory,
-    components: [StandardRenderer, CameraBackground, ShadowCamera],
+    components: [StandardRenderer, PrepassOnly, CameraBackground, ShadowCamera],
     systems: [
         EnrollTransparentTransformHistorySystem,
         PrepareTransparentTransformHistorySystem,
@@ -1474,7 +1485,8 @@ export const StandardRenderingPlugin: Plugin = {
         world.resource(DepthPrepassRequests).push((world, eid) => requests(world, eid, "depth"));
         world.resource(NormalPrepassRequests).push((world, eid) => requests(world, eid, "normal"));
         world.resource(prepassTextures).requested = (world, eid) =>
-            requests(world, eid, "depth") || requests(world, eid, "normal");
+            recordsMainPass(world, eid) &&
+            (requests(world, eid, "depth") || requests(world, eid, "normal"));
         world.resource(RenderPhases).push({
             prepass(world, eid, view, pass) {
                 if (!world.has(eid, StandardRenderer)) return;
@@ -1482,7 +1494,7 @@ export const StandardRenderingPlugin: Plugin = {
                 renderPrepass(world, eid, view, state.frameDraws, state.frameCount, pass);
             },
             opaque(world, eid, view, pass) {
-                if (!world.has(eid, StandardRenderer)) return;
+                if (!recordsMainPass(world, eid)) return;
                 const state = world.resource(standardRendererStateKey);
                 renderColor(
                     world,
