@@ -2,7 +2,7 @@ import { expect, setDefaultTimeout, test } from "bun:test";
 import { TIMEOUT } from "@dylanebert/shallot/testing";
 import { gpuApps } from "../../../scripts/gpu.fixture";
 import { Transform } from "../transform";
-import { attachTexture, Camera, captureTexture, CorePipelinePlugin } from "./index";
+import { attachTexture, Camera, CorePipelinePlugin, captureTexture } from "./index";
 
 setDefaultTimeout(TIMEOUT.gpu);
 const subjects = gpuApps(import.meta.path, [{ defaults: false, plugins: [CorePipelinePlugin] }]);
