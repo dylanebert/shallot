@@ -1,0 +1,2 @@
+stage: 1
+finding: src/core/rendering/substrate.ts:388: initialStackedViews still includes inactive cameras when ordering shared targets for pipeline warm-up. With an initially inactive lower camera and one active camera on the same target at default order, it emits a false Camera.order tie warning (line 369) and returns the only active camera as a stacked overlay (index 1), although draw correctly treats it as the sole bottom camera. The live toggle regression does not exercise initial ordering.
