@@ -22,13 +22,17 @@ import {
     BackgroundContext,
     backgroundLayout,
     CameraBackground,
+    MaterialPlugin,
+    materialType,
     PrepassOnly,
+    prepassDepth,
     registerBackground,
     StandardRenderer,
     StandardRenderingPlugin,
 } from "./index";
 import { AlphaMode, Materials, MeshMaterial, StandardMaterial } from "./material";
 import { MeshRenderPlugin } from "./mesh-render";
+import { prepassTextures } from "./prepass-textures";
 
 setDefaultTimeout(TIMEOUT.gpu);
 const size = 16;
@@ -108,9 +112,23 @@ struct Sample { depth: u32, normal: u32, baseColor: array<u32, 4> }
     };
 }
 
+const BlendReader = materialType({
+    name: "PrepassOnlyBlendReader",
+    parameters: d.struct({ opacity: d.f32 }),
+    defaults: { opacity: 0.75 },
+    readsPrepass: { depth: true },
+    fragment: (ctx) => {
+        "use gpu";
+        return d.vec4f(1, 1, prepassDepth(ctx.fragCoord), ctx.parameters.opacity);
+    },
+});
+
 const subject = gpuScene(
     import.meta.path,
-    { defaults: false, plugins: [StandardRenderingPlugin, MeshRenderPlugin] },
+    {
+        defaults: false,
+        plugins: [StandardRenderingPlugin, MeshRenderPlugin, MaterialPlugin(BlendReader)],
+    },
     (world) => {
         const materials = world.resource(Materials);
         const cube = world.create();
@@ -123,9 +141,7 @@ const subject = gpuScene(
         world.add(
             blend,
             MeshMaterial,
-            materials.add(StandardMaterial({ baseColor: [1, 1, 0, 0.75], unlit: 1 }), {
-                alphaMode: AlphaMode.Blend,
-            }),
+            world.resource(BlendReader).add({}, { alphaMode: AlphaMode.Blend }),
         );
         const background = registerBackground(world, {
             name: "PrepassOnlyBackground",
@@ -223,6 +239,15 @@ for (const index of [0, 1]) {
         expect(mismatches).toEqual({ depth: 0, normal: 0, baseColor: 0 });
     });
 }
+
+test("standard resolves MSAA prepass inputs only for the camera using its color draws", () => {
+    const { world, scene } = subject();
+    const { control, only } = scene[1];
+    world.step(1 / 60);
+    const resolved = world.resource(prepassTextures).cameras;
+    expect(resolved.has(control)).toBe(true);
+    expect(resolved.has(only)).toBe(false);
+});
 
 function pixel(rgba: Uint8ClampedArray, at: number) {
     return Array.from(rgba.slice(at * 4, at * 4 + 4));
