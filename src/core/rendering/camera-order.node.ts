@@ -227,6 +227,14 @@ test("a camera without a target joins the first canvas's stack, and the stack fo
         world.step(0);
         const { rgba } = await capture;
         expect(mismatches(rgba, over(lowerAlone, upperAlone), width)).toEqual([]);
+
+        // The original binding remains attached but the remaining camera now owns presentation.
+        world.storage(Camera).active.set(lower, 0);
+        context.setSize(width, height + 1);
+        context.setSize(width, height);
+        const remaining = captureFrame(canvas);
+        world.step(0);
+        expect(mismatches((await remaining).rgba, upperAlone, width)).toEqual([]);
         for (const eid of [lower, upper, lowerReference, upperReference]) world.destroy(eid);
         world.step(0);
     } finally {

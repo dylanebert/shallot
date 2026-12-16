@@ -13,10 +13,12 @@ import {
     Exposure,
     GlobalAmbientLight,
     PointLight,
+    RenderLayers,
     SpotLight,
     SunDisk,
     Tonemapping,
     TonemappingMethod,
+    Views,
 } from "../../core/rendering";
 import { Transform } from "../../core/transform";
 import type { World } from "../../engine";
@@ -39,11 +41,14 @@ import {
     spotParams,
     writeLighting,
 } from "./lighting";
+import { cascadeCount } from "./shadows";
 
 setDefaultTimeout(TIMEOUT.node);
 
 const config = { defaults: false, plugins: [StandardRenderingPlugin, MeshRenderPlugin] };
 const subjects = gpuApps(import.meta.path, [
+    config,
+    config,
     config,
     config,
     config,
@@ -83,6 +88,40 @@ async function center(world: World, camera: number): Promise<number[]> {
     const { rgba } = await captureTexture(world, camera);
     return Array.from(rgba.subarray((16 * 32 + 16) * 4, (16 * 32 + 16) * 4 + 4));
 }
+
+test("an inactive camera cannot overwrite the directional lighting of the camera taking its slot", async () => {
+    const { world } = subjects()[10];
+    const { camera } = scene(world);
+    world.add(camera, AmbientLight, { brightness: 0 });
+    const other = world.create();
+    world.add(other, Transform);
+    world.add(other, Camera);
+    world.add(other, RenderLayers, { mask: 2 });
+    // Attach last (lighting visits it last), but first on the shared target (slot zero).
+    const texture = world.resource(Views).get(camera)!.texture!;
+    world.storage(Camera).order.set(other, -1);
+    attachTexture(world, other, texture);
+    const sun = world.create();
+    world.add(sun, Transform);
+    world.add(sun, DirectionalLight, { illuminance: 3135.6103 });
+    const lit = await center(world, camera);
+    expect(lit[0]!).toBeGreaterThan(0);
+    world.storage(Camera).active.set(other, 0);
+    expect(await center(world, camera)).toEqual(lit);
+});
+
+test("directional shadows have no fit when the only standard camera goes inactive", () => {
+    const { world } = subjects()[11];
+    const { camera } = scene(world);
+    const sun = world.create();
+    world.add(sun, Transform);
+    world.add(sun, DirectionalLight, { shadowMapsEnabled: 1 });
+    world.step(0);
+    expect(cascadeCount(world)).toBeGreaterThan(0);
+    world.storage(Camera).active.set(camera, 0);
+    world.step(0);
+    expect(cascadeCount(world)).toBe(0);
+});
 
 test("two directional lights both contribute to one fragment", async () => {
     const { world } = subjects()[0];

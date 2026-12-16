@@ -43,9 +43,13 @@ export const EndFrameSystem: System = {
     boundary: "after",
     update(world) {
         const views = world.resource(Views);
-        encodeUpscaling(world, world.resource(renderFrameKey).presentingViews);
+        const presenting = world.resource(renderFrameKey).presentingViews;
+        encodeUpscaling(world, presenting);
         for (const view of views.values()) {
-            encodeFrameCapture(world, view);
+            if (view.frameCaptures?.length) {
+                const source = presenting.find((candidate) => candidate.context === view.context);
+                encodeFrameCapture(world, view, source);
+            }
             if (view.texture && view.present) view.presented = true;
         }
         views.forEach(clearTargets);

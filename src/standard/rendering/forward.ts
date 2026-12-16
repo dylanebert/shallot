@@ -1367,7 +1367,9 @@ const ShadowCameraSystem: System = {
         const _standardRendererState = world.resource(standardRendererStateKey);
 
         let main = -1;
+        const active = world.storage(Camera).active;
         for (const eid of world.query(STANDARD_RENDERER_CAMERAS)) {
+            if (!active.get(eid)) continue;
             main = eid;
             break;
         }

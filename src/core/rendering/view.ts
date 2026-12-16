@@ -137,6 +137,7 @@ export interface View {
     entities: GPUTextureView | null;
     /** World-to-view matrix, equal to its slot's ViewUniforms.viewFromWorld. */
     viewFromWorld?: Float32Array;
+    /** Packed slot for this frame, or MAX_SLOTS when not selected. */
     slot: number;
     camera: EntityRef;
     /** @internal World-local identity of the canvas or texture this view shares; 0 or absent for a
@@ -336,7 +337,7 @@ export function attachCanvas(world: World, eid: number, canvas: HTMLCanvasElemen
             baseColor: null,
             entities: null,
             viewFromWorld: new Float32Array(16),
-            slot: 0,
+            slot: MAX_SLOTS,
             camera: world.ref(eid),
             target: shared.target,
             sortedIndexForTarget: 0,
@@ -377,7 +378,7 @@ export function attachCanvas(world: World, eid: number, canvas: HTMLCanvasElemen
         baseColor: null,
         entities: null,
         viewFromWorld: new Float32Array(16),
-        slot: 0,
+        slot: MAX_SLOTS,
         camera: world.ref(eid),
         target: ++world.resource(viewResourcesKey).lastTarget,
         sortedIndexForTarget: 0,
@@ -396,6 +397,7 @@ export function attachCanvas(world: World, eid: number, canvas: HTMLCanvasElemen
 
 interface SurfaceState {
     reconfigures: number;
+    lastTexture?: GPUTexture;
     error: GPUError | null;
     settle: (error: GPUError | null) => void;
 }
@@ -449,7 +451,11 @@ export function acquireCanvasTexture(world: World, view: View): GPUTexture | und
     }
     // WebKit returns an empty invalid texture on a surface acquisition failure. Do not
     // use it while the acquisition's validation scope settles: that would cause cascaded errors.
-    return texture.width > 0 && texture.height > 0 ? texture : undefined;
+    if (texture.width === 0 || texture.height === 0) return undefined;
+    view.canvasTexture = texture;
+    view.canvasTextureReused = state.lastTexture === texture;
+    state.lastTexture = texture;
+    return texture;
 }
 
 /**
@@ -699,7 +705,7 @@ export function attachView(world: World, eid: number): void {
         baseColor: null,
         entities: null,
         viewFromWorld: new Float32Array(16),
-        slot: 0,
+        slot: MAX_SLOTS,
         camera: world.ref(eid),
         target: 0,
         sortedIndexForTarget: 0,

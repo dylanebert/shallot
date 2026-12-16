@@ -91,11 +91,11 @@ export interface Capture {
     identity: CaptureIdentity;
 }
 
-export function encodeFrameCapture(world: World, view: View): void {
+export function encodeFrameCapture(world: World, view: View, source: View | undefined): void {
     const captures = view.frameCaptures;
     if (!captures?.length) return;
     view.frameCaptures = undefined;
-    const texture = view.canvasTexture;
+    const texture = source?.canvasTexture;
     if (!texture) {
         for (const capture of captures)
             capture.reject(
@@ -103,7 +103,7 @@ export function encodeFrameCapture(world: World, view: View): void {
             );
         return;
     }
-    if (view.canvasTextureReused) {
+    if (source?.canvasTextureReused) {
         for (const capture of captures)
             capture.reject(
                 new Error(

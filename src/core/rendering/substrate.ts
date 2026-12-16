@@ -461,6 +461,7 @@ export const BeginFrameSystem: System = {
             view.framebufferFormat = undefined;
             view.present = null;
             view.canvasTexture = undefined;
+            view.slot = MAX_SLOTS;
             if (!active.get(eid) || view.context || view.texture) continue;
             sizeView(world, eid, view);
             if (view.width === 0 || view.height === 0) continue;
@@ -490,10 +491,6 @@ export const BeginFrameSystem: System = {
                 acquiredTexture = acquireCanvasTexture(world, view);
             }
             const texture = view.texture ?? acquiredTexture;
-            if (view.context) {
-                view.canvasTexture = texture;
-                view.canvasTextureReused = view.surfaceTexture === texture;
-            }
             if (!texture) continue;
             if (view.surfaceTexture !== texture) {
                 view.surfaceTexture = texture;
