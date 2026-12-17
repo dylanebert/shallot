@@ -29,9 +29,12 @@ async function traffic(seed = 1234, clients = 1) {
     });
     const peer = session.clients[0]!;
     const client = peer.connection!;
-    // Drain the join image before injecting faults on established sockets.
-    while (!client.receive().length) await Bun.sleep(1);
-    return { session, client, server: accepted[0]!, proxy: peer.proxy! };
+    const server = accepted[0]!;
+    // The join image and diagnostic ping can arrive in separate WebSocket reads.
+    server.send(new Uint8Array([255]));
+    while (!client.receive().some((frame) => frame.length === 1 && frame[0] === 255))
+        await Bun.sleep(1);
+    return { session, client, server, proxy: peer.proxy! };
 }
 
 async function receive(connection: Connection, count: number) {

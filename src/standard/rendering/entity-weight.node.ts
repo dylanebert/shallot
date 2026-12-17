@@ -111,7 +111,8 @@ test("196608 rendered entities bound retained bytes after their first standard-r
         expect(instanceBytes / POPULATION).toBeLessThan(8);
         // Includes each part's components/table rows and late camera/light one-holder columns:
         // eid-indexed raw columns must span their highest holder (CONTRIBUTING: World and device).
-        expect(bytes).toBeLessThanOrEqual(780);
+        // Camera.active costs one u32 and one dirty bit per slot at 4/3 capacity.
+        expect(bytes).toBeLessThanOrEqual(780 + (4 + 1 / 8) * (4 / 3));
         const cpuHistory = app.world.resource(GlobalTransformHistory).cpuHistory;
         expect(cpuHistory.size).toBe(2);
         for (const eid of cpuHistory.keys())
