@@ -474,16 +474,21 @@ function model(seed: number, mode: "all" | "latest") {
 }
 
 for (const mode of ["all", "latest"] as const) {
-    test(`${mode}: seeded receiver agrees with sent state and makes progress through faults`, () => {
-        const replay = process.env.SHALLOT_MULTIPLAYER_SEED;
-        if (replay === undefined) {
-            for (let seed = 0; seed < 512; seed++) model(seed, mode);
-        } else {
+    const claim = `${mode}: seeded receiver agrees with sent state and makes progress through faults`;
+    const replay = process.env.SHALLOT_MULTIPLAYER_SEED;
+    if (replay === undefined) {
+        for (let start = 0; start < 512; start += 128) {
+            test(`${claim} (seeds ${start}–${start + 127})`, () => {
+                for (let seed = start; seed < start + 128; seed++) model(seed, mode);
+            });
+        }
+    } else {
+        test(`${claim} (seed ${replay})`, () => {
             const seed = Number(replay);
             require(/^\d+$/.test(replay) &&
                 Number.isInteger(seed) &&
                 seed <= 0xffffffff, "SHALLOT_MULTIPLAYER_SEED must be a decimal u32");
             model(seed, mode);
-        }
-    });
+        });
+    }
 }
