@@ -41,7 +41,7 @@ const AVATAR = [
     HeldCube,
 ];
 const PUBLIC = [Transform, GlobalTransform, Body, Shape, PredictionMotion];
-const ConnectionSlot = component("ConnectionSlot", { slot: u32 });
+export const ConnectionSlot = component("ConnectionSlot", { slot: u32 });
 /** Marks a client's own connection entity; disclosed only to that client, as lightyear's Controlled. */
 const OwnSeat = component("OwnSeat", {});
 export const SCHEMA = [...AVATAR, ConnectionSlot, OwnSeat];

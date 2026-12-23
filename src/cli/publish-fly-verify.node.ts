@@ -83,7 +83,9 @@ test("publish observes confirmed network state at the build's endpoint and query
             }),
         );
         await page.goto(`${url}?server=`);
-        await page.getByText("In-tab server · thin client", { exact: true }).waitFor();
+        await page
+            .getByText("In-tab server · thin client", { exact: true })
+            .waitFor({ state: "attached" });
         await page.evaluate(
             (endpoint) =>
                 Object.defineProperty(window, "unusedSocket", { value: new WebSocket(endpoint) }),

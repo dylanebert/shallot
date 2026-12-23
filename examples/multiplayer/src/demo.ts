@@ -17,6 +17,15 @@ import { addCubeRig, Cubes, GrabHand } from "./cubes";
 import { Player, PlayerPlugin } from "./player";
 
 export const Tint = component("Tint", { color: vec4 });
+// Aperture Carbon amber and teal, with rose and lilac companions.
+export const SEAT_COLORS = [
+    [0.72, 0.4, 0.05, 1],
+    [0.04, 0.43, 0.53, 1],
+    [0.67, 0.16, 0.25, 1],
+    [0.34, 0.23, 0.68, 1],
+] as const;
+const NEUTRAL_CUBE = [0.36, 0.34, 0.31, 1] as const;
+const CUBE_COUNT = 32;
 export const Lift = component("Lift", {});
 const SPAWNS = [
     [2, 15],
@@ -43,7 +52,7 @@ function block(
     world.add(eid, Tint, { color });
     return eid;
 }
-function avatar(world: World, x: number, z: number) {
+function avatar(world: World, x: number, z: number, seat: number) {
     const eye = world.create();
     world.add(eye, Transform);
     const player = world.create();
@@ -57,11 +66,11 @@ function avatar(world: World, x: number, z: number) {
     });
     world.add(player, Character);
     world.add(player, Player, { camera: eye });
-    world.add(player, Tint, { color: [0.04, 0.43, 0.53, 1] });
+    world.add(player, Tint, { color: SEAT_COLORS[seat]! });
     return { player, eye };
 }
 export function route(world: World) {
-    const players = SPAWNS.map(([x, z]) => avatar(world, x, z));
+    const players = SPAWNS.map(([x, z], seat) => avatar(world, x, z, seat));
     for (const [index, { player }] of players.entries())
         world.add(player, GrabHand, { seat: index + 1 });
     block(world, [0, 0, -5], [32, 1, 52], [0.085, 0.08, 0.072, 1]);
@@ -84,7 +93,7 @@ export function route(world: World) {
         world,
         [0, 1.75, -6.5],
         [6, 0.5, 4],
-        [0.658, 0.301, 0.117, 1],
+        [0.22, 0.2, 0.17, 1],
         BodyType.Kinematic,
     );
     world.add(lift, Lift);
@@ -106,15 +115,26 @@ export function route(world: World) {
         ],
     ] as const)
         block(world, at, size, color);
-    const box = block(world, [2, 0.9, 12], [0.8, 0.8, 0.8], [0.72, 0.4, 0.05, 1], BodyType.Dynamic);
+    const box = block(world, [2, 0.9, 12], [0.8, 0.8, 0.8], NEUTRAL_CUBE, BodyType.Dynamic);
     const cubes = [box];
     for (let i = 0; i < 4; i++) {
         cubes.push(
+            block(world, [5, 0.9 + i * 0.8, 12], [0.8, 0.8, 0.8], NEUTRAL_CUBE, BodyType.Dynamic),
+        );
+    }
+    for (let i = 0; cubes.length < CUBE_COUNT; i++) {
+        const column = i % 9;
+        const nearSpawn = i >= 18;
+        cubes.push(
             block(
                 world,
-                [5, 0.9 + i * 0.8, 12],
+                [
+                    (column % 3) * 0.84 + (nearSpawn ? -1.2 : -2),
+                    0.9 + (nearSpawn ? 0 : Math.floor(i / 9) * 0.8),
+                    (nearSpawn ? 13 : 7) - Math.floor(column / 3) * 0.84,
+                ],
                 [0.8, 0.8, 0.8],
-                [0.72, 0.4, 0.05, 1],
+                NEUTRAL_CUBE,
                 BodyType.Dynamic,
             ),
         );

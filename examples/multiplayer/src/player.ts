@@ -109,7 +109,11 @@ function setupLocalControls(world: World): void {
             "position:absolute;left:50%;top:50%;width:48px;height:48px;border-radius:50%;background:#f0e6d680";
         stick.append(knob);
         overlay.append(stick);
-        Object.assign(world.resource(TouchControls), { stick, knob });
+        Object.assign(world.resource(TouchControls), {
+            stick,
+            knob,
+            used: matchMedia("(pointer: coarse)").matches,
+        });
         world.onDispose(() => stick.remove());
     }
     requirePointerLock(world, true);
@@ -318,7 +322,12 @@ export const LocalPlayerInputSystem: System = {
             if (active && !world.time.paused && devices.keys.pressed.has("Space")) {
                 inputs.jumpPresses.set(eid, inputs.jumpPresses.get(eid) + 1);
             }
-            if (active && !world.time.paused && devices.keys.pressed.has("KeyE")) {
+            const click =
+                devices.pointer.lock.status === "locked" &&
+                devices.pointer.buttonEvents.some(
+                    (event) => event.button === "left" && event.pressed,
+                );
+            if (active && !world.time.paused && (devices.keys.pressed.has("KeyE") || click)) {
                 inputs.grabPresses.set(eid, inputs.grabPresses.get(eid) + 1);
             }
         }

@@ -1,7 +1,9 @@
 <!doctype html>
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="../src/touch.css"><link rel="stylesheet" href="../src/controls.css"><style>html,body{margin:0;width:100%;height:100%;background:#141210}canvas{display:block;width:100%;height:100%}</style></head><body><canvas></canvas><script type="module">
-import { createApp, focusCanvas, pressKey, releaseKey, resizeViewport, touchPoint, cancelTouch, Camera, GlobalTransform, MeshInstance, mountOverlay, DirectionalLight, DiagnosticsStore } from '@dylanebert/shallot';
+import { createApp, focusCanvas, pressKey, releaseKey, resizeViewport, touchPoint, cancelTouch, Camera, GlobalTransform, Materials, MeshInstance, MeshMaterial, mountOverlay, DirectionalLight, DiagnosticsStore } from '@dylanebert/shallot';
 import { attachTexture, captureTexture, detachView, readRenderGlobalTransform } from '@dylanebert/shallot/rendering';
+import { pointerButtons, pointerLockChanged, pointerMove } from '@dylanebert/shallot/input';
+import { aimedCube, HeldCube } from '../src/cubes';
 import { AppPlugin } from '../src/app';
 import { Network, topology } from '../src/runtime';
 import { ClientSession, scene } from '../src/network';
@@ -9,34 +11,47 @@ import { LocalPlayer, PlayerInput } from '../src/player';
 import { hud } from '../src/hud';
 const params = new URLSearchParams(location.search);
 const connection = await topology(params.get('server') ?? undefined);
-const app = await createApp({ plugins: [connection.plugin, AppPlugin], pixelRatio: 0.5, setup(world) {
+const app = await createApp({ plugins: [connection.plugin, AppPlugin], pixelRatio: params.has('capture') ? 1 : 0.5, setup(world) {
  world.resource(Network).topology = connection;
- world.addSystem({ name:'SmallShadows', group:'setup', first:true, update(world) {
+ if (!params.has('capture')) world.addSystem({ name:'SmallShadows', group:'setup', first:true, update(world) {
   for(const sun of world.query([DirectionalLight]))world.storage(DirectionalLight).shadowMapsEnabled.set(sun,0);
  }});
 }});
 const world = app.world;
+let pumpElapsed = 0, drawStart = 0;
+if (params.has('timing')) {
+ const pump = connection.pump;
+ connection.pump = (delta) => { const start = performance.now(); pump(delta); pumpElapsed += performance.now() - start; };
+ world.addSystem({name:'TimingDrawStart',group:'draw',first:true,update(){drawStart=performance.now();}});
+}
 hud(mountOverlay(document.querySelector('canvas'), world), world);
 world.step(0);
 await world.frameFence;
 const client = world.resource(ClientSession).client;
 const sample = () => {
- const {players, box,lift} = scene(world);
+ const {players, box,lift,cubes} = scene(world);
  const own = client.slot < 0 ? players[0] : players[client.slot];
  const remote = players[client.slot <= 0 ? 1 : 0];
+ const view = world.get(own.player, LocalPlayer);
+ const material = world.resource(Materials).get(world.get(box,MeshMaterial).material);
  const p = new Float32Array(12); readRenderGlobalTransform(world,remote.player,p);
  return { latency:connection.faults?.minDelay*2, loss:connection.faults?.loss, slot: client.slot, confirmed: client.prediction.receiver.confirmed, tick:world.time.fixedTick,
  network: Object.fromEntries(['round_trip', 'time_since_receive'].map(name => [name, world.resource(DiagnosticsStore).get(`network/${name}`)?.value() ?? null])),
  position:world.get(own.player,GlobalTransform)?.translation, box:world.get(box,GlobalTransform)?.translation,
  remote: Array.from(p.slice(0,3)), lift:world.get(lift,GlobalTransform)?.translation,
+ viewYaw: view?.viewYaw ?? 0, viewPitch: view?.viewPitch ?? 0,
  yaw:world.get(own.player,PlayerInput)?.yaw, jumps:world.get(own.player,PlayerInput)?.jumpPresses,
- predictedBox:client.prediction.predicted(box),
+ predictedBox:client.prediction.predicted(box), aimedBox: view && aimedCube(world, own.player, view.viewYaw, view.viewPitch) === box,
+ boxLit: material.emissive[0], boxColor: Array.from(material.baseColor),
+ boxGrip: world.get(box,HeldCube), cubes: cubes.map(cube => ({pose: world.get(cube,GlobalTransform).translation, ...world.get(cube,HeldCube)})),
  cameraSlots:players.flatMap(({eye}, slot) => world.get(eye, Camera)?.active ? [slot] : []) };
 };
 window.game = {
  removeNetworkDiagnostics() { world.addSystem({ name: 'RemoveNetworkDiagnostics', group: 'draw', first: true, update(world) { const store = world.resource(DiagnosticsStore); for (const row of store.iter()) if(row.path.path.startsWith('network/'))store.remove(row.path); } }); },
  async frames(count=1) { for(let i=0;i<count;i++){world.step(1/60);await world.frameFence;} return sample(); },
  state: sample,
+ async timedFrame() { pumpElapsed=0; const start=performance.now(); world.step(1/60); const elapsed=performance.now()-start; await world.frameFence; return {elapsed, pumpElapsed, simulation:drawStart-start-pumpElapsed}; },
+ mouse(dx,dy,down) { focusCanvas(world);pointerLockChanged(world,true);pointerMove(world,{x:innerWidth/2,y:innerHeight/2,deltaX:dx,deltaY:dy});if(down!==undefined)pointerButtons(world,Number(down)); },
  key(key,down) {focusCanvas(world); (down?pressKey:releaseKey)(world,key);},
  touch(id,x,y,held=true) { focusCanvas(world); resizeViewport(world,0,innerWidth,innerHeight,1);touchPoint(world,id,x,y,held); },
  cancel(id) {cancelTouch(world,id);},

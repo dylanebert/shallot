@@ -95,6 +95,23 @@ test("simultaneous grabs reconcile to the lower seat without taking the cube bac
     }
 });
 
+test("a player cannot grab the cube under their feet", async () => {
+    const session = await createSession(GAME, { clients: 1 });
+    try {
+        await session.advance(30);
+        for (const { world } of [session.server, ...session.clients])
+            setTransform(world, scene(world).players[0]!.player, [2, 2.25, 12], [0, 0, 0, 1]);
+        await session.advance(20);
+        client(session.clients[0]!).record([0, 0, 0, -1.565, 0, 0, 1]);
+        await session.advance(25);
+        const { world } = session.server;
+        expect(world.get(scene(world).players[0]!.player, GrabHand)!.consumed).toBe(1);
+        expect(holder(world)).toBe(0);
+    } finally {
+        await session.dispose();
+    }
+});
+
 test("an earlier grab keeps the cube even when a lower seat presses next", async () => {
     const session = await sessionWithFour();
     try {
@@ -168,7 +185,7 @@ test("a disturbed four-high stack settles and agrees within a millimeter for 120
     try {
         await session.advance(100);
         const authority = session.server.world;
-        const stack = scene(authority).cubes.slice(1);
+        const stack = scene(authority).cubes.slice(1, 5);
         const top = stack.at(-1)!;
         const before = pose(authority, top).translation;
         expect(stack.every((cube) => !isAwake(authority, cube))).toBe(true);
@@ -180,7 +197,7 @@ test("a disturbed four-high stack settles and agrees within a millimeter for 120
         const settled = stack.map((cube) => pose(authority, cube));
         let max = 0;
         const seen = session.clients.map(({ world }) => {
-            const cubes = scene(world).cubes.slice(1);
+            const cubes = scene(world).cubes.slice(1, 5);
             const start = cubes.map((cube) => pose(world, cube));
             expect(cubes).toHaveLength(4);
             expect(start).toEqual(settled);
@@ -222,7 +239,7 @@ test("a disturbed four-high stack settles and agrees within a millimeter for 120
         for (const { world } of session.clients)
             expect(
                 scene(world)
-                    .cubes.slice(1)
+                    .cubes.slice(1, 5)
                     .map((cube) => pose(world, cube)),
             ).toEqual(settled);
     } finally {

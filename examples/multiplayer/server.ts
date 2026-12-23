@@ -14,4 +14,6 @@ const port = Number(values.port);
 if (!Number.isInteger(port) || port < 0 || port > 65535)
     throw new Error("--port must be an integer in [0, 65535]");
 const server = await serveGame(GAME, { hostname: values.host, port });
-console.info(`Multiplayer server: ws://localhost:${server.port} (two players)`);
+console.info(
+    `Multiplayer server: ws://localhost:${server.port} (up to ${GAME.maxClients} players)`,
+);

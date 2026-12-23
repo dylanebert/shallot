@@ -37,12 +37,7 @@ export async function topology(url?: string, onError?: (error: Error) => void) {
             dispose() {},
             faults: undefined,
         };
-    const loop = [
-        [1, 0],
-        [0, 1],
-        [-1, 0],
-        [0, -1],
-    ] as const;
+    let presses = 0;
     return local(GAME, {
         seed: 0x51a1107,
         recording: recording ? () => recording : undefined,
@@ -51,8 +46,20 @@ export async function topology(url?: string, onError?: (error: Error) => void) {
             {
                 seed: 812,
                 input(_world, sender, tick) {
-                    const move = loop[Math.floor(tick / 45) % loop.length]!;
-                    sender.record(tick + 12, "input", [...move, 0, 0, 0, 0, 0]);
+                    const phase = tick % 300;
+                    if (phase === 90 || phase === 180) presses++;
+                    const swing =
+                        Math.max(0, Math.min(1, (phase - 100) / 70)) *
+                        Math.max(0, Math.min(1, (240 - phase) / 50));
+                    sender.record(tick + 12, "input", [
+                        0,
+                        tick > 25 && tick < 45 ? 0.6 : 0,
+                        swing * 0.85,
+                        swing * 0.48 - 0.1,
+                        0,
+                        0,
+                        presses,
+                    ]);
                 },
             },
         ],

@@ -14,7 +14,7 @@
 .ec { color: var(--ink); font: var(--regular) var(--body)/var(--leading) var(--sans); pointer-events: auto; }
 .ec .row { display: grid; grid-template-columns: var(--label) minmax(var(--zero), 1fr); align-items: center; gap: var(--s2); min-height: var(--row); }
 .ec .slider { display: grid; grid-template-columns: minmax(var(--zero), 1fr) var(--value); align-items: center; gap: var(--s2); }
-.ec output { font: var(--regular) var(--small)/var(--leading) var(--mono); font-variant-numeric: tabular-nums; text-align: right; }
+.ec output, .ec [data-measured-rtt] { font: var(--regular) var(--small)/var(--leading) var(--mono); font-variant-numeric: tabular-nums; text-align: right; }
 .ec label { cursor: default; }
 .ec input { margin: var(--zero); font: inherit; }
 .ec input[type='range'] { appearance: none; width: var(--full); height: var(--row); background: transparent; }
@@ -30,7 +30,10 @@
 .ec :disabled { color: var(--muted); cursor: default; }
 .ec input[type='range']:disabled::-webkit-slider-thumb { background: var(--dim); }
 
-.ec.controls.hud { position: absolute; top: calc(var(--s5) + env(safe-area-inset-top)); left: var(--half); transform: translateX(-50%); width: var(--panel); max-width: calc(var(--full) - var(--s4) - var(--s4)); background: var(--bg2); border: var(--hair) solid var(--line); border-radius: var(--radius); }
+.ec.controls.hud { position: absolute; top: calc(var(--s5) + env(safe-area-inset-top)); right: calc(var(--s4) + env(safe-area-inset-right)); width: var(--panel); max-width: calc(var(--full) - var(--s4) - var(--s4) - env(safe-area-inset-right)); pointer-events: none; }
+.ec.hud summary, .ec .fields { background: var(--bg2); border: var(--hair) solid var(--line); border-radius: var(--radius); pointer-events: auto; }
+.ec.hud summary { width: fit-content; margin-left: auto; padding: var(--s3); cursor: pointer; }
+.ec.hud [data-measured-rtt] { display: inline-block; min-width: 84px; }
 .ec .fields { display: grid; gap: var(--s4); padding: var(--s4); }
 .ec .swatches { display: flex; gap: var(--s2); }
 .ec .swatch { flex: var(--layer); align-self: stretch; }
@@ -50,3 +53,5 @@
  .ec .row { min-height: var(--touch); }
  .ec input[type='range'] { height: var(--touch); }
 }
+
+.reticle { position: fixed; top: 50%; left: 50%; width: 5px; height: 5px; border-radius: 50%; background: #eee9df; box-shadow: 0 0 2px 1px #191816; transform: translate(-50%, -50%); pointer-events: none; }

@@ -1,11 +1,23 @@
 import { DiagnosticsStore, type System, type World } from "@dylanebert/shallot";
+import { mountTouchButton } from "./player";
 import { network } from "./runtime";
 
 export function hud(container: HTMLElement, world: World) {
+    mountTouchButton(container, world, "Grab / Throw", "KeyE");
+    const reticle = document.createElement("div");
+    reticle.className = "reticle";
+    reticle.ariaHidden = "true";
+    container.append(reticle);
     const topology = network(world);
     const panel = document.createElement("section");
     panel.className = "ec controls hud";
     panel.ariaLabel = "Network simulator";
+    const details = document.createElement("details");
+    const summary = document.createElement("summary");
+    const output = document.createElement("span");
+    output.title = "Measured round trip";
+    output.dataset.measuredRtt = "";
+    summary.append("Network ", output);
     const fields = document.createElement("div");
     fields.className = "fields";
     const mode = document.createElement("span");
@@ -64,15 +76,8 @@ export function hud(container: HTMLElement, world: World) {
         row.append(caption, slider);
         fields.append(row);
     }
-    const measured = document.createElement("div");
-    measured.className = "row";
-    const caption = document.createElement("span");
-    caption.textContent = "Measured RTT";
-    const output = document.createElement("output");
-    output.setAttribute("data-measured-rtt", "");
-    measured.append(caption, output);
-    fields.insertBefore(measured, fields.children[2]!);
-    panel.append(fields);
+    details.append(summary, fields);
+    panel.append(details);
     container.append(panel);
     let lastSample: number | undefined;
     let changed = performance.now();
@@ -96,5 +101,6 @@ export function hud(container: HTMLElement, world: World) {
     return () => {
         world.removeSystem(system);
         panel.remove();
+        reticle.remove();
     };
 }
