@@ -78,7 +78,11 @@ function hashReplicatedRows(
     let hash = 0;
     const number = (value: number) => {
         view.setFloat64(0, value, true);
-        for (const byte of bytes) hash = Math.imul(hash ^ byte, 16777619) >>> 0;
+        // Runs for every value of every tick, replayed ones included. An index and a signed hash keep
+        // JavaScriptCore on integers; an iterator or a hash past 2^31 more than doubled a replay's time.
+        let mixed = hash | 0;
+        for (let i = 0; i < 8; i++) mixed = Math.imul(mixed ^ bytes[i]!, 16777619);
+        hash = mixed >>> 0;
     };
     const key = (eid: number) => {
         const values = keys.get(eid) ?? (server && eid ? [0, eid] : undefined);
@@ -87,13 +91,14 @@ function hashReplicatedRows(
             for (const value of values) number(value);
         } else number(eid ? -1 : 0);
     };
+    const schema = game.schema.map((component) => ({ component, declared: fields(component) }));
     const row = (eid: number) => {
-        for (const [index, component] of game.schema.entries()) {
+        for (const [index, { component, declared }] of schema.entries()) {
             number(index);
             number(Number(world.has(eid, component)));
             if (!world.has(eid, component)) continue;
             const values = world.get(eid, component)! as Record<string, string | number | number[]>;
-            for (const { name, field } of fields(component)) {
+            for (const { name, field } of declared) {
                 const value = values[name]!;
                 if (field === entity) key(value as number);
                 else if (typeof value === "number") number(value);
