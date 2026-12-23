@@ -224,6 +224,79 @@ for (const transport of ["link", "websocket", "proxy"] as const) {
     });
 }
 
+for (const transport of ["link", "websocket", "proxy"] as const) {
+    test(`${transport} rolls back an admitted late join whose World fails to build`, async () => {
+        const worlds: World[] = [];
+        const connections: Connection[] = [];
+        const session = await createSession(
+            {
+                ...game,
+                maxClients: 2,
+                plugins: [
+                    ...game.plugins,
+                    {
+                        name: "LateBuildFailure",
+                        initialize(world) {
+                            worlds.push(world);
+                            if (worlds.length === 3) throw new Error("planted late join failure");
+                        },
+                    },
+                ],
+                onJoin(_world, _eid, connection) {
+                    connections.push(connection);
+                },
+            },
+            {
+                seed: 33,
+                clients: 1,
+                transport: transport === "proxy" ? "websocket" : transport,
+                proxy: transport === "proxy",
+            },
+        );
+        const authority = session.server.world.resource(ServerSession).server!;
+        try {
+            await expect(session.join()).rejects.toThrow("planted late join failure");
+            expect(worlds[2]!.signal.aborted).toBe(true);
+            expect(authority.peers.size).toBe(1);
+            expect(connections[1]!.closed).toBe(true);
+            expect(session.clients).toHaveLength(1);
+            const replacement = await session.join();
+            await session.waitFor(
+                replacement,
+                () => [...replacement.world.query([Value])].length === 1,
+                20,
+                "replacement receives image",
+            );
+            expect(authority.peers.size).toBe(2);
+        } finally {
+            await session.dispose();
+        }
+    });
+}
+
+test("advance and final disposal report a World lost outside Peer.dispose", async () => {
+    const session = await createSession(game, { seed: 34, clients: 3 });
+    const [retired, failed, sibling] = session.clients;
+    let advanceFailure: string | undefined;
+    let disposalFailure: string | undefined;
+    try {
+        retired!.dispose();
+        await session.advance();
+        expect(sibling!.world.time.fixedTick).toBe(1);
+        failed!.world.dispose();
+        advanceFailure = (await session.advance().catch(String)) ?? undefined;
+    } finally {
+        disposalFailure = (await session.dispose().catch(String)) ?? undefined;
+    }
+    const diagnostic = /client\[1\].*disposed=true seed=34/;
+    expect([advanceFailure, disposalFailure]).toEqual([
+        expect.stringMatching(diagnostic),
+        expect.stringMatching(diagnostic),
+    ]);
+    expect(sibling!.world.signal.aborted).toBe(true);
+    expect(session.server.world.signal.aborted).toBe(true);
+});
+
 test("waits test immediately and predicate exceptions identify the peer", async () => {
     const session = await createSession(game, { seed: 31, clients: 1 });
     try {

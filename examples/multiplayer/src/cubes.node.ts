@@ -1,7 +1,12 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { Body, GlobalTransform, qRotate, Shape, Transform, type World } from "@dylanebert/shallot";
 import { createSession } from "@dylanebert/shallot/multiplayer/testing";
-import { getBodyTransform, isAwake, setTransform } from "@dylanebert/shallot/standard/physics";
+import {
+    applyLinearImpulseToCenter,
+    getBodyTransform,
+    isAwake,
+    setTransform,
+} from "@dylanebert/shallot/standard/physics";
 import { TIMEOUT } from "@dylanebert/shallot/testing";
 import { GrabHand, HeldCube } from "./cubes";
 import { ClientSession, GAME, scene } from "./network";
@@ -90,6 +95,41 @@ test("simultaneous grabs reconcile to the lower seat without taking the cube bac
     }
 });
 
+test("an earlier grab keeps the cube even when a lower seat presses next", async () => {
+    const session = await sessionWithFour();
+    try {
+        await session.advance(30);
+        const { world } = session.server;
+        const consumed = (slot: number) =>
+            world.get(scene(world).players[slot]!.player, GrabHand)!.consumed;
+        client(session.clients[2]!).record(COUNTER_GRAB);
+        await session.waitFor(
+            session.server,
+            () => consumed(2) === 1,
+            30,
+            "higher seat press consumed",
+        );
+        const first = world.time.fixedTick;
+        expect(consumed(0)).toBe(0);
+        expect(holder(world)).toBe(3);
+        client(session.clients[0]!).record(GRAB);
+        await session.waitFor(
+            session.server,
+            () => consumed(0) === 1,
+            45,
+            "lower seat press consumed",
+        );
+        expect(world.time.fixedTick).toBeGreaterThan(first);
+        expect(holder(world)).toBe(3);
+        await session.advance(30);
+        expect([session.server, ...session.clients].map(({ world }) => holder(world))).toEqual([
+            3, 3, 3, 3, 3,
+        ]);
+    } finally {
+        await session.dispose();
+    }
+});
+
 test("grab and throw move the cube on the local tick that reads each press", async () => {
     const session = await sessionWithFour();
     try {
@@ -122,16 +162,28 @@ test("grab and throw move the cube on the local tick that reads each press", asy
     }
 });
 
-test("a four-high stack at rest stays within a millimeter on every client for 120 ticks", async () => {
+test("a disturbed four-high stack settles and agrees within a millimeter for 120 ticks", async () => {
     const observers = new Map<World, () => void>();
     const session = await sessionWithFour((world) => observers.get(world)?.());
     try {
-        await session.advance(180);
+        await session.advance(100);
+        const authority = session.server.world;
+        const stack = scene(authority).cubes.slice(1);
+        const top = stack.at(-1)!;
+        const before = pose(authority, top).translation;
+        expect(stack.every((cube) => !isAwake(authority, cube))).toBe(true);
+        applyLinearImpulseToCenter(authority, top, { x: 2, y: 0, z: 0 });
+        await session.advance(5);
+        expect(distance(before, pose(authority, top).translation)).toBeGreaterThan(0.001);
+        await session.advance(120);
+        expect(stack.every((cube) => !isAwake(authority, cube))).toBe(true);
+        const settled = stack.map((cube) => pose(authority, cube));
         let max = 0;
         const seen = session.clients.map(({ world }) => {
             const cubes = scene(world).cubes.slice(1);
             const start = cubes.map((cube) => pose(world, cube));
             expect(cubes).toHaveLength(4);
+            expect(start).toEqual(settled);
             expect(cubes.every((cube) => !isAwake(world, cube))).toBe(true);
             for (let i = 1; i < start.length; i++)
                 expect(start[i]!.translation[1]! - start[i - 1]!.translation[1]!).toBeCloseTo(
@@ -166,6 +218,13 @@ test("a four-high stack at rest stays within a millimeter on every client for 12
             "120 measured ticks per client",
         );
         expect(max).toBeLessThan(0.001);
+        expect(stack.map((cube) => pose(authority, cube))).toEqual(settled);
+        for (const { world } of session.clients)
+            expect(
+                scene(world)
+                    .cubes.slice(1)
+                    .map((cube) => pose(world, cube)),
+            ).toEqual(settled);
     } finally {
         await session.dispose();
     }

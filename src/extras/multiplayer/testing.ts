@@ -73,6 +73,8 @@ export async function createSession(
     const sockets: WebSocket[] = [];
     let endpoint: ReturnType<typeof import("./bun").serveWebSocket> | undefined;
     const proxies: Awaited<ReturnType<typeof import("./proxy").createProxy>>[] = [];
+    const retired = new Set<World>();
+    const admissions = new Map<string, ClientId | undefined>();
     let clock = 0;
     let disposed = false;
     const peers: {
@@ -110,10 +112,16 @@ export async function createSession(
             endpoint = serveWebSocket({
                 hostname: "127.0.0.1",
                 port: 0,
-                connect(connection) {
-                    const eid = authority.connect(connection);
+                connect(connection, url) {
+                    const path = url?.pathname ?? "";
+                    const pending = admissions.has(path) && admissions.get(path) === undefined;
+                    const eid = pending ? authority.connect(connection) : undefined;
                     if (eid === undefined) connection.close();
-                    else seats.set(connection, authority.peers.get(eid)!.clientId);
+                    else {
+                        const id = authority.peers.get(eid)!.clientId;
+                        seats.set(connection, id);
+                        admissions.set(path, id);
+                    }
                 },
                 disconnect(connection) {
                     const id = seats.get(connection);
@@ -127,82 +135,155 @@ export async function createSession(
         let nextPeer = 0;
         const join = async (thin = false) => {
             const i = nextPeer++;
-            let connection: Connection;
+            const path = `/client/${i}`;
+            let connection: Connection | undefined;
             let proxy: (typeof proxies)[number] | undefined;
-            if (transport === "link") {
-                const link = seededLink(
-                    (seed + i) >>> 0,
-                    options.faults ?? {
-                        minDelay: 0,
-                        maxDelay: 0,
-                        loss: 0,
-                        duplication: 0,
-                    },
-                );
-                links.push(link);
-                link.advance(clock);
-                connection = link.b;
-                if (authority.connect(link.a) === undefined)
-                    throw new Error(`client[${i}] refused seed=${seed}`);
-            } else {
-                if (options.proxy) {
-                    const { createProxy } = await import("./proxy");
-                    proxy = await createProxy(endpoint!.port!, (seed + i) >>> 0);
-                    proxies.push(proxy);
+            let link: (typeof links)[number] | undefined;
+            let socket: WebSocket | undefined;
+            let clientApp: App | undefined;
+            let linkSeat: ClientId | undefined;
+            try {
+                if (transport === "link") {
+                    link = seededLink(
+                        (seed + i) >>> 0,
+                        options.faults ?? {
+                            minDelay: 0,
+                            maxDelay: 0,
+                            loss: 0,
+                            duplication: 0,
+                        },
+                    );
+                    link.advance(clock);
+                    connection = link.b;
+                    const eid = authority.connect(link.a);
+                    if (eid === undefined) throw new Error(`client[${i}] refused seed=${seed}`);
+                    linkSeat = authority.peers.get(eid)!.clientId;
+                } else {
+                    if (options.proxy) {
+                        const { createProxy } = await import("./proxy");
+                        proxy = await createProxy(endpoint!.port!, (seed + i) >>> 0);
+                    }
+                    admissions.set(path, undefined);
+                    const clientSocket = new WebSocket(
+                        `ws://127.0.0.1:${proxy?.port ?? endpoint!.port}${path}`,
+                    );
+                    socket = clientSocket;
+                    connection = new WebSocketConnection(clientSocket);
+                    await new Promise<void>((resolve, reject) => {
+                        clientSocket.addEventListener("open", () => resolve(), { once: true });
+                        clientSocket.addEventListener(
+                            "error",
+                            () => reject(new Error(`client[${i}] socket error seed=${seed}`)),
+                            { once: true },
+                        );
+                        clientSocket.addEventListener(
+                            "close",
+                            () => reject(new Error(`client[${i}] socket closed seed=${seed}`)),
+                            { once: true },
+                        );
+                    });
+                    if (admissions.get(path) === undefined || connection.closed)
+                        throw new Error(`client[${i}] refused seed=${seed}`);
                 }
-                const socket = new WebSocket(`ws://127.0.0.1:${proxy?.port ?? endpoint!.port}`);
-                sockets.push(socket);
-                connection = new WebSocketConnection(socket);
-                await new Promise<void>((resolve, reject) => {
-                    socket.addEventListener("open", () => resolve(), { once: true });
-                    socket.addEventListener(
-                        "error",
-                        () => reject(new Error(`client[${i}] socket error seed=${seed}`)),
-                        { once: true },
-                    );
-                    socket.addEventListener(
-                        "close",
-                        () => reject(new Error(`client[${i}] socket closed seed=${seed}`)),
-                        { once: true },
-                    );
+                const recordingOptions = thin ? undefined : options.recording?.(`client[${i}]`);
+                const clientRecorder =
+                    recordingOptions && new SessionRecorder(game, "client", recordingOptions);
+                const clientConnection = clientRecorder
+                    ? clientRecorder.connection(connection)
+                    : connection;
+                const startup: Plugin = {
+                    name: "SessionClient",
+                    dependencies: [...game.plugins, MultiplayerPlugin],
+                    initialize(world) {
+                        world.onDispose(() => clientConnection.close());
+                    },
+                    systems: thin ? [] : [clientStartup(game, () => clientConnection)],
+                };
+                clientApp = await createApp({
+                    defaults: false,
+                    plugins: [...(clientRecorder ? [clientRecorder.plugin] : []), startup],
                 });
-                if (connection.closed) throw new Error(`client[${i}] refused seed=${seed}`);
+                const app = clientApp;
+                if (disposed)
+                    throw new Error(`Session disposed during join: client[${i}] seed=${seed}`);
+                const peer: Peer = {
+                    name: `${thin ? "thin" : "client"}[${thin ? i - clients : i}]`,
+                    world: app.world,
+                    connection: clientConnection,
+                    dispose() {
+                        const live = !app.world.signal.aborted;
+                        app.dispose();
+                        if (live && app.world.signal.aborted) retired.add(app.world);
+                    },
+                };
+                if (thin) {
+                    observeNetwork(app.world, clientConnection);
+                    peer.input = new IntentSender(clientConnection);
+                    peer.receiver = new ReplicationReceiver(
+                        app.world,
+                        game.schema,
+                        clientConnection,
+                    );
+                }
+                if (proxy) peer.proxy = proxy.controls;
+                apps.push(app);
+                if (link) links.push(link);
+                if (socket) sockets.push(socket);
+                if (proxy) proxies.push(proxy);
+                if (clientRecorder) recordings.push(clientRecorder);
+                peers.push(peer);
+                (thin ? thins : regular).push(peer);
+                return peer;
+            } catch (error) {
+                const seat = linkSeat ?? admissions.get(path);
+                admissions.delete(path);
+                const errors = [error];
+                for (const release of [
+                    () => {
+                        if (seat !== undefined) authority.disconnect(seat);
+                    },
+                    () => clientApp?.dispose(),
+                    () => connection?.close(),
+                    () => socket?.close(),
+                    () => proxy?.forceClose(),
+                ]) {
+                    try {
+                        release();
+                    } catch (cleanupError) {
+                        errors.push(cleanupError);
+                    }
+                }
+                for (
+                    let round = 0;
+                    round < 32 &&
+                    ((socket && socket.readyState !== WebSocket.CLOSED) || proxy?.pendingSockets);
+                    round++
+                )
+                    await io();
+                if (socket && socket.readyState !== WebSocket.CLOSED)
+                    errors.push(
+                        new Error(`Join rollback leaked socket: client[${i}] seed=${seed}`),
+                    );
+                if (proxy) {
+                    const { listenerReleased } = await import("./proxy");
+                    try {
+                        if (!(await listenerReleased(proxy.port)) || proxy.pendingSockets)
+                            errors.push(
+                                new Error(`Join rollback leaked proxy: client[${i}] seed=${seed}`),
+                            );
+                    } catch (cleanupError) {
+                        errors.push(cleanupError);
+                    }
+                }
+                if (errors.length > 1)
+                    throw new AggregateError(
+                        errors,
+                        `Join rollback failed: client[${i}] seed=${seed}`,
+                    );
+                throw error;
+            } finally {
+                admissions.delete(path);
             }
-            const recordingOptions = thin ? undefined : options.recording?.(`client[${i}]`);
-            const clientRecorder =
-                recordingOptions && new SessionRecorder(game, "client", recordingOptions);
-            if (clientRecorder) {
-                recordings.push(clientRecorder);
-                connection = clientRecorder.connection(connection);
-            }
-            const startup: Plugin = {
-                name: "SessionClient",
-                dependencies: [...game.plugins, MultiplayerPlugin],
-                initialize(world) {
-                    world.onDispose(() => connection.close());
-                },
-                systems: thin ? [] : [clientStartup(game, () => connection)],
-            };
-            const app = await createApp({
-                defaults: false,
-                plugins: [...(clientRecorder ? [clientRecorder.plugin] : []), startup],
-            });
-            apps.push(app);
-            const peer: Peer = {
-                name: `${thin ? "thin" : "client"}[${thin ? i - clients : i}]`,
-                world: app.world,
-                connection,
-                dispose: () => app.dispose(),
-            };
-            if (thin) {
-                observeNetwork(app.world, connection);
-                peer.input = new IntentSender(connection);
-                peer.receiver = new ReplicationReceiver(app.world, game.schema, connection);
-            }
-            if (proxy) peer.proxy = proxy.controls;
-            peers.push(peer);
-            (thin ? thins : regular).push(peer);
-            return peer;
         };
         for (let i = 0; i < clients + thinClients; i++) await join(i >= clients);
         const active = (peer: Peer) => {
@@ -236,7 +317,7 @@ export async function createSession(
                 clock += Time.FIXED_DT * 1000;
                 for (const link of links) link.advance(clock);
                 for (const peer of [...regular, ...thins, server])
-                    if (!peer.world.signal.aborted) await step(peer);
+                    if (!retired.has(peer.world)) await step(peer);
             }
         };
         return {
@@ -279,6 +360,8 @@ export async function createSession(
                     }
                 }
                 for (const peer of [...peers].reverse()) {
+                    if (peer.world.signal.aborted && !retired.has(peer.world))
+                        errors.push(failure(peer, "World disposed outside Peer.dispose"));
                     try {
                         peer.dispose();
                     } catch (error) {
