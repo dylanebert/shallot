@@ -1,6 +1,6 @@
 # multiplayer
 
-Four players share one pile on an open floor. Aim at a cube until it lights up, then left-click to grab it. Left-click again to throw toward the reticle, or right-click to set the cube down. Released cubes keep the color of the avatar that last held them; untouched cubes are neutral.
+Four players share one pile on an open floor. Click the scene to take control, then aim at a cube until it lights up, then left-click to grab it. Left-click again to throw toward the reticle, or right-click to set the cube down. Released cubes keep the color of the avatar that last held them; untouched cubes are neutral.
 
 WASD moves, mouse looks, and Space jumps. On a phone, drag on the left to move and the right to look. While holding a cube, Grab changes to Set down and a separate Throw button appears. The server decides every grab; your tab predicts your movement and all the cubes.
 

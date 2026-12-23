@@ -435,14 +435,19 @@ test("mouse aim, grab and throw", async ({ page }) => {
     expect(errors).toEqual([]);
 });
 
-test("a real first canvas click requests pointer lock and grabs the lit cube", async ({ page }) => {
+test("the click that captures the mouse only focuses; the next one grabs", async ({ page }) => {
     await open(page);
     const start = await frames(page, 10);
-    expect(start.aimedCube).toBeGreaterThanOrEqual(0);
-    expect(start.cubes[start.aimedCube]!.lit).toBeGreaterThan(0.2);
-    expect(await page.evaluate(() => document.pointerLockElement === null)).toBe(true);
+    const index = start.aimedCube;
+    expect(index).toBeGreaterThanOrEqual(0);
+    expect(start.cubes[index]!.lit).toBe(0);
     await page.locator("canvas").click();
-    expect((await frames(page, 8)).cubes[start.aimedCube]!.seat).toBe(1);
+    // The cube lights once the browser grants the lock, a task after the click.
+    await expect.poll(async () => (await frames(page, 1)).cubes[index]!.lit).toBeGreaterThan(0.2);
+    expect((await frames(page, 8)).cubes[index]!.seat).toBe(0);
+    await page.mouse.down();
+    expect((await frames(page, 8)).cubes[index]!.seat).toBe(1);
+    await page.mouse.up();
 });
 
 test("right click sets down and does nothing empty-handed", async ({ page }) => {

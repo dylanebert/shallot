@@ -1,6 +1,7 @@
 import {
     Camera,
     capsule,
+    Devices,
     DirectionalLight,
     GlobalAmbientLight,
     lookAtRotation,
@@ -132,8 +133,11 @@ export const AppPlugin: Plugin = {
                     touch.holding = holding;
                     showTouchActions(touch);
                 }
+                // The click that captures the mouse only focuses, so nothing lights until a press can grab.
+                const ready =
+                    touch.used || world.resource(Devices).pointer.lock.status === "locked";
                 const aimed =
-                    view && !holding
+                    view && ready && !holding
                         ? aimedCube(world, player, view.viewYaw, view.viewPitch)
                         : undefined;
                 const materials = world.resource(Materials);
