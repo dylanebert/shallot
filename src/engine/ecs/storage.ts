@@ -44,11 +44,13 @@ function bits(array: TypedArray): Uint32Array | Uint16Array | Uint8Array {
     return new Uint8Array(buffer, byteOffset, byteLength);
 }
 
-/** world-owned field column. The exposed accessors close over this record, not a component singleton. */
 export class WorldField<T extends FieldType = FieldType> {
     readonly type: T;
     readonly #column: Column;
     readonly #writeRows = new WeakMap<TypedArray, Map<number, TypedArray[]>>();
+    #liveBits: ReturnType<typeof bits>;
+    #image?: TypedArray;
+    #imageBits?: ReturnType<typeof bits>;
 
     private readonly _world?: World;
 
@@ -63,20 +65,53 @@ export class WorldField<T extends FieldType = FieldType> {
             latest: 0,
             clock: world?.changeClock ?? { tick: 1 },
         };
+        this.#liveBits = bits(this.#column.array);
     }
 
-    /** @internal Independent column image. */
-    snapshot(capacity = this.#column.array.length / this.type.lanes): TypedArray {
-        return this.#column.array.slice(0, capacity * this.type.lanes);
+    /** @internal Immutable column image; adjacent captures can share identical bytes even when
+     * the caller wrote through a raw column without marking it. Compare bits (including -0 and NaN). */
+    snapshot(capacity: number): TypedArray {
+        const column = this.#column;
+        const array = column.array;
+        const length = Math.min(array.length, capacity * this.type.lanes);
+        const image = this.#image;
+        const previous = this.#imageBits;
+        if (image?.length === length && previous) {
+            const live = this.#liveBits;
+            let i = 0;
+            for (; i + 3 < previous.length; i += 4) {
+                if (
+                    ((previous[i] ^ live[i]) |
+                        (previous[i + 1] ^ live[i + 1]) |
+                        (previous[i + 2] ^ live[i + 2]) |
+                        (previous[i + 3] ^ live[i + 3])) !==
+                    0
+                )
+                    break;
+            }
+            while (i < previous.length && previous[i] === live[i]) i++;
+            if (i === previous.length) {
+                return image;
+            }
+        }
+        const next = array.slice(0, length);
+        this.#imageBits = bits(next);
+        return (this.#image = next);
     }
 
     /** @internal Restore without shrinking retained accessors; publish each lane the image changes and each mark it held. Lanes at or past the live high-water mark are zero. */
-    restore(state: TypedArray, marks: Uint32Array, extent: number): void {
+    restore(
+        state: TypedArray,
+        marks: Uint32Array,
+        markOffset: number,
+        words: number,
+        extent: number,
+    ): void {
         this.ensure(state.length / this.type.lanes);
         const { array, dirty } = this.#column;
         const lanes = this.type.lanes;
-        const live = bits(array);
-        const image = bits(state);
+        const live = this.#liveBits;
+        const image = state === this.#image ? this.#imageBits! : bits(state);
         const stride = live.length / (array.length / lanes);
         const imageLength = image.length;
         let eid = 0,
@@ -109,7 +144,8 @@ export class WorldField<T extends FieldType = FieldType> {
             if (changed !== 0) dirty[eid >>> 5] |= 1 << (eid & 31);
         }
         live.fill(0, imageLength, end);
-        for (let word = 0; word < marks.length; word++) dirty[word] |= marks[word];
+        for (let word = 0; word < Math.min(words, dirty.length); word++)
+            dirty[word] |= marks[markOffset + word];
         const column = this.#column;
         for (let word = 0; word < dirty.length; word++)
             if (dirty[word] !== 0) column.latest = column.ticks[word] = column.clock.tick;
@@ -124,6 +160,7 @@ export class WorldField<T extends FieldType = FieldType> {
         const array = new this.type.ctor(next * this.type.lanes);
         array.set(column.array);
         column.array = array;
+        this.#liveBits = bits(array);
         const dirty = new Uint32Array((next + 31) >>> 5);
         dirty.set(column.dirty);
         column.dirty = dirty;
@@ -202,7 +239,9 @@ export class WorldField<T extends FieldType = FieldType> {
         const column = this.#column;
         const { array, dirty, ticks } = column;
         const tick = column.clock.tick;
-        if (eids.length !== 0) column.latest = tick;
+        if (eids.length !== 0) {
+            column.latest = tick;
+        }
         for (let i = 0; i < eids.length; i++) {
             const eid = eids[i];
             array.set(rows[i], eid * this.type.lanes + Math.max(0, lane));

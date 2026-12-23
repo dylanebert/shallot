@@ -84,32 +84,12 @@ export function createShapeRecreationStates(): ShapeRecreationStates {
     return { values: new Float64Array(16 * STRIDE), captured: new Uint8Array(16) };
 }
 
-/** A copy of `eid`'s captured row, or undefined when it has none. */
-export function shapeRecreationState(
-    states: ShapeRecreationStates,
-    eid: number,
-): Float64Array | undefined {
-    if (!states.captured[eid]) return undefined;
-    return states.values.slice(eid * STRIDE, (eid + 1) * STRIDE);
-}
-
 export function forgetShapeRecreationState(states: ShapeRecreationStates, eid: number): void {
     if (eid < states.captured.length) states.captured[eid] = 0;
 }
 
 export function clearShapeRecreationStates(states: ShapeRecreationStates): void {
     states.captured.fill(0);
-}
-
-/** Writes `eid`'s row from `values`, as captured. */
-export function restoreShapeRecreationState(
-    states: ShapeRecreationStates,
-    eid: number,
-    values: Float64Array,
-): void {
-    ensureRecreationCapacity(states, eid);
-    states.values.set(values, eid * STRIDE);
-    states.captured[eid] = 1;
 }
 
 function ensureRecreationCapacity(states: ShapeRecreationStates, eid: number): void {

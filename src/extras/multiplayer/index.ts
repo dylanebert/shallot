@@ -10,6 +10,7 @@ import {
     type World,
 } from "../../engine";
 import { encodeText, fields, readText, writeText } from "../../engine/ecs";
+import type { WorldField } from "../../engine/ecs/storage";
 import { reportStartup } from "../../engine/runtime";
 
 export {
@@ -196,12 +197,14 @@ function readField(view: DataView, offset: number, field: FieldType): number {
 /** Captures only declared fields; references outside the recipient's disclosure become null. */
 function capture(
     world: World,
-    schema: ReplicationSchema,
+    indices: ReadonlyMap<Component, number>,
+    columns: WorldField[][],
     rules: ReplicationRules,
     recipient: number,
     identities: Map<EntityRef, number>,
     next: { value: number },
-): ReplicatedRows {
+    base: ReplicatedRows | undefined,
+): Changes<ReplicatedValue> {
     const selected = new Map<number, readonly Component[]>();
     const ids = new Map<number, number>();
     const policy = world.storage(Replicate);
@@ -217,26 +220,49 @@ function capture(
         ids.set(eid, id);
         selected.set(eid, components);
     }
-    const rows: ReplicatedRows = new Map();
+    const changes: Changes<ReplicatedValue> = new Map();
     for (const [eid, components] of selected) {
-        const row = new Map<number, ReplicatedValue[]>();
+        const id = ids.get(eid)!;
+        const before = base?.get(id);
+        let row: Map<number, ReplicatedValue[] | null> | undefined;
         for (const c of components) {
-            const index = schema.indexOf(c);
-            if (index < 0) throw new Error("Disclosure component missing from replication schema");
+            const index = indices.get(c);
+            if (index === undefined)
+                throw new Error("Disclosure component missing from replication schema");
             if (!world.has(eid, c)) continue;
-            const record = world.get(eid, c)! as Record<string, ReplicatedValue | number[]>;
-            const values: ReplicatedValue[] = [];
-            for (const { name, field } of fields(c)) {
-                const value = record[name]!;
-                if (field === entity) values.push(ids.get(value as number) ?? 0);
-                else if (!Array.isArray(value)) values.push(value);
-                else values.push(...value);
+            const previous = before?.get(index);
+            const storage = (columns[index] ??= fields(c).map(({ name }) =>
+                world.fieldStorage(c, name),
+            ));
+            let offset = 0;
+            let lanes: ReplicatedValue[] | undefined;
+            for (const column of storage) {
+                const field = column.type;
+                for (let lane = 0; lane < wireLanes(field); lane++, offset++) {
+                    const value =
+                        field.byteCapacity !== undefined
+                            ? column.getText(eid)
+                            : field === entity
+                              ? (ids.get(column.get(eid)) ?? 0)
+                              : column.get(eid, lane);
+                    if (!previous || !Object.is(value, previous[offset]))
+                        (lanes ??= [])[offset] = value;
+                }
             }
-            row.set(index, values);
+            if (lanes || !previous) (row ??= new Map()).set(index, lanes ?? []);
         }
-        rows.set(ids.get(eid)!, row);
+        if (before)
+            for (const index of before.keys()) {
+                if (!components.some((c) => indices.get(c) === index && world.has(eid, c)))
+                    (row ??= new Map()).set(index, null);
+            }
+        if (row || !before) changes.set(id, row ?? new Map());
     }
-    return rows;
+    if (base) {
+        const present = new Set(ids.values());
+        for (const id of base.keys()) if (!present.has(id)) changes.set(id, null);
+    }
+    return changes;
 }
 
 // A membership record with this count removes its entity or component from the baseline.
@@ -245,29 +271,6 @@ const Removed = 0xffffffff;
 type Changes<T> = Map<number, Map<number, T[] | null> | null>;
 type WireFrame<T> = Omit<Packet, "rows"> & { changes: Changes<T> };
 type DecodedFrame = WireFrame<Uint8Array>;
-
-function diff(rows: ReplicatedRows, base: ReplicatedRows): Changes<ReplicatedValue> {
-    const changes: Changes<ReplicatedValue> = new Map();
-    for (const [id, row] of rows) {
-        const before = base.get(id);
-        const updates = new Map<number, ReplicatedValue[] | null>();
-        for (const [index, values] of row) {
-            const previous = before?.get(index);
-            if (!previous) {
-                updates.set(index, values);
-                continue;
-            }
-            const lanes: ReplicatedValue[] = [];
-            for (let i = 0; i < values.length; i++)
-                if (!Object.is(values[i], previous[i])) lanes[i] = values[i]!;
-            if (lanes.length) updates.set(index, lanes);
-        }
-        for (const index of before?.keys() ?? []) if (!row.has(index)) updates.set(index, null);
-        if (!before || updates.size) changes.set(id, updates);
-    }
-    for (const id of base.keys()) if (!rows.has(id)) changes.set(id, null);
-    return changes;
-}
 
 /** @internal Encode the sender's sparse delta in schema-lane order. */
 export function encodeFrame(
@@ -518,6 +521,8 @@ export class ReplicationSender {
      * next record encodes against; before the first acknowledgement, only the image. */
     private _bases = new Map<number, ReplicatedRows>();
     private readonly _layout: FieldType[][];
+    private readonly _indices = new Map<Component, number>();
+    private readonly _columns: WorldField[][] = [];
     private _last = -1;
     private _smoothed = -1;
     private _variance = 0;
@@ -540,6 +545,8 @@ export class ReplicationSender {
         this.recipient = recipient;
         this.connection = connection;
         this._layout = layout(schema);
+        for (const [index, component] of schema.entries())
+            if (!this._indices.has(component)) this._indices.set(component, index);
     }
     /** Include this recipient's accepted operations through tick. Inputs never enter frames.
      * commandAge is the server's smoothed tick minus newest received input tick, in fixed ticks;
@@ -552,27 +559,27 @@ export class ReplicationSender {
             (this._last >= 0 && tick !== this._last + 1)
         )
             throw new Error("Replication ticks must be consecutive nonnegative integers");
-        const rows = capture(
+        const image = this._last < 0;
+        const base = image ? tick : (this._acknowledged?.tick ?? this._bases.keys().next().value!);
+        const changes = capture(
             this.world,
-            this.schema,
+            this._indices,
+            this._columns,
             this.rules,
             this.recipient,
             this._identities,
             this._next,
+            image ? undefined : this._bases.get(base)!,
         );
-        const image = this._last < 0;
-        // Until the image is acknowledged subsequent frames use its rows, not an empty baseline.
-        if (image) this._bases.set(tick, rows);
-        const base = image ? tick : (this._acknowledged?.tick ?? this._bases.keys().next().value!);
+        // Image changes contain only complete rows. Before its ACK, they are the delta baseline.
+        if (image) this._bases.set(tick, changes as ReplicatedRows);
         const packet = {
             tick,
-            rows,
             image,
             intents: intents.filter((r) => r.kind === "operation" && r.tick <= tick),
             commandAge,
             base,
         };
-        const changes = diff(rows, image ? new Map() : this._bases.get(base)!);
         const bytes = encodeFrame({ ...packet, changes }, this._layout);
         this._pending.set(tick, {
             base,
@@ -1013,6 +1020,7 @@ export class ReplicationReceiver {
             });
         }
     }
+    private readonly _writeColumns: WorldField[][] = [];
     private _writeComponent(
         eid: number,
         index: number,
@@ -1020,22 +1028,27 @@ export class ReplicationReceiver {
         encoded: (TypedArray | undefined)[] | undefined,
     ): void {
         const component = this.schema[index]!;
-        const storage = this.world.storage(component) as Record<
-            string,
-            { set(eid: number, ...values: ReplicatedValue[]): void }
-        >;
+        const columns = (this._writeColumns[index] ??= this._fields[index]!.map(({ name }) =>
+            this.world.fieldStorage(component, name),
+        ));
         let lane = 0;
-        for (const { name, field } of this._fields[index]!) {
+        for (const column of columns) {
+            const field = column.type;
             const raw = encoded?.[lane];
             const width = wireLanes(field);
             if (raw) {
-                const column = this.world.fieldStorage(component, name);
                 column.markChanged(eid);
                 column.column.set(raw, eid * field.lanes);
             } else if (field === entity) {
-                storage[name]!.set(eid, this.entities.get(values[lane] as number) ?? 0);
+                column.set(eid, this.entities.get(values[lane] as number) ?? 0);
             } else {
-                storage[name]!.set(eid, ...values.slice(lane, lane + width));
+                column.set(
+                    eid,
+                    values[lane] as number,
+                    width > 1 ? (values[lane + 1] as number) : 0,
+                    width > 2 ? (values[lane + 2] as number) : 0,
+                    width > 3 ? (values[lane + 3] as number) : 0,
+                );
             }
             lane += width;
         }

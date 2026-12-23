@@ -15,7 +15,9 @@ test("body dependency lists append joins through growth, retargeting, removal an
     index.set(4, 800);
     expect(dependents(index, 5)).toEqual([20, 2, 300]);
     const image = index.snapshot();
+    expect(index.snapshot()).toBe(image);
     index.set(2, 800);
+    expect(index.snapshot()).not.toBe(image);
     expect(dependents(index, 5)).toEqual([20, 300]);
     expect(dependents(index, 800)).toEqual([4, 2]);
     index.set(300, 0);
@@ -27,6 +29,7 @@ test("body dependency lists append joins through growth, retargeting, removal an
     expect(dependents(index, 800)).toEqual([4, 2, 300, 20]);
     for (let i = 0; i < 2; i++) {
         index.restore(image);
+        expect(index.snapshot()).toBe(image);
         expect(dependents(index, 5)).toEqual([20, 2, 300]);
         expect(dependents(index, 800)).toEqual([4]);
         index.set(2, 0);

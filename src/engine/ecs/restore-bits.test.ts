@@ -28,6 +28,27 @@ test("restoring an abandoned branch reconciles each component's own membership",
     expect(notified.sort()).toEqual([`P ${eid} false`, `Q ${eid} true`]);
 });
 
+test("adjacent images preserve unmarked raw changes and signed zero", () => {
+    const world = new World();
+    const eid = world.create();
+    world.add(eid, P, { v: 0 });
+    const value = world.storage(P).v;
+    const first = world.snapshot();
+    const same = world.snapshot();
+    value.column[eid] = -0;
+    const second = world.snapshot();
+    value.column[eid] = 42;
+    for (const [image, expected] of [
+        [second, -0],
+        [first, 0],
+        [same, 0],
+        [second, -0],
+    ] as const) {
+        world.restore(image);
+        expect(Object.is(value.get(eid), expected)).toBe(true);
+    }
+});
+
 test("a component first added after a snapshot past 31 stored components restores", () => {
     const world = new World();
     world.registerRecovery("RestoreBits", "stateless");

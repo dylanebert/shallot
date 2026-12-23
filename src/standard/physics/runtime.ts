@@ -120,11 +120,9 @@ import {
     clearShapeRecreationStates,
     createShapeRecreationStates,
     forgetShapeRecreationState,
-    restoreShapeRecreationState,
     type ShapeRecreationStates,
     shapeBodyScaleChanged,
     shapeNeedsRecreation,
-    shapeRecreationState,
     syncShapeFields,
 } from "./shape-sync";
 import type { Capsule } from "./shapes/geometry";
@@ -1914,7 +1912,7 @@ interface Bindings {
     /** eid, solver shape index1, generation, body eid, EntityRef */
     shapes: number[];
     /** the last applied authored Shape definition, copied for reusable recovery images */
-    shapeRecreationState: [number, Float64Array][];
+    shapeRecreationState: ShapeRecreationStates;
     shapeRemovalMass: [number, boolean][];
     shapeDependencies: ReturnType<BodyDependencies["snapshot"]>;
     /** pending shape field candidates as [eid, field mask] pairs */
@@ -1936,13 +1934,8 @@ function warmWorld(runtime: PhysicsRuntime): WorldState {
     return physicsWorld;
 }
 
-function captureShapeRecreationStates(states: ShapeRecreationStates): [number, Float64Array][] {
-    const captured: [number, Float64Array][] = [];
-    for (let eid = 0; eid < states.captured.length; eid++) {
-        const values = shapeRecreationState(states, eid);
-        if (values) captured.push([eid, values]);
-    }
-    return captured;
+function copyShapeRecreationStates(states: ShapeRecreationStates): ShapeRecreationStates {
+    return { values: states.values.slice(), captured: states.captured.slice() };
 }
 
 function captureBodyCandidates(candidates: FieldCandidates): [number, number][] {
@@ -1976,7 +1969,7 @@ function captureBindings(world: World, runtime: PhysicsRuntime): Bindings {
         shapeCandidates: captureBodyCandidates(runtime.shapeCandidates),
         shapeDependencies: runtime.shapeDependencies.snapshot(),
         shapeRemovalMass: Array.from(runtime.shapeRemovalMass),
-        shapeRecreationState: captureShapeRecreationStates(runtime.shapeRecreationState),
+        shapeRecreationState: copyShapeRecreationStates(runtime.shapeRecreationState),
         constraints: captureConstraints(runtime.constraints, warmWorld(runtime)),
         bodyCandidates: captureBodyCandidates(runtime.bodyCandidates),
         poseCandidates: captureBodyCandidates(runtime.poseCandidates),
@@ -2007,7 +2000,6 @@ function restoreBindings(
     runtime.shapeBodies.clear();
     if (runtime.physicsWorld) clearShapeEntities(runtime.physicsWorld.shapeEntities);
     runtime.shapeStamps.clear();
-    clearShapeRecreationStates(runtime.shapeRecreationState);
     for (let i = 0; i < b.bodies.length; i += 4) {
         const eid = b.bodies[i];
         kernel(world).bodySetEntity(state.worldId, b.bodies[i + 1] - 1, eid);
@@ -2035,8 +2027,7 @@ function restoreBindings(
     runtime.shapeRemovalMass.clear();
     for (const [eid, updateMass] of b.shapeRemovalMass)
         runtime.shapeRemovalMass.set(eid, updateMass);
-    for (const [eid, values] of b.shapeRecreationState)
-        restoreShapeRecreationState(runtime.shapeRecreationState, eid, values);
+    runtime.shapeRecreationState = copyShapeRecreationStates(b.shapeRecreationState);
     runtime.shapeDependencies.restore(b.shapeDependencies);
     restoreConstraints(runtime.constraints, b.constraints, physicsWorld);
     restoreGeometryBuilds(world, b.geometry);
