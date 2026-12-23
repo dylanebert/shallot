@@ -62,7 +62,7 @@ window.game = {
  cancel(id) {cancelTouch(world,id);},
  async avatarPixels() {
   const {players} = scene(world), remote=players[client.slot === 0 ? 1 : 0].player, eye=players[client.slot].eye;
-  detachView(world,eye);attachTexture(world,eye,{width:320,height:180});world.step(0);
+  detachView(world,eye);attachTexture(world,eye,{width:160,height:90});world.step(0);
   const before=(await captureTexture(world,eye)).rgba;
   const mesh=world.get(remote,MeshInstance); world.remove(remote,MeshInstance);world.step(0);
   const hidden=(await captureTexture(world,eye)).rgba;
