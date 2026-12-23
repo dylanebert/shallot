@@ -6,17 +6,20 @@ export function hud(container: HTMLElement, world: World) {
     const touch = world.resource(TouchControls);
     touch.grab = mountTouchButton(container, world, "Grab", "grab");
     touch.throw = mountTouchButton(container, world, "Throw", "throw");
-    const reticle = document.createElement("div");
+    const reticle = document.createElement("span");
     reticle.className = "reticle";
     reticle.ariaHidden = "true";
+    const dot = document.createElement("span");
+    dot.className = "reticle-dot";
+    reticle.append(dot);
     container.append(reticle);
     const topology = network(world);
-    const panel = document.createElement("section");
+    const panel = document.createElement("details");
     panel.className = "ec controls hud";
     panel.ariaLabel = "Network simulator";
-    const details = document.createElement("details");
     const summary = document.createElement("summary");
-    const output = document.createElement("span");
+    summary.className = "panel-title";
+    const output = document.createElement("output");
     output.title = "Measured round trip";
     output.dataset.measuredRtt = "";
     summary.append(topology.faults ? "Simulated network " : "Network ", output);
@@ -78,8 +81,7 @@ export function hud(container: HTMLElement, world: World) {
         row.append(caption, slider);
         fields.append(row);
     }
-    details.append(summary, fields);
-    panel.append(details);
+    panel.append(summary, fields);
     container.append(panel);
     let lastSample: number | undefined;
     let changed = performance.now();

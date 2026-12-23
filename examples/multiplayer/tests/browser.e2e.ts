@@ -192,7 +192,7 @@ test("the page entry starts its in-tab game and shared bootstrap", async ({ page
     expect(response?.status()).toBe(200);
     expect(await page.title()).toBe("multiplayer");
     await expect(page.locator("[data-shallot-bootstrap], [data-shallot-loading]")).toHaveCount(0);
-    await expect(page.getByRole("region", { name: "Network simulator" })).toBeVisible();
+    await expect(page.locator("details[aria-label='Network simulator']")).toBeVisible();
     await held.run(15);
     expect(errors).toEqual([]);
 });
@@ -255,7 +255,7 @@ for (const server of ["", "?server=ws://127.0.0.1:4431"]) {
             if (viewport.width === 1280) {
                 const bounds = await overlay.boundingBox();
                 const panel = await page
-                    .getByRole("region", { name: "Network simulator" })
+                    .locator("details[aria-label='Network simulator']")
                     .boundingBox();
                 expect(
                     bounds!.x + bounds!.width <= panel!.x || bounds!.y >= panel!.y + panel!.height,
@@ -519,7 +519,7 @@ test.describe("phone controls", () => {
         const grab = page.getByRole("button", { name: "Grab", exact: true });
         await expect(grab).toBeVisible();
         const bounds = await grab.boundingBox(),
-            panel = await page.getByRole("region", { name: "Network simulator" }).boundingBox();
+            panel = await page.locator("details[aria-label='Network simulator']").boundingBox();
         expect(bounds!.y).toBeGreaterThan(panel!.y + panel!.height);
         expect(panel!.x).toBeGreaterThanOrEqual(0);
         expect(panel!.x + panel!.width).toBeLessThanOrEqual(390);
