@@ -62,10 +62,9 @@ export const AppPlugin: Plugin = {
         });
         world.storage(DirectionalLight).shadowMapsEnabled.set(sun, 1);
         const avatarMesh = world.resource(Meshes).add({ name: "Avatar", ...capsule(0.3, 1.2) });
-        for (const [slot, { eye }] of scene(world).players.entries()) {
-            world.add(eye, Camera, { fov: 70, clearColor: 0x191816, order: slot });
-            world.add(eye, StandardRenderer);
-        }
+        const { eye } = scene(world).players[0]!;
+        world.add(eye, Camera, { fov: 70, clearColor: 0x191816 });
+        world.add(eye, StandardRenderer);
         const players = scene(world).players.map(({ player }) => player);
         for (const eid of world.query([Tint])) {
             world.add(eid, MeshInstance, players.includes(eid) ? { mesh: avatarMesh } : undefined);
@@ -110,9 +109,11 @@ export const AppPlugin: Plugin = {
                 const { player, eye } = scene(world).players[client.slot]!;
                 if (!world.has(player, LocalPlayer)) world.add(player, LocalPlayer);
                 world.storage(LocalPlayer).camera.set(player, eye);
-                const otherEye = scene(world).players[1 - client.slot]!.eye;
-                world.remove(otherEye, Camera);
-                world.remove(otherEye, StandardRenderer);
+                for (const { eye: remote } of scene(world).players) {
+                    if (remote === eye) continue;
+                    world.remove(remote, Camera);
+                    world.remove(remote, StandardRenderer);
+                }
                 if (!world.has(eye, Camera)) {
                     world.add(eye, Camera, { fov: 70, clearColor: 0x191816 });
                     world.add(eye, StandardRenderer);

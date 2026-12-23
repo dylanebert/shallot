@@ -124,7 +124,9 @@ export async function createSession(
         }
         const regular: Peer[] = [],
             thins: Peer[] = [];
-        for (let i = 0; i < clients + thinClients; i++) {
+        let nextPeer = 0;
+        const join = async (thin = false) => {
+            const i = nextPeer++;
             let connection: Connection;
             let proxy: (typeof proxies)[number] | undefined;
             if (transport === "link") {
@@ -138,6 +140,7 @@ export async function createSession(
                     },
                 );
                 links.push(link);
+                link.advance(clock);
                 connection = link.b;
                 if (authority.connect(link.a) === undefined)
                     throw new Error(`client[${i}] refused seed=${seed}`);
@@ -165,7 +168,6 @@ export async function createSession(
                 });
                 if (connection.closed) throw new Error(`client[${i}] refused seed=${seed}`);
             }
-            const thin = i >= clients;
             const recordingOptions = thin ? undefined : options.recording?.(`client[${i}]`);
             const clientRecorder =
                 recordingOptions && new SessionRecorder(game, "client", recordingOptions);
@@ -200,7 +202,9 @@ export async function createSession(
             if (proxy) peer.proxy = proxy.controls;
             peers.push(peer);
             (thin ? thins : regular).push(peer);
-        }
+            return peer;
+        };
+        for (let i = 0; i < clients + thinClients; i++) await join(i >= clients);
         const active = (peer: Peer) => {
             if (disposed) throw failure(peer, "Session disposed");
             if (!peers.includes(peer)) throw new Error(`Foreign session peer seed=${seed}`);
@@ -231,17 +235,23 @@ export async function createSession(
             for (let i = 0; i < ticks; i++) {
                 clock += Time.FIXED_DT * 1000;
                 for (const link of links) link.advance(clock);
-                for (const peer of [...regular, ...thins, server]) await step(peer);
+                for (const peer of [...regular, ...thins, server])
+                    if (!peer.world.signal.aborted) await step(peer);
             }
         };
         return {
             server,
             clients: regular,
             thinClients: thins,
+            /** Connects another simulated client at the current transport time. */
+            join() {
+                active(server);
+                return join();
+            },
             /** Advances only this peer: server ticks, client fixed-duration frames, thin drain/ack.
              * Does not advance the link clock. Client frames run preFixed, prediction and presentation. */
             step,
-            /** Advances transport time, then all clients and the server, in that order. */
+            /** Advances transport time, then all live clients and the server, in that order. */
             advance,
             /** Tests immediately, then after each full transport round, up to the tick budget. */
             async waitFor(peer: Peer, predicate: () => boolean, ticks: number, label: string) {

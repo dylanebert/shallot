@@ -52,7 +52,7 @@ export async function topology(url?: string, onError?: (error: Error) => void) {
                 seed: 812,
                 input(_world, sender, tick) {
                     const move = loop[Math.floor(tick / 45) % loop.length]!;
-                    sender.record(tick + 12, "input", [...move, 0, 0, 0, 0]);
+                    sender.record(tick + 12, "input", [...move, 0, 0, 0, 0, 0]);
                 },
             },
         ],

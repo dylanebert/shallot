@@ -29,7 +29,7 @@ for (const simulated of [false, true]) {
             const route = scene(server.world);
             for (let i = 0; i < 150; i++) {
                 for (const [slot, client] of clients.entries()) {
-                    client.record([slot === 0 ? 0 : 1, slot === 0 ? 1 : 0, 0, 0, 0, 0]);
+                    client.record([slot === 0 ? 0 : 1, slot === 0 ? 1 : 0, 0, 0, 0, 0, 0]);
                 }
                 await session.advance();
             }
@@ -39,7 +39,7 @@ for (const simulated of [false, true]) {
             expect(pos.z.get(route.box)).toBeLessThan(11);
             expect(clients.map((c) => c.slot)).toEqual([0, 1]);
             expect(clients[0]!.prediction.predicted(scene(clients[0]!.world).box)).toBe(true);
-            expect(clients[1]!.prediction.predicted(scene(clients[1]!.world).box)).toBe(false);
+            expect(clients[1]!.prediction.predicted(scene(clients[1]!.world).box)).toBe(true);
             expect(server.world.storage(Body).type.get(route.box)).toBe(BodyType.Dynamic);
             for (const [slot, client] of clients.entries()) {
                 const own = scene(client.world).players[slot]!.player;
@@ -75,12 +75,12 @@ test("the local camera follows its avatar's interpolated placement between fixed
         peer.world.add(player, LocalPlayer);
         peer.world.storage(LocalPlayer).camera.set(player, eye);
         for (let i = 0; i < 60; i++) {
-            client.record([0, 1, 0, 0, 0, 0]);
+            client.record([0, 1, 0, 0, 0, 0, 0]);
             await session.advance();
         }
         const z: number[] = [];
         for (let i = 0; i < 12; i++) {
-            client.record([0, 1, 0, 0, 0, 0]);
+            client.record([0, 1, 0, 0, 0, 0, 0]);
             peer.world.step(Time.FIXED_DT / 2);
             z.push(peer.world.storage(Transform).translation.z.get(eye));
         }

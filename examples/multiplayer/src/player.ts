@@ -132,8 +132,19 @@ export const PlayerInput = component(
         pitch: f32,
         /** cumulative number of jump presses produced for this player */
         jumpPresses: u32,
+        /** Cumulative presses of the grab/throw action. */
+        grabPresses: u32,
     },
-    { defaults: () => ({ move: [0, 0], sprint: 0, yaw: 0, pitch: 0, jumpPresses: 0 }) },
+    {
+        defaults: () => ({
+            move: [0, 0],
+            sprint: 0,
+            yaw: 0,
+            pitch: 0,
+            jumpPresses: 0,
+            grabPresses: 0,
+        }),
+    },
 );
 
 /** Local device ownership and the camera angles accumulated before each fixed loop. */
@@ -145,6 +156,7 @@ export const LocalPlayer = component(
         move: vec2,
         sprint: u8,
         jumpPresses: u32,
+        grabPresses: u32,
         /** look radians per mouse CSS pixel at the fixed 1080px reference height */
         sensitivity: f32,
         /** touch look degrees per CSS pixel of drag */
@@ -163,6 +175,7 @@ export const LocalPlayer = component(
             move: [0, 0],
             sprint: 0,
             jumpPresses: 0,
+            grabPresses: 0,
             sensitivity: 1.5,
             touchSensitivity: 0.35,
             viewYaw: 0,
@@ -304,6 +317,9 @@ export const LocalPlayerInputSystem: System = {
             local.viewPitch.set(eid, pitch);
             if (active && !world.time.paused && devices.keys.pressed.has("Space")) {
                 inputs.jumpPresses.set(eid, inputs.jumpPresses.get(eid) + 1);
+            }
+            if (active && !world.time.paused && devices.keys.pressed.has("KeyE")) {
+                inputs.grabPresses.set(eid, inputs.grabPresses.get(eid) + 1);
             }
         }
     },

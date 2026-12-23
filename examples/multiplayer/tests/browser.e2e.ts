@@ -17,6 +17,7 @@ type State = {
     yaw: number;
     jumps: number;
     predictedBox: boolean;
+    cameraSlots: number[];
 };
 type Game = {
     frames(count?: number): Promise<State>;
@@ -292,7 +293,7 @@ test("in-tab latency and loss are live, a thin client moves visibly, and local i
     expect(errors).toEqual([]);
 });
 
-test("two pages share the Bun server: one player's input moves the remote avatar and pushes the same box", async ({
+test("four pages use their own cameras and share the same Bun server and box", async ({
     page,
     context,
 }) => {
@@ -323,6 +324,16 @@ test("two pages share the Bun server: one player's input moves the remote avatar
         })
         .toBeLessThan(start.box[2]! - 1);
     expect(remote.position[0]).toBeCloseTo(remoteStart.position[0]!, 2);
+    expect(start.cameraSlots).toEqual([start.slot]);
+    expect(remoteStart.cameraSlots).toEqual([remoteStart.slot]);
+    for (const slot of [2, 3]) {
+        const joined = await context.newPage();
+        errors.push(...(await open(joined, server)));
+        const state = await frames(joined);
+        expect(state.slot).toBe(slot);
+        expect(state.cameraSlots).toEqual([slot]);
+        expect(state.box[2]).toBeLessThan(start.box[2]! - 1);
+    }
     expect(errors.concat(otherErrors)).toEqual([]);
 });
 

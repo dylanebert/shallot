@@ -13,10 +13,18 @@ import {
     vec4,
     type World,
 } from "@dylanebert/shallot";
+import { addCubeRig, Cubes, GrabHand } from "./cubes";
 import { Player, PlayerPlugin } from "./player";
 
 export const Tint = component("Tint", { color: vec4 });
 export const Lift = component("Lift", {});
+const SPAWNS = [
+    [2, 15],
+    [-2, 10],
+    [2, 9],
+    [-4, 13],
+] as const;
+export const SLOTS = SPAWNS.map((_, slot) => slot);
 export const Route: Resource<{ entities: ReturnType<typeof route> | null }> = {
     create: () => ({ entities: null }),
 };
@@ -31,7 +39,7 @@ function block(
     const eid = world.create();
     world.add(eid, Transform, { translation: at, scale: size });
     world.add(eid, Body, { type });
-    world.add(eid, Shape);
+    world.add(eid, Shape, type === BodyType.Dynamic ? { density: 20 } : undefined);
     world.add(eid, Tint, { color });
     return eid;
 }
@@ -53,7 +61,9 @@ function avatar(world: World, x: number, z: number) {
     return { player, eye };
 }
 export function route(world: World) {
-    const players = [avatar(world, 2, 15), avatar(world, -2, 10)];
+    const players = SPAWNS.map(([x, z]) => avatar(world, x, z));
+    for (const [index, { player }] of players.entries())
+        world.add(player, GrabHand, { seat: index + 1 });
     block(world, [0, 0, -5], [32, 1, 52], [0.085, 0.08, 0.072, 1]);
     for (const [at, size] of [
         [
@@ -97,11 +107,24 @@ export function route(world: World) {
     ] as const)
         block(world, at, size, color);
     const box = block(world, [2, 0.9, 12], [0.8, 0.8, 0.8], [0.72, 0.4, 0.05, 1], BodyType.Dynamic);
-    return { players, box, lift };
+    const cubes = [box];
+    for (let i = 0; i < 4; i++) {
+        cubes.push(
+            block(
+                world,
+                [5, 0.9 + i * 0.8, 12],
+                [0.8, 0.8, 0.8],
+                [0.72, 0.4, 0.05, 1],
+                BodyType.Dynamic,
+            ),
+        );
+    }
+    for (const cube of cubes) addCubeRig(world, cube);
+    return { players, box, cubes, lift };
 }
 export const Demo: Plugin = {
     name: "Route",
-    dependencies: [PlayerPlugin],
+    dependencies: [PlayerPlugin, Cubes],
     components: [Tint, Lift],
     recovery: "stateless",
     initialize(world) {

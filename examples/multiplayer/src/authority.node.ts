@@ -8,18 +8,21 @@ import { PlayerInput } from "./player";
 
 setDefaultTimeout(TIMEOUT.node);
 const invalid = [
-    ["extra target entity", [0, 1, 0, 0, 0, 0, 4]],
+    ["extra target entity", [0, 1, 0, 0, 0, 0, 1, 4]],
     ["missing field", [0, 1]],
-    ["nonfinite movement", [0, NaN, 0, 0, 0, 0]],
-    ["nonfinite yaw", [0, 1, Infinity, 0, 0, 0]],
-    ["lateral speed", [2, 0, 0, 0, 0, 0]],
-    ["forward speed", [0, 2, 0, 0, 0, 0]],
-    ["unbounded yaw", [0, 1, 1e7, 0, 0, 0]],
-    ["pitch", [0, 1, 0, Math.PI, 0, 0]],
-    ["sprint", [0, 1, 0, 0, 2, 0]],
-    ["fractional jump", [0, 1, 0, 0, 0, 0.5]],
-    ["negative jump", [0, 1, 0, 0, 0, -1]],
-    ["overflowed jump", [0, 1, 0, 0, 0, 2 ** 32]],
+    ["nonfinite movement", [0, NaN, 0, 0, 0, 0, 0]],
+    ["nonfinite yaw", [0, 1, Infinity, 0, 0, 0, 0]],
+    ["lateral speed", [2, 0, 0, 0, 0, 0, 0]],
+    ["forward speed", [0, 2, 0, 0, 0, 0, 0]],
+    ["unbounded yaw", [0, 1, 1e7, 0, 0, 0, 0]],
+    ["pitch", [0, 1, 0, Math.PI, 0, 0, 0]],
+    ["sprint", [0, 1, 0, 0, 2, 0, 0]],
+    ["fractional jump", [0, 1, 0, 0, 0, 0.5, 0]],
+    ["negative jump", [0, 1, 0, 0, 0, -1, 0]],
+    ["overflowed jump", [0, 1, 0, 0, 0, 2 ** 32, 0]],
+    ["fractional grab", [0, 1, 0, 0, 0, 0, 0.5]],
+    ["negative grab", [0, 1, 0, 0, 0, 0, -1]],
+    ["overflowed grab", [0, 1, 0, 0, 0, 0, 2 ** 32]],
 ] as const;
 for (const [name, values] of invalid) {
     test(`server refuses intent with ${name}`, async () => {
@@ -47,13 +50,13 @@ test("the connection selects the avatar; operations and requested future ticks c
     const app = session.server;
     try {
         const input = new IntentSender(session.clients[0]!.connection!);
-        input.record(1, "operation", [0, 1, 0, 0, 0, 0]);
+        input.record(1, "operation", [0, 1, 0, 0, 0, 0, 0]);
         input.flush();
         await session.step(session.server);
         const [own, other] = scene(app.world).players;
         const pose = app.world.storage(GlobalTransform).translation;
         expect(pose.z.get(own!.player)).toBe(15);
-        input.record(10, "input", [0, 1, 0, 0, 0, 0]);
+        input.record(10, "input", [0, 1, 0, 0, 0, 0, 0]);
         input.flush();
         await session.step(session.server, 8);
         expect(pose.z.get(own!.player)).toBe(15);

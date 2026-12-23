@@ -331,7 +331,8 @@ export class ClientPrediction {
             if (!this.world.has(eid, PredictionTarget)) this.world.add(eid, PredictionTarget);
             this.world.storage(PredictionTarget).enabled.set(eid, Number(change.enabled));
         }
-        for (const eid of this.world.query(bodyTerms)) {
+        for (const eid of this._entities.values()) {
+            if (!this.world.has(eid, Body)) continue;
             const type = this.world.storage(Body).type.get(eid);
             if (type === BodyType.Static) continue;
             const predicted = this.predicted(eid);
@@ -379,7 +380,7 @@ export class ClientPrediction {
         this.observe(this.world, this.outputs, false);
         this._save();
     }
-    /** A mode change preserves pose and velocities. The selection is replayed at the same boundary. */
+    /** Changes a replicated body's mode without changing its pose or velocities. Replays at the same boundary. */
     switchBody(eid: number, enabled: boolean): void {
         this._switches.push({
             tick: this.world.time.fixedTick + 1,
@@ -437,7 +438,8 @@ export class ClientPrediction {
             this.world.add(avatar, PredictionTarget, { enabled: 1 });
         if (before) this._remote.length = 0;
         if (before)
-            for (const eid of this.world.query(motionTerms)) {
+            for (const eid of this._entities.values()) {
+                if (!motionTerms.every((component) => this.world.has(eid, component))) continue;
                 const pose = this.world.get(eid, GlobalTransform)!;
                 const motion = this.world.get(eid, PredictionMotion)!;
                 const body = this.world.storage(Body);

@@ -22,7 +22,8 @@ import {
     PredictionTarget,
     Replicate,
 } from "@dylanebert/shallot/multiplayer";
-import { Demo, Route } from "./demo";
+import { dropCube, GrabHand, HeldCube } from "./cubes";
+import { Demo, Route, SLOTS } from "./demo";
 import { PlayerMotion } from "./motion";
 import { LocalPlayer, LocalPlayerInputSystem, Player, PlayerInput } from "./player";
 
@@ -36,13 +37,14 @@ const AVATAR = [
     PlayerInput,
     PlayerMotion,
     PredictionMotion,
+    GrabHand,
+    HeldCube,
 ];
 const PUBLIC = [Transform, GlobalTransform, Body, Shape, PredictionMotion];
 const ConnectionSlot = component("ConnectionSlot", { slot: u32 });
 /** Marks a client's own connection entity; disclosed only to that client, as lightyear's Controlled. */
 const OwnSeat = component("OwnSeat", {});
 export const SCHEMA = [...AVATAR, ConnectionSlot, OwnSeat];
-const SLOTS = [0, 1] as const;
 const Connections: Plugin = { name: "GameConnections", components: [ConnectionSlot, OwnSeat] };
 export const GAME_PLUGINS = [Demo, PredictionPlugin, MultiplayerPlugin, Connections];
 export function scene(world: World) {
@@ -54,7 +56,7 @@ export function validIntent(record: IntentRecord) {
     const v = record.values;
     return (
         record.kind === "input" &&
-        v.length === 6 &&
+        v.length === 7 &&
         v.every(Number.isFinite) &&
         Math.abs(v[0]!) <= 1 &&
         Math.abs(v[1]!) <= 1 &&
@@ -63,17 +65,13 @@ export function validIntent(record: IntentRecord) {
         (v[4] === 0 || v[4] === 1) &&
         Number.isSafeInteger(v[5]) &&
         v[5]! >= 0 &&
-        v[5]! <= 0xffffffff
+        v[5]! <= 0xffffffff &&
+        Number.isSafeInteger(v[6]) &&
+        v[6]! >= 0 &&
+        v[6]! <= 0xffffffff
     );
 }
-export function applyIntent(
-    world: World,
-    player: number,
-    tick: number,
-    _records: readonly IntentRecord[],
-    latest?: InputRecord,
-) {
-    if (!latest || latest.tick > tick || !validIntent(latest)) return;
+function applyInput(world: World, player: number, latest: InputRecord) {
     if (!world.has(player, PlayerInput)) world.add(player, PlayerInput);
     const input = world.storage(PlayerInput),
         v = latest.values;
@@ -82,11 +80,12 @@ export function applyIntent(
     input.pitch.set(player, v[3]!);
     input.sprint.set(player, v[4]!);
     input.jumpPresses.set(player, v[5]!);
+    input.grabPresses.set(player, v[6]!);
 }
 export const GAME: Game = {
     plugins: GAME_PLUGINS,
     schema: SCHEMA,
-    maxClients: 2,
+    maxClients: SLOTS.length,
     onCreate(world) {
         for (const eid of world.query([Body])) world.add(eid, Replicate);
         for (const [slot, { player }] of scene(world).players.entries())
@@ -116,47 +115,41 @@ export const GAME: Game = {
         const slot = world.get(eid, ConnectionSlot)?.slot;
         if (slot === undefined) return;
         const player = scene(world).players[slot]!.player;
-        if (world.has(player, PlayerInput)) world.storage(PlayerInput).move.set(player, 0, 0);
+        dropCube(world, slot + 1);
+        world.remove(player, PlayerInput);
+        world.storage(GrabHand).consumed.set(player, 0);
     },
     validateIntent: (_world, _eid, record) => validIntent(record),
-    applyIntent(world, eid, tick, records, input) {
+    applyIntent(world, eid, _tick, _records, input) {
+        if (!input) return;
         const slot = world.get(eid, ConnectionSlot)!.slot;
-        applyIntent(world, scene(world).players[slot]!.player, tick, records, input);
+        applyInput(world, scene(world).players[slot]!.player, input);
     },
     onClient(world, connection) {
         const client = new GameClient(world, connection);
         world.resource(ClientSession).client = client;
-        world.addSystem({
-            name: "select-prediction",
-            group: "setup",
-            update: () => client.selectPrediction(),
-        });
     },
 };
 export class GameClient {
     readonly prediction: ClientPrediction;
     readonly intent: IntentSender;
     readonly world: World;
-    private _values = [0, 0, 0, 0, 0, 0];
+    private _values = [0, 0, 0, 0, 0, 0, 0];
     constructor(world: World, connection: Connection) {
         this.world = world;
         this.intent = new IntentSender(connection);
         // The lift's trajectory is tick-derived gameplay, so the rider predicts it too.
         world.add(scene(world).lift, PredictionTarget);
+        for (const cube of scene(world).cubes) world.add(cube, PredictionTarget);
         this.prediction = new ClientPrediction(
             world,
             SCHEMA,
             connection,
             () => (this.slot < 0 ? undefined : scene(world).players[this.slot]!.player),
-            (_world, tick, records, input) => {
-                if (this.slot >= 0)
-                    applyIntent(
-                        world,
-                        scene(world).players[this.slot]!.player,
-                        tick,
-                        records,
-                        input,
-                    );
+            (_world, _tick, _records, input) => {
+                const slot = this.slot;
+                if (slot >= 0 && input && validIntent(input))
+                    applyInput(world, scene(world).players[slot]!.player, input);
             },
         );
         this.prediction.sampleInput = (tick) => {
@@ -180,18 +173,6 @@ export class GameClient {
     }
     record(values: number[]) {
         this._values = values.slice();
-    }
-    selectPrediction() {
-        if (this.slot >= 0) {
-            const { player } = scene(this.world).players[this.slot]!;
-            const box = scene(this.world).box;
-            if (this.world.has(player, GlobalTransform) && this.world.has(box, GlobalTransform)) {
-                const p = this.world.get(player, GlobalTransform)!.translation;
-                const b = this.world.get(box, GlobalTransform)!.translation;
-                const near = Math.hypot(p[0]! - b[0]!, p[1]! - b[1]!, p[2]! - b[2]!) < 4;
-                if (this.prediction.predicted(box) !== near) this.prediction.switchBody(box, near);
-            }
-        }
     }
     step(delta: number) {
         this.world.step(delta);
@@ -219,6 +200,7 @@ export const ClientControls: Plugin = {
                         input.viewPitch,
                         input.sprint,
                         input.jumpPresses,
+                        input.grabPresses,
                     ]);
             },
         },

@@ -2,7 +2,7 @@ import { expect, setDefaultTimeout, test } from "bun:test";
 import { TIMEOUT } from "@dylanebert/shallot/testing";
 import { PlayerMotion } from "../../../examples/first-person/src/motion";
 import { Player, PlayerInput, PlayerPlugin } from "../../../examples/first-person/src/player";
-import { Body, BodyType, Shape, ShapeKind } from "../../core/physics";
+import { Body, BodyType, MotorJoint, Shape, ShapeKind } from "../../core/physics";
 import { VisualCorrection } from "../../core/rendering";
 import { GlobalTransform, Transform } from "../../core/transform";
 import { createApp, type World } from "../../engine";
@@ -11,6 +11,7 @@ import {
     hashPhysics,
     PhysicsEvents,
     setLinearVelocity,
+    setTargetTransform,
     setTransform,
 } from "../../standard/physics";
 import {
@@ -73,6 +74,61 @@ async function scene() {
     app.world.tick();
     return app;
 }
+test("confirmation does not turn client-local bodies into remote proxies during joint replay", async () => {
+    const server = await scene();
+    const client = await scene();
+    try {
+        const world = client.world;
+        const box = [...world.query([Body, PredictionTarget])][0]!;
+        const anchor = world.create();
+        world.add(anchor, Transform, { translation: [2, 1.5, 12] });
+        world.add(anchor, Body, { type: BodyType.Kinematic });
+        const localBody = world.create();
+        world.add(localBody, Transform, { translation: [7, 3, 7] });
+        world.add(localBody, Body, { type: BodyType.Dynamic });
+        world.add(localBody, Shape);
+        world.add(world.create(), MotorJoint, {
+            a: anchor,
+            b: box,
+            linearHertz: 7.5,
+            linearDampingRatio: 1,
+            maxSpringForce: 50_000,
+        });
+        const link = seededLink(7, { minDelay: 0, maxDelay: 0, loss: 0, duplication: 0 });
+        const sender = new ReplicationSender(
+            server.world,
+            schema,
+            [new Map([[1, schema]])],
+            1,
+            link.a,
+        );
+        const prediction = new ClientPrediction(
+            world,
+            schema,
+            link.b,
+            () => undefined,
+            (_world, tick) => {
+                setTargetTransform(world, anchor, [2 + tick * 0.1, 1.5, 12], [0, 0, 0, 1]);
+            },
+        );
+        for (const [i, eid] of [...server.world.query([Replicate])].entries())
+            prediction.receiver.entities.set(i + 1, eid);
+        for (let i = 0; i < 12; i++) world.tick();
+        server.world.tick();
+        sender.record(server.world.time.fixedTick);
+        sender.flush();
+        prediction.receiver.flush();
+        expect(prediction.receiver.confirmed).toBe(2);
+        expect(world.time.fixedTick).toBe(13);
+        expect(world.storage(GlobalTransform).translation.x.get(anchor)).toBeCloseTo(3.3);
+        expect(world.storage(Body).type.get(localBody)).toBe(BodyType.Dynamic);
+        expect(world.storage(GlobalTransform).translation.x.get(box)).toBeGreaterThan(2.3);
+    } finally {
+        client.dispose();
+        server.dispose();
+    }
+});
+
 function drive(
     world: World,
     tick: number,
