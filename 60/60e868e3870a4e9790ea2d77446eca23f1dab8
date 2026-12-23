@@ -1,0 +1,2 @@
+stage: 2
+finding: Carrying a cube blocks the placement target. In the real page at 390×844, tap Grab on the opening aim: the held face covers the center dot, the intended placement surface and most of the pile; Set down appears but there is no visible point of placement. Desktop also puts the held face directly over the target. This makes the stage's core stacking interaction blind even though the stepped tests assert grab/release and pose changes. Captures: ~/kex/scratch/shared-cubes/review/touch-grab.jpg and second-click.jpg (before: touch.jpg and desktop.jpg).
