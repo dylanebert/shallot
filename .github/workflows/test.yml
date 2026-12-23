@@ -238,8 +238,10 @@ jobs:
           key: gltf-assets-${{ hashFiles('examples/gltf/assets.json') }}
       - name: sync glTF assets
         run: bun examples/gltf/sync.ts
-      - name: install Playwright Chromium and WebKit
-        run: bunx playwright install --with-deps chromium webkit
+      # Only the browser tier runs WebKit, whose apt packages are most of --with-deps' 163 MB: the Ubuntu mirror
+      # served them at 0.2 MB/s, 11 of this job's 20 minutes (run 51407497413).
+      - name: install Playwright Chromium
+        run: bunx playwright install --with-deps chromium
       - name: fetch the pinned butler
         run: bun scripts/publish-butler.ts
       - name: Run Bun as node.exe
@@ -345,8 +347,8 @@ jobs:
         with:
           node-version-file: .node-version
       - run: bun install --frozen-lockfile
-      - name: install Playwright Chromium and WebKit
-        run: bunx playwright install --with-deps chromium webkit
+      - name: install Playwright Chromium
+        run: bunx playwright install --with-deps chromium
       - name: fetch locked crates
         run: cargo fetch --locked
       - name: fetch the pinned butler

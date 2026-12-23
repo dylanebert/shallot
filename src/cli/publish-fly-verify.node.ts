@@ -2,7 +2,7 @@ import { expect, setDefaultTimeout, test } from "bun:test";
 import { spawn } from "node:child_process";
 import { resolve } from "node:path";
 import { stripVTControlCharacters } from "node:util";
-import { TIMEOUT } from "@dylanebert/shallot/testing";
+import { BROWSER_CEILING, TIMEOUT } from "@dylanebert/shallot/testing";
 import { publishTestChromium } from "../../scripts/publish-browser";
 import { observePublishedServer } from "./publish-verify";
 
@@ -40,8 +40,11 @@ test("publish observes confirmed network state at the build's endpoint and query
         });
         const url = await address(vite, /(http:\/\/127\.0\.0\.1:\d+\/)/);
         browser = await publishTestChromium();
-        const published = await browser.newPage();
-        const verify = await observePublishedServer(published, endpoint, 5000);
+        // Every claim here is about server state, and a software adapter's frame costs by the pixel.
+        const viewport = { width: 320, height: 180 };
+        const published = await browser.newPage({ viewport });
+        // This wait ends on success, so it takes a hang ceiling; the two below run out their 5 s.
+        const verify = await observePublishedServer(published, endpoint, BROWSER_CEILING.expect);
         await published.addInitScript(() => {
             const style = document.createElement("style");
             style.textContent = "[data-shallot-profile] { display: none !important }";
@@ -51,7 +54,7 @@ test("publish observes confirmed network state at the build's endpoint and query
         await published.locator("[data-measured-rtt]").filter({ hasText: /ms/ }).waitFor();
         await verify();
         await published.close();
-        const wrong = await browser.newPage();
+        const wrong = await browser.newPage({ viewport });
         const verifyWrong = await observePublishedServer(
             wrong,
             "ws://wrong-endpoint.invalid",
@@ -64,7 +67,7 @@ test("publish observes confirmed network state at the build's endpoint and query
         );
         await wrong.close();
         // An explicit empty query selects in-tab play, rather than the build's socket.
-        const page = await browser.newPage();
+        const page = await browser.newPage({ viewport });
         const verifyInTab = await observePublishedServer(page, endpoint, 5000);
         await page.addInitScript(() => {
             const state: { first?: number; tick?: number; endpoint?: string } = {};

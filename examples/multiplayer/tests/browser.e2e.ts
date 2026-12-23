@@ -4,6 +4,8 @@ import { holdFrames, pipelineWarnings } from "@dylanebert/shallot/testing";
 import { expect, type Page, test } from "playwright/test";
 
 test.use(pipelineWarnings);
+// A software adapter's frame costs by the pixel, so only a subject whose claim is a layout sets a larger size.
+test.use({ viewport: { width: 320, height: 180 } });
 type State = {
     latency?: number;
     loss?: number;
@@ -91,7 +93,6 @@ async function open(page: Page, url = "") {
 
 for (const server of [false, true]) {
     test(`F3+R saves replayable ${server ? "socket" : "in-tab"} recordings`, async ({ page }) => {
-        await page.setViewportSize({ width: 640, height: 360 });
         await open(page, `?record${server ? `&server=${await serve()}` : ""}`);
         await frames(page, 10);
         await page.evaluate(() => window.game.mouse(0, 0, 1));
@@ -106,7 +107,7 @@ for (const server of [false, true]) {
                 window.game.key("KeyW", true);
                 window.game.touch(91, innerWidth * 0.8, innerHeight * 0.4);
                 const yaws = new Set<number>();
-                for (let frame = 0; frame < 600; frame++) {
+                for (let frame = 0; frame < 600 && yaws.size <= 500; frame++) {
                     window.game.touch(91, innerWidth * 0.8 + (frame + 1) * 0.73, innerHeight * 0.4);
                     yaws.add((await window.game.frames()).yaw);
                 }
