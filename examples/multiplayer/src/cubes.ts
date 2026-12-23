@@ -15,7 +15,6 @@ import {
 import {
     castRay,
     castShape,
-    getLocalPoint,
     SyncPhysicsSystem,
     setAwake,
     setLinearVelocity,
@@ -27,11 +26,10 @@ import { Player, PlayerInput } from "./player";
 export const HeldCube = component("HeldCube", {
     seat: u32,
     lastSeat: u32,
-    anchor: vec3,
     target: vec3,
 });
 const CubeRig = component("CubeRig", { target: entity, joint: entity });
-export const GrabHand = component("GrabHand", { seat: u32, consumed: u32 });
+export const GrabHand = component("GrabHand", { seat: u32, consumed: u32, thrown: u32 });
 const REACH = 4;
 const HOLD_DISTANCE = 1.7;
 
@@ -130,8 +128,13 @@ export const Cubes: Plugin = {
                 for (const player of players) {
                     const seat = hands.seat.get(player);
                     const presses = input.grabPresses.get(player);
+                    const throws = input.throwPresses.get(player);
                     const pressed = presses !== hands.consumed.get(player);
-                    hands.consumed.set(player, presses);
+                    const throwing = throws !== hands.thrown.get(player);
+                    if (pressed) hands.consumed.set(player, presses);
+                    if (throwing) hands.thrown.set(player, throws);
+                    let cube = cubes.find((cube) => held.seat.get(cube) === seat);
+                    if (!pressed && cube === undefined) continue;
                     const ray = viewRay(
                         world,
                         player,
@@ -139,27 +142,23 @@ export const Cubes: Plugin = {
                         input.pitch.get(player),
                     );
                     const { x, y, z, origin } = ray;
-                    let cube = cubes.find((cube) => held.seat.get(cube) === seat);
                     if (cube !== undefined && underfoot(world, player, cube)) {
                         held.seat.set(cube, 0);
                         continue;
                     }
-                    if (pressed && cube !== undefined) {
+                    if ((pressed || throwing) && cube !== undefined) {
                         held.seat.set(cube, 0);
-                        setLinearVelocity(world, cube, { x: 10 * x, y: 10 * y, z: 10 * z });
+                        if (throwing)
+                            setLinearVelocity(world, cube, { x: 10 * x, y: 10 * y, z: 10 * z });
                         continue;
                     }
                     if (pressed) {
                         const hit = grabHit(world, player, ray);
                         if (hit) {
-                            const anchor = getLocalPoint(world, hit.body, hit.point);
-                            if (anchor) {
-                                cube = hit.body;
-                                held.seat.set(cube, seat);
-                                held.lastSeat.set(cube, seat);
-                                held.anchor.set(cube, anchor.x, anchor.y, anchor.z);
-                                setAwake(world, cube, true);
-                            }
+                            cube = hit.body;
+                            held.seat.set(cube, seat);
+                            held.lastSeat.set(cube, seat);
+                            setAwake(world, cube, true);
                         }
                     }
                     if (cube !== undefined)
@@ -174,11 +173,13 @@ export const Cubes: Plugin = {
                     const target = rigs.target.get(cube),
                         joint = rigs.joint.get(cube);
                     if (held.seat.get(cube) === 0) {
-                        world.remove(joint, MotorJoint);
-                        world.remove(target, Body);
+                        if (world.has(target, Body)) {
+                            world.remove(joint, MotorJoint);
+                            world.remove(target, Body);
+                        }
                         continue;
                     }
-                    const { target: position, anchor } = world.get(cube, HeldCube)!;
+                    const { target: position } = world.get(cube, HeldCube)!;
                     if (!world.has(target, Body)) {
                         world.add(target, Transform, { translation: position });
                         world.add(target, Body, { type: BodyType.Kinematic, enableSleep: 0 });
@@ -187,22 +188,13 @@ export const Cubes: Plugin = {
                         world.add(joint, MotorJoint, {
                             a: target,
                             b: cube,
-                            localAnchorB: anchor,
                             linearHertz: 7.5,
                             linearDampingRatio: 1,
                             maxSpringForce: 500,
-                            maxVelocityTorque: 2,
+                            angularHertz: 6,
+                            angularDampingRatio: 1,
+                            maxSpringTorque: 120,
                         });
-                    else {
-                        const frame = world.storage(MotorJoint).localAnchorB;
-                        const [x, y, z] = anchor;
-                        if (
-                            frame.x.get(joint) !== x ||
-                            frame.y.get(joint) !== y ||
-                            frame.z.get(joint) !== z
-                        )
-                            frame.set(joint, x, y, z);
-                    }
                 }
             },
         },

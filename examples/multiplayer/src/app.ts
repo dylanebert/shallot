@@ -25,7 +25,14 @@ import { Anchor, RenderLayers } from "@dylanebert/shallot/rendering";
 import { aimedCube, HeldCube } from "./cubes";
 import { SEAT_COLORS, Tint } from "./demo";
 import { ClientControls, ClientSession, ConnectionSlot, scene } from "./network";
-import { LocalControls, LocalPlayer, UpdatePlayerControlSystem } from "./player";
+import {
+    LocalControls,
+    LocalPlayer,
+    showTouchActions,
+    TouchControls,
+    UpdatePlayerControlSystem,
+} from "./player";
+
 import { network } from "./runtime";
 
 export const AppPlugin: Plugin = {
@@ -89,7 +96,7 @@ export const AppPlugin: Plugin = {
                 world,
                 matchMedia("(pointer: coarse)").matches
                     ? "LEFT DRAG  Move\nRIGHT DRAG  Look"
-                    : "WASD  Move\nSPACE  Jump\nMOUSE  Look\nCLICK  Grab / Throw",
+                    : "WASD  Move   SPACE  Jump\nMOUSE  Look\nE / RIGHT CLICK  Grab / Set down\nLEFT CLICK  Grab / Throw",
             ),
             fontSize: 0.42,
             maxWidth: 5,
@@ -117,6 +124,11 @@ export const AppPlugin: Plugin = {
                 const view = world.get(player, LocalPlayer);
                 const held = world.storage(HeldCube);
                 const holding = cubes.some((cube) => held.seat.get(cube) === client.slot + 1);
+                const touch = world.resource(TouchControls);
+                if (touch.holding !== holding) {
+                    touch.holding = holding;
+                    showTouchActions(touch);
+                }
                 const aimed =
                     view && !holding
                         ? aimedCube(world, player, view.viewYaw, view.viewPitch)

@@ -136,8 +136,9 @@ export const PlayerInput = component(
         pitch: f32,
         /** cumulative number of jump presses produced for this player */
         jumpPresses: u32,
-        /** Cumulative presses of the grab/throw action. */
+        /** Cumulative presses of the grab / set-down and throw actions. */
         grabPresses: u32,
+        throwPresses: u32,
     },
     {
         defaults: () => ({
@@ -147,6 +148,7 @@ export const PlayerInput = component(
             pitch: 0,
             jumpPresses: 0,
             grabPresses: 0,
+            throwPresses: 0,
         }),
     },
 );
@@ -161,6 +163,7 @@ export const LocalPlayer = component(
         sprint: u8,
         jumpPresses: u32,
         grabPresses: u32,
+        throwPresses: u32,
         /** look radians per mouse CSS pixel at the fixed 1080px reference height */
         sensitivity: f32,
         /** touch look degrees per CSS pixel of drag */
@@ -180,6 +183,7 @@ export const LocalPlayer = component(
             sprint: 0,
             jumpPresses: 0,
             grabPresses: 0,
+            throwPresses: 0,
             sensitivity: 1.5,
             touchSensitivity: 0.35,
             viewYaw: 0,
@@ -194,9 +198,12 @@ const LOCAL_PLAYERS = [LocalPlayer, Player];
 export const TouchControls: Resource<{
     used: boolean;
     buttons: HTMLButtonElement[];
+    holding: boolean;
+    grab?: HTMLButtonElement;
+    throw?: HTMLButtonElement;
     stick?: HTMLDivElement;
     knob?: HTMLDivElement;
-}> = { create: () => ({ used: false, buttons: [] }) };
+}> = { create: () => ({ used: false, buttons: [], holding: false }) };
 
 /** Mount an action on the example overlay; touch reveals it and feeds the keyboard producer. */
 export function mountTouchButton(
@@ -204,14 +211,14 @@ export function mountTouchButton(
     world: World,
     label: string,
     key: string,
-): void {
+): HTMLButtonElement {
     const controls = world.resource(TouchControls);
     const button = document.createElement("button");
     button.tabIndex = -1;
     button.onfocus = () => button.blur();
     button.textContent = label;
-    button.dataset.touchAction = "";
-    button.style.cssText = `display:none;position:absolute;right:calc(24px + env(safe-area-inset-right));bottom:calc(${key === "Space" ? 32 : 104}px + env(safe-area-inset-bottom));width:64px;height:64px;border-radius:50%;pointer-events:auto;touch-action:none`;
+    button.dataset.touchAction = key;
+    button.style.cssText = `display:none;position:absolute;right:calc(24px + env(safe-area-inset-right));bottom:calc(${key === "Space" ? 32 : key === "KeyE" ? 104 : 176}px + env(safe-area-inset-bottom));width:64px;height:64px;border-radius:50%;pointer-events:auto;touch-action:none`;
     button.addEventListener("pointerdown", (event) => {
         event.preventDefault();
         pressKey(world, key);
@@ -228,6 +235,17 @@ export function mountTouchButton(
     controls.buttons.push(button);
     parent.append(button);
     world.onDispose(() => button.remove());
+    return button;
+}
+
+export function showTouchActions(controls: ReturnType<typeof TouchControls.create>) {
+    for (const button of controls.buttons) {
+        const display =
+            controls.used && (button !== controls.throw || controls.holding) ? "" : "none";
+        if (button.style.display !== display) button.style.display = display;
+    }
+    const label = controls.holding ? "Set down" : "Grab";
+    if (controls.grab && controls.grab.textContent !== label) controls.grab.textContent = label;
 }
 
 /** Sample the local devices once per frame, before any fixed ticks. */
@@ -258,7 +276,7 @@ export const LocalPlayerInputSystem: System = {
             }
         }
         if (devices.touch.pressed.size) controls.used = true;
-        for (const button of controls.buttons) button.style.display = controls.used ? "" : "none";
+        showTouchActions(controls);
         if (controls.stick && controls.knob) {
             controls.stick.style.display = stick && active ? "" : "none";
             if (stick) {
@@ -322,13 +340,17 @@ export const LocalPlayerInputSystem: System = {
             if (active && !world.time.paused && devices.keys.pressed.has("Space")) {
                 inputs.jumpPresses.set(eid, inputs.jumpPresses.get(eid) + 1);
             }
-            const click =
-                devices.pointer.lock.status === "locked" &&
-                devices.pointer.buttonEvents.some(
-                    (event) => event.button === "left" && event.pressed,
-                );
-            if (active && !world.time.paused && (devices.keys.pressed.has("KeyE") || click)) {
-                inputs.grabPresses.set(eid, inputs.grabPresses.get(eid) + 1);
+            if (active && !world.time.paused) {
+                const buttons =
+                    devices.pointer.lock.status === "locked" && devices.touch.held.size === 0
+                        ? devices.pointer.buttonEvents
+                        : [];
+                const left = buttons.some((event) => event.button === "left" && event.pressed);
+                const right = buttons.some((event) => event.button === "right" && event.pressed);
+                if (devices.keys.pressed.has("KeyE") || right || (left && !controls.holding))
+                    inputs.grabPresses.set(eid, inputs.grabPresses.get(eid) + 1);
+                if (devices.keys.pressed.has("KeyF") || (left && controls.holding))
+                    inputs.throwPresses.set(eid, inputs.throwPresses.get(eid) + 1);
             }
         }
     },

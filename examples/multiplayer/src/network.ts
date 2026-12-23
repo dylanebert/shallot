@@ -56,7 +56,7 @@ export function validIntent(record: IntentRecord) {
     const v = record.values;
     return (
         record.kind === "input" &&
-        v.length === 7 &&
+        v.length === 8 &&
         v.every(Number.isFinite) &&
         Math.abs(v[0]!) <= 1 &&
         Math.abs(v[1]!) <= 1 &&
@@ -68,7 +68,10 @@ export function validIntent(record: IntentRecord) {
         v[5]! <= 0xffffffff &&
         Number.isSafeInteger(v[6]) &&
         v[6]! >= 0 &&
-        v[6]! <= 0xffffffff
+        v[6]! <= 0xffffffff &&
+        Number.isSafeInteger(v[7]) &&
+        v[7]! >= 0 &&
+        v[7]! <= 0xffffffff
     );
 }
 function applyInput(world: World, player: number, latest: InputRecord) {
@@ -81,7 +84,9 @@ function applyInput(world: World, player: number, latest: InputRecord) {
     input.sprint.set(player, v[4]!);
     input.jumpPresses.set(player, v[5]!);
     input.grabPresses.set(player, v[6]!);
+    input.throwPresses.set(player, v[7]!);
 }
+export const GAME_VERSION = "multiplayer-2";
 export const GAME: Game = {
     plugins: GAME_PLUGINS,
     schema: SCHEMA,
@@ -118,6 +123,7 @@ export const GAME: Game = {
         dropCube(world, slot + 1);
         world.remove(player, PlayerInput);
         world.storage(GrabHand).consumed.set(player, 0);
+        world.storage(GrabHand).thrown.set(player, 0);
     },
     validateIntent: (_world, _eid, record) => validIntent(record),
     applyIntent(world, eid, _tick, _records, input) {
@@ -134,7 +140,7 @@ export class GameClient {
     readonly prediction: ClientPrediction;
     readonly intent: IntentSender;
     readonly world: World;
-    private _values = [0, 0, 0, 0, 0, 0, 0];
+    private _values = [0, 0, 0, 0, 0, 0, 0, 0];
     constructor(world: World, connection: Connection) {
         this.world = world;
         this.intent = new IntentSender(connection);
@@ -201,6 +207,7 @@ export const ClientControls: Plugin = {
                         input.sprint,
                         input.jumpPresses,
                         input.grabPresses,
+                        input.throwPresses,
                     ]);
             },
         },

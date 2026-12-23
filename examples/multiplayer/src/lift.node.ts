@@ -29,7 +29,7 @@ test("a predicted rider stays on the moving lift at 100 ms and 2% loss", async (
             maximumY = -Infinity;
         for (let frame = 0; frame < 240; frame++) {
             for (const client of clients) {
-                client.record([0, 0, 0, 0, 0, 0, 0]);
+                client.record([0, 0, 0, 0, 0, 0, 0, 0]);
             }
             await session.advance();
             if (frame < 30) continue;

@@ -1,9 +1,11 @@
 import { DiagnosticsStore, type System, type World } from "@dylanebert/shallot";
-import { mountTouchButton } from "./player";
+import { mountTouchButton, TouchControls } from "./player";
 import { network } from "./runtime";
 
 export function hud(container: HTMLElement, world: World) {
-    mountTouchButton(container, world, "Grab / Throw", "KeyE");
+    const touch = world.resource(TouchControls);
+    touch.grab = mountTouchButton(container, world, "Grab", "KeyE");
+    touch.throw = mountTouchButton(container, world, "Throw", "KeyF");
     const reticle = document.createElement("div");
     reticle.className = "reticle";
     reticle.ariaHidden = "true";

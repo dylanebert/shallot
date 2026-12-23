@@ -22,7 +22,7 @@ test("the socket session resumes confirmation within 40 ticks after a 20-tick do
         const before = receiver.confirmed;
         for (let tick = 0; tick < 20; tick++) {
             for (const other of session.clients)
-                other.world.resource(ClientSession).client!.record([0, 0, 0, 0, 0, 0, 0]);
+                other.world.resource(ClientSession).client!.record([0, 0, 0, 0, 0, 0, 0, 0]);
             await session.advance();
         }
         expect(receiver.confirmed).toBe(before);

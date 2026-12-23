@@ -24,7 +24,7 @@ test("the example's live Bun server recording replays headlessly with identical 
     });
     try {
         for (let i = 0; endpoint.world.time.fixedTick < 40 && i < 2000; i++) {
-            app.world.resource(ClientSession).client?.record([0, 1, 0, 0, 0, 0, 0]);
+            app.world.resource(ClientSession).client?.record([0, 1, 0, 0, 0, 0, 0, 0]);
             app.world.step(Time.FIXED_DT);
             await Bun.sleep(5);
         }

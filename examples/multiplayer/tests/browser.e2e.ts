@@ -28,7 +28,7 @@ type Game = {
     frames(count?: number): Promise<State>;
     state(): State;
     key(key: string, down: boolean): void;
-    mouse(dx: number, dy: number, down?: boolean): void;
+    mouse(dx: number, dy: number, buttons?: boolean | number): void;
     touch(id: number, x: number, y: number, held?: boolean): void;
     cancel(id: number): void;
     avatarPixels(): Promise<number>;
@@ -365,24 +365,24 @@ test("four pages use their own cameras and share the same Bun server and box", a
 
 async function checkGrabAndThrow(
     page: Page,
-    press: () => Promise<void>,
-    release: () => Promise<void>,
+    press: (holding: boolean) => Promise<void>,
+    release: (holding: boolean) => Promise<void>,
     aimLevel: () => Promise<void>,
 ) {
     const aimed = await frames(page);
     expect(aimed.aimedBox).toBe(true);
     expect(aimed.boxLit).toBeGreaterThan(0.2);
-    await press();
+    await press(false);
     const grabbed = await frames(page, 8);
-    await release();
+    await release(false);
     expect(grabbed.boxGrip).toMatchObject({ seat: 1, lastSeat: 1 });
     expect(grabbed.boxColor).not.toEqual(aimed.boxColor);
     expect(grabbed.boxLit).toBeGreaterThan(0);
     await aimLevel();
     const woundUp = await frames(page, 20);
-    await press();
+    await press(true);
     const thrown = await frames(page, 8);
-    await release();
+    await release(true);
     expect(thrown.boxGrip).toMatchObject({ seat: 0, lastSeat: 1 });
     expect(thrown.boxColor).toEqual(grabbed.boxColor);
     expect(thrown.box[2]!).toBeLessThan(woundUp.box[2]! - 0.25);
@@ -406,6 +406,27 @@ test("mouse aim, grab and throw", async ({ page }) => {
     expect(errors).toEqual([]);
 });
 
+test("right click picks up; E and right click set down without a throw", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => window.game.mouse(0, 285, 2));
+    const grabbed = await frames(page, 8);
+    expect(grabbed.boxGrip.seat).toBe(1);
+    await page.evaluate(() => window.game.mouse(0, 0, 0));
+    await frames(page, 30);
+    await page.evaluate(() => window.game.key("KeyE", true));
+    const setDown = await frames(page, 8);
+    expect(setDown.boxGrip.seat).toBe(0);
+    expect(setDown.box[2]!).toBeGreaterThan(12.7);
+    await page.evaluate(() => window.game.key("KeyE", false));
+    await frames(page, 18);
+    for (const seat of [1, 0]) {
+        await page.evaluate(() => window.game.mouse(0, 0, 2));
+        expect((await frames(page, 8)).boxGrip.seat).toBe(seat);
+        await page.evaluate(() => window.game.mouse(0, 0, 0));
+        await frames(page, 8);
+    }
+});
+
 test.describe("phone controls", () => {
     test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
     test("touch aim, grab and throw at 390×844", async ({ page }) => {
@@ -416,12 +437,20 @@ test.describe("phone controls", () => {
         });
         await frames(page);
         await page.evaluate(() => window.game.cancel(10));
-        const action = page.getByRole("button", { name: "Grab / Throw", exact: true });
-        await expect(action).toBeVisible();
+        const grab = page.locator("[data-touch-action=KeyE]");
+        const toss = page.locator("[data-touch-action=KeyF]");
+        await expect(grab).toHaveText("Grab");
+        await expect(toss).toBeHidden();
         await checkGrabAndThrow(
             page,
-            () => action.dispatchEvent("pointerdown", { pointerId: 11 }),
-            () => action.dispatchEvent("pointerup", { pointerId: 11 }),
+            async (holding) => {
+                if (holding) {
+                    await expect(grab).toHaveText("Set down");
+                    await expect(toss).toBeVisible();
+                }
+                await (holding ? toss : grab).dispatchEvent("pointerdown", { pointerId: 11 });
+            },
+            (holding) => (holding ? toss : grab).dispatchEvent("pointerup", { pointerId: 11 }),
             async () => {
                 await page.evaluate(() => {
                     window.game.touch(12, 280, 465);
@@ -431,6 +460,8 @@ test.describe("phone controls", () => {
                 await page.evaluate(() => window.game.cancel(12));
             },
         );
+        await expect(grab).toHaveText("Grab");
+        await expect(toss).toBeHidden();
         expect(errors).toEqual([]);
     });
     test("floating stick, look and Jump coexist with the network panel at 390×844", async ({

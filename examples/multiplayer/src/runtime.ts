@@ -5,7 +5,7 @@ import {
     type RecordingOptions,
     sessionRecording,
 } from "@dylanebert/shallot/multiplayer";
-import { GAME } from "./network";
+import { GAME, GAME_VERSION } from "./network";
 
 export function connectionFailure(url: string) {
     const host = new URL(url).hostname;
@@ -20,7 +20,7 @@ export async function topology(url?: string, onError?: (error: Error) => void) {
     const enabled =
         typeof location !== "undefined" && new URLSearchParams(location.search).has("record");
     const recording: RecordingOptions | undefined = enabled
-        ? { gameVersion: "multiplayer-1", write() {} }
+        ? { gameVersion: GAME_VERSION, write() {} }
         : undefined;
     if (url)
         return {
@@ -37,7 +37,8 @@ export async function topology(url?: string, onError?: (error: Error) => void) {
             dispose() {},
             faults: undefined,
         };
-    let presses = 0;
+    let grabs = 0;
+    let throws = 0;
     return local(GAME, {
         seed: 0x51a1107,
         recording: recording ? () => recording : undefined,
@@ -47,7 +48,8 @@ export async function topology(url?: string, onError?: (error: Error) => void) {
                 seed: 812,
                 input(_world, sender, tick) {
                     const phase = tick % 300;
-                    if (phase === 90 || phase === 180) presses++;
+                    if (phase === 90) grabs++;
+                    if (phase === 180) throws++;
                     const swing =
                         Math.max(0, Math.min(1, (phase - 100) / 70)) *
                         Math.max(0, Math.min(1, (240 - phase) / 50));
@@ -58,7 +60,8 @@ export async function topology(url?: string, onError?: (error: Error) => void) {
                         swing * 0.48 - 0.1,
                         0,
                         0,
-                        presses,
+                        grabs,
+                        throws,
                     ]);
                 },
             },
