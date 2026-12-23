@@ -297,6 +297,38 @@ test("advance and final disposal report a World lost outside Peer.dispose", asyn
     expect(session.server.world.signal.aborted).toBe(true);
 });
 
+for (const target of ["server", "thin[0]"] as const) {
+    test(`advance reports ${target} lost in the final step of the round`, async () => {
+        const session = await createSession(game, { seed: 34, clients: 0, thinClients: 1 });
+        const lost = target === "server" ? session.server : session.thinClients[0]!;
+        session.server.world.addSystem({
+            name: "lose-peer",
+            group: "postFixed",
+            update() {
+                queueMicrotask(() => lost.world.dispose());
+            },
+        });
+        let advanceFailure: string | void;
+        let disposalFailure: string | void;
+        try {
+            advanceFailure = await session.advance().catch(String);
+        } finally {
+            disposalFailure = await session.dispose().catch(String);
+        }
+        const diagnostic = `${target} tick=${target === "server" ? 1 : 0}`;
+        expect(advanceFailure).toContain(diagnostic);
+        expect(advanceFailure).toContain("disposed=true seed=34");
+        expect(disposalFailure).toContain(diagnostic);
+    });
+}
+
+test("explicitly disposing the server retires it before final disposal", async () => {
+    const session = await createSession(game, { seed: 34, clients: 1 });
+    session.server.dispose();
+    await session.dispose();
+    expect(session.clients[0]!.world.signal.aborted).toBe(true);
+});
+
 test("waits test immediately and predicate exceptions identify the peer", async () => {
     const session = await createSession(game, { seed: 31, clients: 1 });
     try {

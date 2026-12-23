@@ -90,6 +90,20 @@ export async function createSession(
     const describe = (peer: Peer) =>
         `${peer.name} tick=${peer.world.time.fixedTick} connection=${peer.connection ? (peer.connection.closed ? "closed" : "open") : "authority"} disposed=${peer.world.signal.aborted} seed=${seed}`;
     const failure = (peer: Peer, message: string) => new Error(`${message}: ${describe(peer)}`);
+    const lost = (peer: Peer) =>
+        peer.world.signal.aborted && !retired.has(peer.world)
+            ? failure(peer, "World disposed outside Peer.dispose")
+            : undefined;
+    const makePeer = (name: string, app: App, connection?: Connection): Peer => ({
+        name,
+        world: app.world,
+        connection,
+        dispose() {
+            const live = !app.world.signal.aborted;
+            app.dispose();
+            if (live && app.world.signal.aborted) retired.add(app.world);
+        },
+    });
     const io = async () => {
         if (transport === "websocket") await new Promise((resolve) => setTimeout(resolve, 0));
     };
@@ -104,7 +118,7 @@ export async function createSession(
         recorder?.attachServer();
         apps.push(app);
         const authority = app.world.resource(ServerSession).server!;
-        const server: Peer = { name: "server", world: app.world, dispose: () => app.dispose() };
+        const server = makePeer("server", app);
         peers.push(server);
         if (transport === "websocket") {
             const { serveWebSocket } = await import("./bun");
@@ -206,16 +220,11 @@ export async function createSession(
                 const app = clientApp;
                 if (disposed)
                     throw new Error(`Session disposed during join: client[${i}] seed=${seed}`);
-                const peer: Peer = {
-                    name: `${thin ? "thin" : "client"}[${thin ? i - clients : i}]`,
-                    world: app.world,
-                    connection: clientConnection,
-                    dispose() {
-                        const live = !app.world.signal.aborted;
-                        app.dispose();
-                        if (live && app.world.signal.aborted) retired.add(app.world);
-                    },
-                };
+                const peer = makePeer(
+                    `${thin ? "thin" : "client"}[${thin ? i - clients : i}]`,
+                    app,
+                    clientConnection,
+                );
                 if (thin) {
                     observeNetwork(app.world, clientConnection);
                     peer.input = new IntentSender(clientConnection);
@@ -313,7 +322,12 @@ export async function createSession(
         const advance = async (ticks = 1) => {
             active(server);
             count(ticks);
-            for (let i = 0; i < ticks; i++) {
+            for (let i = 0; ; i++) {
+                for (const peer of peers) {
+                    const error = lost(peer);
+                    if (error) throw error;
+                }
+                if (i === ticks) return;
                 clock += Time.FIXED_DT * 1000;
                 for (const link of links) link.advance(clock);
                 for (const peer of [...regular, ...thins, server])
@@ -360,8 +374,8 @@ export async function createSession(
                     }
                 }
                 for (const peer of [...peers].reverse()) {
-                    if (peer.world.signal.aborted && !retired.has(peer.world))
-                        errors.push(failure(peer, "World disposed outside Peer.dispose"));
+                    const error = lost(peer);
+                    if (error) errors.push(error);
                     try {
                         peer.dispose();
                     } catch (error) {
