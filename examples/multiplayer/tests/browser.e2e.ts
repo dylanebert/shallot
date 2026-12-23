@@ -11,6 +11,7 @@ type State = {
     confirmed: number;
     tick: number;
     position: number[];
+    camera: { position: number[]; direction: number[] };
     remote: number[];
     yaw: number;
     aimedCube: number;
@@ -18,6 +19,7 @@ type State = {
         seat: number;
         lastSeat: number;
         pose: number[];
+        scale: number[];
         lit: number;
         color: number[];
         predicted: boolean;
@@ -224,7 +226,10 @@ for (const server of ["", "?server=ws://127.0.0.1:4431"]) {
         }, info) => {
             await page.setViewportSize(viewport);
             await page.goto(`/${server}`);
-            await expect(page.locator("[data-measured-rtt]")).toHaveText(/^[0-9]+(?:\.[0-9]+)?ms/);
+            await expect(page.locator("[data-measured-rtt]")).toHaveText(/^\d+ms$/);
+            await expect(page.locator(".hud summary")).toHaveText(
+                server ? /^Network\s+\d+ms$/ : /^Simulated network\s+\d+ms$/,
+            );
             await page.keyboard.press("F3");
             const overlay = page.locator("[data-shallot-profile]");
             await expect(overlay).toBeVisible();
@@ -237,8 +242,11 @@ for (const server of ["", "?server=ws://127.0.0.1:4431"]) {
                         const label = [
                             ...document.querySelectorAll("[data-shallot-profile] span"),
                         ].find((node) => node.textContent === "round trip");
+                        const measured = Number.parseFloat(
+                            label?.nextElementSibling?.textContent ?? "",
+                        );
                         return (
-                            label?.nextElementSibling?.textContent?.replace(" ms", "ms") ===
+                            `${measured.toFixed(0)}ms` ===
                             document.querySelector("[data-measured-rtt]")?.textContent
                         );
                     }),
@@ -272,6 +280,7 @@ test("in-tab faults are live, the bot moves visibly, and the local client predic
         input.dispatchEvent(new Event("input", { bubbles: true }));
     });
     const start = await frames(page, 30);
+    await expect(summary).toHaveText(/Simulated network\s+100ms/);
     expect(await page.evaluate(() => window.game.avatarPixels())).toBeGreaterThan(5);
     const later = await frames(page, 30);
     // Client prediction dilates its own ticks, never the server or transport clock.
@@ -367,6 +376,17 @@ test("four pages use their own cameras and share the same Bun server and cubes",
     expect(errors.concat(otherErrors)).toEqual([]);
 });
 
+// Clearance from the ray through the center reticle to a sphere enclosing the rendered cube.
+function expectClearAim(state: State, index: number) {
+    const cube = state.cubes[index]!;
+    const { position, direction } = state.camera;
+    const offset = cube.pose.map((axis, i) => axis - position[i]!);
+    const depth = offset.reduce((sum, axis, i) => sum + axis * direction[i]!, 0);
+    expect(depth).toBeGreaterThan(0);
+    const clearance = Math.hypot(...offset.map((axis, i) => axis - depth * direction[i]!));
+    expect(clearance).toBeGreaterThan(Math.hypot(...cube.scale) / 2);
+}
+
 async function checkGrabAndThrow(
     page: Page,
     press: (holding: boolean) => Promise<void>,
@@ -383,6 +403,7 @@ async function checkGrabAndThrow(
     expect(grabbed).toMatchObject({ seat: 1, lastSeat: 1 });
     expect(grabbed.color).not.toEqual(aimed.cubes[index]!.color);
     expect(grabbed.lit).toBeGreaterThan(0);
+    expectClearAim(await frames(page, 25), index);
     await aimLevel();
     const woundUp = (await frames(page, 20)).cubes[index]!;
     await press(true);
@@ -406,6 +427,16 @@ test("mouse aim, grab and throw", async ({ page }) => {
         () => page.evaluate(() => window.game.mouse(0, -190)),
     );
     expect(errors).toEqual([]);
+});
+
+test("a real first canvas click requests pointer lock and grabs the lit cube", async ({ page }) => {
+    await open(page);
+    const start = await frames(page, 10);
+    expect(start.aimedCube).toBeGreaterThanOrEqual(0);
+    expect(start.cubes[start.aimedCube]!.lit).toBeGreaterThan(0.2);
+    expect(await page.evaluate(() => document.pointerLockElement === null)).toBe(true);
+    await page.locator("canvas").click();
+    expect((await frames(page, 8)).cubes[start.aimedCube]!.seat).toBe(1);
 });
 
 test("right click sets down and does nothing empty-handed", async ({ page }) => {

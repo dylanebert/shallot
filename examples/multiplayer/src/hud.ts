@@ -19,7 +19,7 @@ export function hud(container: HTMLElement, world: World) {
     const output = document.createElement("span");
     output.title = "Measured round trip";
     output.dataset.measuredRtt = "";
-    summary.append("Network ", output);
+    summary.append(topology.faults ? "Simulated network " : "Network ", output);
     const fields = document.createElement("div");
     fields.className = "fields";
     const mode = document.createElement("span");
@@ -95,7 +95,7 @@ export function hud(container: HTMLElement, world: World) {
         output.textContent =
             !sample || now - changed > 1000
                 ? "no data"
-                : `${store.get("network/round_trip")!.smoothed()!.toFixed(2)}ms${stale ? " · stale" : ""}`;
+                : `${store.get("network/round_trip")!.smoothed()!.toFixed(0)}ms${stale ? " · stale" : ""}`;
     };
     const system: System = { name: "NetworkHud", group: "draw", last: true, update };
     world.addSystem(system);

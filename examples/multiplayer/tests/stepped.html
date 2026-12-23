@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="../src/touch.css"><link rel="stylesheet" href="../src/controls.css"><style>html,body{margin:0;width:100%;height:100%;background:#141210}canvas{display:block;width:100%;height:100%}</style></head><body><canvas></canvas><script type="module">
-import { createApp, focusCanvas, pressKey, releaseKey, resizeViewport, touchPoint, cancelTouch, Camera, GlobalTransform, Materials, MeshInstance, MeshMaterial, mountOverlay, DirectionalLight, DiagnosticsStore } from '@dylanebert/shallot';
+import { createApp, focusCanvas, pressKey, releaseKey, resizeViewport, touchPoint, cancelTouch, Camera, GlobalTransform, Materials, MeshInstance, MeshMaterial, mountOverlay, DirectionalLight, DiagnosticsStore, Transform, qRotate } from '@dylanebert/shallot';
 import { attachTexture, captureTexture, detachView, readRenderGlobalTransform } from '@dylanebert/shallot/rendering';
 import { pointerButtons, pointerLockChanged, pointerMove } from '@dylanebert/shallot/input';
 import { aimedCube, HeldCube } from '../src/cubes';
@@ -33,18 +33,21 @@ const sample = () => {
  const own = client.slot < 0 ? players[0] : players[client.slot];
  const remote = players[client.slot <= 0 ? 1 : 0];
  const view = world.get(own.player, LocalPlayer);
+ const camera = world.get(own.eye, Transform);
  const aimed = view && aimedCube(world, own.player, view.viewYaw, view.viewPitch);
  const p = new Float32Array(12); readRenderGlobalTransform(world,remote.player,p);
  return { latency:connection.faults?.minDelay*2, loss:connection.faults?.loss, slot: client.slot, confirmed: client.prediction.receiver.confirmed, tick:world.time.fixedTick,
  network: Object.fromEntries(['round_trip', 'time_since_receive'].map(name => [name, world.resource(DiagnosticsStore).get(`network/${name}`)?.value() ?? null])),
  position:world.get(own.player,GlobalTransform)?.translation,
+ camera: { position: camera.translation, direction: qRotate(...camera.rotation,0,0,-1) },
  remote: Array.from(p.slice(0,3)),
  viewYaw: view?.viewYaw ?? 0, viewPitch: view?.viewPitch ?? 0,
  yaw:world.get(own.player,PlayerInput)?.yaw,
  aimedCube:cubes.indexOf(aimed),
  cubes: cubes.map(cube => {
   const material=world.resource(Materials).get(world.get(cube,MeshMaterial).material);
-  return {pose: world.get(cube,GlobalTransform)?.translation, predicted:client.prediction.predicted(cube), lit:material.emissive[0], color:Array.from(material.baseColor), ...world.get(cube,HeldCube)};
+  const pose = world.get(cube,GlobalTransform);
+  return {pose: pose?.translation, scale: pose?.scale, predicted:client.prediction.predicted(cube), lit:material.emissive[0], color:Array.from(material.baseColor), ...world.get(cube,HeldCube)};
  }),
  cameraSlots:players.flatMap(({eye}, slot) => world.get(eye, Camera)?.active ? [slot] : []) };
 };

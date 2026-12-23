@@ -31,7 +31,9 @@ export const HeldCube = component("HeldCube", {
 const CubeRig = component("CubeRig", { target: entity, joint: entity });
 export const GrabHand = component("GrabHand", { seat: u32, consumed: u32, thrown: u32 });
 const REACH = 4;
-const HOLD_DISTANCE = 1.7;
+const HOLD_DISTANCE = 2.25;
+// Leave the sightline and the space below the actual carried body visible for placement.
+const HOLD_ABOVE_AIM = 0.9;
 
 export function addCubeRig(world: World, cube: number) {
     world.add(cube, HeldCube);
@@ -47,14 +49,17 @@ export function dropCube(world: World, seat: number) {
 
 function viewRay(world: World, player: number, yaw: number, pitch: number) {
     const cosPitch = Math.cos(pitch);
-    const x = -Math.sin(yaw) * cosPitch;
+    const sinYaw = Math.sin(yaw);
+    const cosYaw = Math.cos(yaw);
+    const x = -sinYaw * cosPitch;
     const y = Math.sin(pitch);
-    const z = -Math.cos(yaw) * cosPitch;
+    const z = -cosYaw * cosPitch;
     const p = world.storage(GlobalTransform).translation;
     return {
         x,
         y,
         z,
+        up: { x: y * sinYaw, y: cosPitch, z: y * cosYaw },
         origin: {
             x: p.x.get(player),
             y: p.y.get(player) + world.storage(Player).eyeHeight.get(player),
@@ -141,7 +146,7 @@ export const Cubes: Plugin = {
                         input.yaw.get(player),
                         input.pitch.get(player),
                     );
-                    const { x, y, z, origin } = ray;
+                    const { x, y, z, up, origin } = ray;
                     if (cube !== undefined && underfoot(world, player, cube)) {
                         held.seat.set(cube, 0);
                         continue;
@@ -164,9 +169,9 @@ export const Cubes: Plugin = {
                     if (cube !== undefined)
                         held.target.set(
                             cube,
-                            origin.x + HOLD_DISTANCE * x,
-                            origin.y + HOLD_DISTANCE * y,
-                            origin.z + HOLD_DISTANCE * z,
+                            origin.x + HOLD_DISTANCE * x + HOLD_ABOVE_AIM * up.x,
+                            origin.y + HOLD_DISTANCE * y + HOLD_ABOVE_AIM * up.y,
+                            origin.z + HOLD_DISTANCE * z + HOLD_ABOVE_AIM * up.z,
                         );
                 }
                 for (const cube of cubes) {

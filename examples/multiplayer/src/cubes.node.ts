@@ -105,7 +105,7 @@ test("simultaneous grabs reconcile to the lower seat without taking the cube bac
         const before = worlds.map((world) => pose(world).translation[0]!);
         // Change the aim after many corrections: every World still has to move the held body.
         client(session.clients[0]!).record([0, 0, -0.55, 0, 0, 0, 1, 0]);
-        await session.advance(45);
+        await session.advance(80);
         for (const [i, world] of worlds.entries()) {
             expect(holder(world)).toBe(1);
             const current = pose(world);
@@ -234,15 +234,15 @@ test("a player sets a cube down on another and every client sees the stack settl
     try {
         await session.advance(30);
         for (const world of worlds)
-            setTransform(world, support(world), [8.68, 0.9, 15], [0, 0, 0, 1]);
+            setTransform(world, support(world), [9.41, 0.9, 15], [0, 0, 0, 1]);
         await session.advance(40);
         const input = client(session.clients[0]!);
         input.record(GRAB);
         await session.advance(60);
-        input.record([0, 0, -Math.PI / 2, 0.16, 0, 0, 1, 0]);
+        input.record([0, 0, -Math.PI / 2, -0.46, 0, 0, 1, 0]);
         await session.advance(100);
         for (const world of worlds) expect(holder(world)).toBe(1);
-        input.record([0, 0, -Math.PI / 2, 0.16, 0, 0, 2, 0]);
+        input.record([0, 0, -Math.PI / 2, -0.46, 0, 0, 2, 0]);
         await session.advance(160);
         const authority = worlds[0]!;
         const settled = pose(authority).translation;

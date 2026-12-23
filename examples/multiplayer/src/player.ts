@@ -92,11 +92,23 @@ export const Player = component(
 /** Pointer-lock reads are World-scoped. */
 export type { PointerLockStatus } from "@dylanebert/shallot";
 
-export const LocalControls = { create: () => ({ enabled: false }) };
+export const LocalControls = { create: () => ({ enabled: false, capturePress: false }) };
 function setupLocalControls(world: World): void {
     if (!world.resource(LocalControls).enabled) return;
     if (typeof document !== "undefined") {
-        const overlay = mountOverlay(document.querySelector("canvas"), world);
+        const canvas = document.querySelector("canvas");
+        const overlay = mountOverlay(canvas, world);
+        // Device button edges are gated until lock; the gesture requesting lock is also an action.
+        const capturePress = (event: PointerEvent) => {
+            if (
+                event.pointerType === "mouse" &&
+                event.button === 0 &&
+                world.resource(Devices).pointer.lock.status !== "locked"
+            )
+                world.resource(LocalControls).capturePress = true;
+        };
+        canvas?.addEventListener("pointerdown", capturePress, true);
+        world.onDispose(() => canvas?.removeEventListener("pointerdown", capturePress, true));
         const stick = document.createElement("div");
         stick.dataset.touchStick = "";
         stick.style.cssText =
@@ -245,6 +257,7 @@ export const LocalPlayerInputSystem: System = {
         const devices = world.resource(Devices);
         const active = devices.enabled;
         const controls = world.resource(TouchControls);
+        const capture = world.resource(LocalControls);
         const width = world.resource(Viewports).get(devices.focused)?.cssWidth ?? 0;
         let stick: TouchPoint | undefined;
         let look: TouchPoint | undefined;
@@ -335,7 +348,9 @@ export const LocalPlayerInputSystem: System = {
                     devices.pointer.lock.status === "locked" && devices.touch.held.size === 0
                         ? devices.pointer.buttonEvents
                         : [];
-                const left = buttons.some((event) => event.button === "left" && event.pressed);
+                const left =
+                    capture.capturePress ||
+                    buttons.some((event) => event.button === "left" && event.pressed);
                 const right = buttons.some((event) => event.button === "right" && event.pressed);
                 if (
                     controls.presses.has("grab") ||
@@ -347,6 +362,7 @@ export const LocalPlayerInputSystem: System = {
                     inputs.throwPresses.set(eid, inputs.throwPresses.get(eid) + 1);
             }
         }
+        capture.capturePress = false;
         controls.presses.clear();
     },
 };
