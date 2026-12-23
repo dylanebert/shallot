@@ -91,26 +91,62 @@ function underfoot(world: World, player: number, cube: number) {
     return hitCube;
 }
 
-function grabHit(world: World, player: number, ray: ReturnType<typeof viewRay>) {
-    let body = 0;
-    const point = { x: 0, y: 0, z: 0 };
+function viewHit(
+    world: World,
+    player: number,
+    ray: ReturnType<typeof viewRay>,
+    distance: number,
+    held?: number,
+) {
+    let closest: { body: number; point: { x: number; y: number; z: number } } | undefined;
     const { origin, x, y, z } = ray;
-    castRay(world, origin, { x: x * REACH, y: y * REACH, z: z * REACH }, (hit) => {
-        if (hit.body === player) return -1;
-        body = hit.body;
-        Object.assign(point, hit.point);
+    castRay(world, origin, { x: x * distance, y: y * distance, z: z * distance }, (hit) => {
+        if (hit.body === player || hit.body === held) return -1;
+        closest = { body: hit.body, point: { ...hit.point } };
         return hit.fraction;
     });
-    return body &&
+    return closest;
+}
+
+function grabHit(world: World, player: number, ray: ReturnType<typeof viewRay>) {
+    const body = viewHit(world, player, ray, REACH)?.body;
+    return body !== undefined &&
         world.has(body, HeldCube) &&
         world.storage(HeldCube).seat.get(body) === 0 &&
         !underfoot(world, player, body)
-        ? { body, point }
+        ? body
         : undefined;
 }
 
+const THROW_SPEED = 10;
+const THROW_AIM_DISTANCE = 32;
+
+function throwCube(world: World, player: number, cube: number, ray: ReturnType<typeof viewRay>) {
+    const { origin, x, y, z } = ray;
+    const point = viewHit(world, player, ray, THROW_AIM_DISTANCE, cube)?.point ?? {
+        x: origin.x + x * THROW_AIM_DISTANCE,
+        y: origin.y + y * THROW_AIM_DISTANCE,
+        z: origin.z + z * THROW_AIM_DISTANCE,
+    };
+    const pose = world.storage(GlobalTransform).translation;
+    const dx = point.x - pose.x.get(cube);
+    const dy = point.y - pose.y.get(cube);
+    const dz = point.z - pose.z.get(cube);
+    // A target behind the carried body cannot pull the throw back across the player.
+    if (dx * x + dy * y + dz * z <= 0) {
+        setLinearVelocity(world, cube, {
+            x: x * THROW_SPEED,
+            y: y * THROW_SPEED,
+            z: z * THROW_SPEED,
+        });
+        return;
+    }
+    const speed = THROW_SPEED / Math.hypot(dx, dy, dz);
+    setLinearVelocity(world, cube, { x: speed * dx, y: speed * dy, z: speed * dz });
+}
+
 export function aimedCube(world: World, player: number, yaw: number, pitch: number) {
-    return grabHit(world, player, viewRay(world, player, yaw, pitch))?.body;
+    return grabHit(world, player, viewRay(world, player, yaw, pitch));
 }
 
 export const Cubes: Plugin = {
@@ -153,14 +189,13 @@ export const Cubes: Plugin = {
                     }
                     if ((pressed || throwing) && cube !== undefined) {
                         held.seat.set(cube, 0);
-                        if (throwing)
-                            setLinearVelocity(world, cube, { x: 10 * x, y: 10 * y, z: 10 * z });
+                        if (throwing) throwCube(world, player, cube, ray);
                         continue;
                     }
                     if (pressed) {
                         const hit = grabHit(world, player, ray);
-                        if (hit) {
-                            cube = hit.body;
+                        if (hit !== undefined) {
+                            cube = hit;
                             held.seat.set(cube, seat);
                             held.lastSeat.set(cube, seat);
                             setAwake(world, cube, true);

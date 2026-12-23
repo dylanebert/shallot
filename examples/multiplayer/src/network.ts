@@ -86,7 +86,7 @@ function applyInput(world: World, player: number, latest: InputRecord) {
     input.grabPresses.set(player, v[6]!);
     input.throwPresses.set(player, v[7]!);
 }
-export const GAME_VERSION = "multiplayer-4";
+export const GAME_VERSION = "multiplayer-5";
 export const GAME: Game = {
     plugins: GAME_PLUGINS,
     schema: SCHEMA,

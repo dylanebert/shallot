@@ -4,11 +4,12 @@ import { createSession } from "@dylanebert/shallot/multiplayer/testing";
 import {
     applyLinearImpulseToCenter,
     getBodyTransform,
+    getContactData,
     isAwake,
     setTransform,
 } from "@dylanebert/shallot/standard/physics";
 import { TIMEOUT } from "@dylanebert/shallot/testing";
-import { ArenaPlugin } from "./arena";
+import { ArenaPlugin, startView } from "./arena";
 import { GrabHand, HeldCube } from "./cubes";
 import { ClientSession, GAME, scene } from "./network";
 import { Player } from "./player";
@@ -197,6 +198,92 @@ test("grab and throw move the cube on the local tick that reads each press", asy
         expect(holder(world)).toBe(0);
         expect(held[2]! - pose(world).translation[2]!).toBeGreaterThan(0.1);
         expect(holder(session.server.world)).toBe(1);
+    } finally {
+        await session.dispose();
+    }
+});
+
+test("a throw from the first seat hits the aimed cube's front face before another cube", async () => {
+    const session = await createSession(GAME, { clients: 1 });
+    const { world } = session.server;
+    const { players, cubes } = scene(world);
+    const held = cubes[1]!;
+    const target = cubes[2]!;
+    const player = players[0]!.player;
+    try {
+        await session.advance(30);
+        const input = client(session.clients[0]!);
+        const start = startView(0);
+        input.record([0, 0, start.yaw, start.pitch, 0, 0, 1, 0]);
+        await session.advance(55);
+        expect(world.get(held, HeldCube)!.seat).toBe(1);
+        const [px, py, pz] = pose(world, player).translation;
+        const [tx, ty, tz] = pose(world, target).translation;
+        const dx = tx - px,
+            dy = ty - py - world.get(player, Player)!.eyeHeight;
+        const dz = tz + 0.4 - pz;
+        const yaw = Math.atan2(-dx, -dz),
+            pitch = Math.atan2(dy, Math.hypot(dx, dz));
+        input.record([0, 0, yaw, pitch, 0, 0, 1, 0]);
+        await session.advance(55);
+        input.record([0, 0, yaw, pitch, 0, 0, 1, 1]);
+        let first: { cube: number; normalZ: number } | undefined;
+        for (let i = 0; i < 45 && !first; i++) {
+            await session.advance();
+            if (world.get(held, HeldCube)!.seat !== 0) continue;
+            for (const cube of cubes) {
+                if (cube === held) continue;
+                const contact = getContactData(world, held, cube);
+                if (!contact) continue;
+                const face = contact.manifolds
+                    .slice(0, contact.manifoldCount)
+                    .find((manifold) =>
+                        manifold.points
+                            .slice(0, manifold.pointCount)
+                            .some((point) => point.totalNormalImpulse > 0),
+                    );
+                if (face) {
+                    first = { cube, normalZ: Math.abs(face.normal.z) };
+                    break;
+                }
+            }
+        }
+        expect(first?.cube).toBe(target);
+        expect(first?.normalZ).toBeGreaterThan(0.8);
+    } finally {
+        await session.dispose();
+    }
+});
+
+test("a surface nearer than the carried cube falls back to a full-speed forward throw", async () => {
+    const session = await createSession(fixture, { clients: 1 });
+    const { world } = session.server;
+    const held = scene(world).cubes[0]!;
+    const player = scene(world).players[0]!.player;
+    try {
+        await session.advance(30);
+        const input = client(session.clients[0]!);
+        input.record(GRAB);
+        await session.advance(50);
+        input.record([0, 0, 0, 0, 0, 0, 1, 0]);
+        await session.advance(75);
+        expect(holder(world)).toBe(1);
+        const [x, y, z] = pose(world, player).translation;
+        const wall = world.create();
+        world.add(wall, Transform, {
+            translation: [x, y + world.get(player, Player)!.eyeHeight, z - 1],
+            scale: [0.5, 0.5, 0.25],
+        });
+        world.add(wall, Body);
+        world.add(wall, Shape);
+        await session.advance(5);
+        expect(pose(world, held).translation[2]).toBeLessThan(z - 2);
+        input.record([0, 0, 0, 0, 0, 0, 1, 1]);
+        await session.waitFor(session.server, () => holder(world) === 0, 25, "forward release");
+        const [vx, vy, vz] = pose(world, held).linearVelocity;
+        expect(vx).toBeCloseTo(0, 4);
+        expect(vy).toBeCloseTo(-9.8 / 60, 2);
+        expect(vz).toBeCloseTo(-10, 4);
     } finally {
         await session.dispose();
     }

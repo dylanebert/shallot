@@ -311,7 +311,7 @@ test("in-tab faults are live, the bot moves visibly, and the local client predic
     expect(errors).toEqual([]);
 });
 
-test("the in-tab bot grabs and throws a cube", async ({ page }) => {
+test("the in-tab bot grabs and throws a cube that stays inside the edge", async ({ page }) => {
     const errors = await open(page);
     const holding = await frames(page, 140);
     const index = holding.cubes.findIndex((cube) => cube.seat === 2);
@@ -323,6 +323,12 @@ test("the in-tab bot grabs and throws a cube", async ({ page }) => {
             ...released.cubes[index]!.pose.map((v, i) => v - holding.cubes[index]!.pose[i]!),
         ),
     ).toBeGreaterThan(1);
+    const [x, y, z] = (await frames(page, 75)).cubes[index]!.pose;
+    expect(x).toBeGreaterThan(-9.3);
+    expect(x).toBeLessThan(14.3);
+    expect(z).toBeGreaterThan(-4.8);
+    expect(z).toBeLessThan(18.8);
+    expect(y).toBeGreaterThan(0.5);
     expect(errors).toEqual([]);
 });
 
