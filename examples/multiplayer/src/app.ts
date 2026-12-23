@@ -22,8 +22,8 @@ import {
     TextPlugin,
 } from "@dylanebert/shallot/extras";
 import { Anchor, RenderLayers } from "@dylanebert/shallot/rendering";
+import { SEAT_COLORS, Tint } from "./arena";
 import { aimedCube, HeldCube } from "./cubes";
-import { SEAT_COLORS, Tint } from "./demo";
 import { ClientControls, ClientSession, ConnectionSlot, scene } from "./network";
 import {
     LocalControls,
@@ -71,7 +71,10 @@ export const AppPlugin: Plugin = {
         world.storage(DirectionalLight).shadowMapsEnabled.set(sun, 1);
         const avatarMesh = world.resource(Meshes).add({ name: "Avatar", ...capsule(0.3, 1.2) });
         const { eye } = scene(world).players[0]!;
-        world.add(eye, Camera, { fov: 70, clearColor: 0x191816 });
+        world.add(eye, Camera, {
+            fov: matchMedia("(pointer: coarse)").matches ? 108 : 70,
+            clearColor: 0x191816,
+        });
         world.add(eye, StandardRenderer);
         const players = scene(world).players.map(({ player }) => player);
         for (const player of players) world.add(player, RenderLayers, { mask: 0 });
@@ -87,7 +90,7 @@ export const AppPlugin: Plugin = {
         }
         const hint = world.create();
         world.add(hint, Transform, {
-            translation: [2, 0.505, 7.5],
+            translation: [2.25, 0.505, 13.35],
             rotation: [-Math.SQRT1_2, 0, 0, Math.SQRT1_2],
         });
         world.add(hint, Anchor, { offset: Anchor.CENTER });
@@ -95,11 +98,11 @@ export const AppPlugin: Plugin = {
             content: internText(
                 world,
                 matchMedia("(pointer: coarse)").matches
-                    ? "LEFT DRAG  Move\nRIGHT DRAG  Look"
-                    : "WASD  Move   SPACE  Jump\nMOUSE  Look\nE / RIGHT CLICK  Grab / Set down\nLEFT CLICK  Grab / Throw",
+                    ? "Left side  Move\nRight side  Look"
+                    : "Left click  Grab / Throw\nRight click  Set down\nWASD  Move",
             ),
-            fontSize: 0.42,
-            maxWidth: 5,
+            fontSize: 0.16,
+            maxWidth: 3.4,
             justify: Justify.Center,
             color: 0xeee9df,
         });
@@ -160,7 +163,6 @@ export const AppPlugin: Plugin = {
                 const client = world.resource(ClientSession).client;
                 if (!client || client.slot < 0) return;
                 const { player, eye } = scene(world).players[client.slot]!;
-                if (!world.has(player, LocalPlayer)) world.add(player, LocalPlayer);
                 world.storage(LocalPlayer).camera.set(player, eye);
                 let occupied = 0;
                 const slots = world.storage(ConnectionSlot).slot;
@@ -175,7 +177,10 @@ export const AppPlugin: Plugin = {
                     world.remove(avatar.eye, StandardRenderer);
                 }
                 if (!world.has(eye, Camera)) {
-                    world.add(eye, Camera, { fov: 70, clearColor: 0x191816 });
+                    world.add(eye, Camera, {
+                        fov: matchMedia("(pointer: coarse)").matches ? 108 : 70,
+                        clearColor: 0x191816,
+                    });
                     world.add(eye, StandardRenderer);
                 }
             },

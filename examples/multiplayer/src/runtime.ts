@@ -54,10 +54,10 @@ export async function topology(url?: string, onError?: (error: Error) => void) {
                         Math.max(0, Math.min(1, (phase - 100) / 70)) *
                         Math.max(0, Math.min(1, (240 - phase) / 50));
                     sender.record(tick + 12, "input", [
-                        0,
-                        tick > 25 && tick < 45 ? 0.6 : 0,
-                        swing * 0.85,
-                        swing * 0.48 - 0.1,
+                        tick < 32 ? 0.35 : 0,
+                        tick < 48 ? 0.65 : 0,
+                        0.25 + swing * 0.85,
+                        swing * 0.74 - 0.43,
                         0,
                         0,
                         grabs,

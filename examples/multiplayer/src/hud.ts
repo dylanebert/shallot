@@ -4,8 +4,8 @@ import { network } from "./runtime";
 
 export function hud(container: HTMLElement, world: World) {
     const touch = world.resource(TouchControls);
-    touch.grab = mountTouchButton(container, world, "Grab", "KeyE");
-    touch.throw = mountTouchButton(container, world, "Throw", "KeyF");
+    touch.grab = mountTouchButton(container, world, "Grab", "grab");
+    touch.throw = mountTouchButton(container, world, "Throw", "throw");
     const reticle = document.createElement("div");
     reticle.className = "reticle";
     reticle.ariaHidden = "true";

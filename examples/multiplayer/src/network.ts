@@ -22,8 +22,8 @@ import {
     PredictionTarget,
     Replicate,
 } from "@dylanebert/shallot/multiplayer";
+import { Arena, ArenaPlugin, SLOTS, startView } from "./arena";
 import { dropCube, GrabHand, HeldCube } from "./cubes";
-import { Demo, Route, SLOTS } from "./demo";
 import { PlayerMotion } from "./motion";
 import { LocalPlayer, LocalPlayerInputSystem, Player, PlayerInput } from "./player";
 
@@ -46,10 +46,10 @@ export const ConnectionSlot = component("ConnectionSlot", { slot: u32 });
 const OwnSeat = component("OwnSeat", {});
 export const SCHEMA = [...AVATAR, ConnectionSlot, OwnSeat];
 const Connections: Plugin = { name: "GameConnections", components: [ConnectionSlot, OwnSeat] };
-export const GAME_PLUGINS = [Demo, PredictionPlugin, MultiplayerPlugin, Connections];
+export const GAME_PLUGINS = [ArenaPlugin, PredictionPlugin, MultiplayerPlugin, Connections];
 export function scene(world: World) {
-    const result = world.resource(Route).entities;
-    if (!result) throw new Error("Route is not initialized");
+    const result = world.resource(Arena).entities;
+    if (!result) throw new Error("Cube arena is not initialized");
     return result;
 }
 export function validIntent(record: IntentRecord) {
@@ -86,7 +86,7 @@ function applyInput(world: World, player: number, latest: InputRecord) {
     input.grabPresses.set(player, v[6]!);
     input.throwPresses.set(player, v[7]!);
 }
-export const GAME_VERSION = "multiplayer-2";
+export const GAME_VERSION = "multiplayer-3";
 export const GAME: Game = {
     plugins: GAME_PLUGINS,
     schema: SCHEMA,
@@ -144,8 +144,6 @@ export class GameClient {
     constructor(world: World, connection: Connection) {
         this.world = world;
         this.intent = new IntentSender(connection);
-        // The lift's trajectory is tick-derived gameplay, so the rider predicts it too.
-        world.add(scene(world).lift, PredictionTarget);
         for (const cube of scene(world).cubes) world.add(cube, PredictionTarget);
         this.prediction = new ClientPrediction(
             world,
@@ -163,7 +161,7 @@ export class GameClient {
             this.intent.flush();
             return input;
         };
-        // Both ends compose the same route; wire IDs follow its selected entity order.
+        // Both ends compose the same arena; wire IDs follow its selected entity order.
         const selected = [...world.query([Body])];
         for (const [index, eid] of selected.entries()) {
             this.prediction.receiver.entities.set(index + 1, eid);
@@ -197,7 +195,14 @@ export const ClientControls: Plugin = {
                 const client = world.resource(ClientSession).client;
                 if (!client || client.slot < 0) return;
                 const { player } = scene(world).players[client.slot]!;
-                if (!world.has(player, LocalPlayer)) world.add(player, LocalPlayer);
+                if (!world.has(player, LocalPlayer)) {
+                    const { yaw, pitch } = startView(client.slot);
+                    world.add(player, LocalPlayer, {
+                        viewYaw: yaw,
+                        viewPitch: pitch,
+                        initialized: 1,
+                    });
+                }
                 const input = world.get(player, LocalPlayer);
                 if (input)
                     client.record([

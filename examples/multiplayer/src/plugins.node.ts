@@ -9,7 +9,7 @@ import { LocalPlayer, Player, PlayerInput } from "./player";
 
 setDefaultTimeout(TIMEOUT.node);
 for (const simulated of [false, true]) {
-    test(`a server and two clients move separate avatars and push the shared server-owned box${simulated ? " at 100 ms and 2% loss" : ""}`, async () => {
+    test(`a server and two clients move separate avatars and push the shared server-owned cubes${simulated ? " at 100 ms and 2% loss" : ""}`, async () => {
         const session = await createSession(GAME, {
             seed: 10,
             clients: 2,
@@ -26,35 +26,56 @@ for (const simulated of [false, true]) {
                 peer.world.step(0);
                 return peer.world.resource(ClientSession).client!;
             });
-            const route = scene(server.world);
+            const arena = scene(server.world);
+            await session.advance(20);
+            const before = arena.cubes.map(
+                (cube) => server.world.get(cube, GlobalTransform)!.translation,
+            );
+            const display = new Float32Array(12);
+            const viewer = clients[0]!.world;
+            const remotePlayer = scene(viewer).players[1]!.player;
+            let interpolationLag = 0;
             for (let i = 0; i < 150; i++) {
                 for (const [slot, client] of clients.entries()) {
-                    client.record([slot === 0 ? 0 : 1, slot === 0 ? 1 : 0, 0, 0, 0, 0, 0, 0]);
+                    if (slot === 1 && i < 45) continue;
+                    client.record([slot === 0 ? 0 : 1, slot === 0 ? 1 : 0.65, 0, 0, 0, 0, 0, 0]);
                 }
                 await session.advance();
+                readRenderGlobalTransform(viewer, remotePlayer, display);
+                interpolationLag = Math.max(
+                    interpolationLag,
+                    viewer.storage(GlobalTransform).translation.x.get(remotePlayer) - display[0]!,
+                );
             }
             const pos = server.world.storage(GlobalTransform).translation;
-            expect(pos.z.get(route.players[0]!.player)).toBeLessThan(13);
-            expect(pos.x.get(route.players[1]!.player)).toBeGreaterThan(0);
-            expect(pos.z.get(route.box)).toBeLessThan(11);
+            expect(pos.z.get(arena.players[0]!.player)).toBeLessThan(13);
+            expect(pos.x.get(arena.players[1]!.player)).toBeGreaterThan(6);
+            expect(
+                arena.cubes.some(
+                    (cube, i) =>
+                        Math.hypot(
+                            pos.x.get(cube) - before[i]![0],
+                            pos.z.get(cube) - before[i]![2],
+                        ) > 0.25,
+                ),
+            ).toBe(true);
+            expect(interpolationLag).toBeGreaterThan(0.01);
             expect(clients.map((c) => c.slot)).toEqual([0, 1]);
-            expect(clients[0]!.prediction.predicted(scene(clients[0]!.world).box)).toBe(true);
-            expect(clients[1]!.prediction.predicted(scene(clients[1]!.world).box)).toBe(true);
-            expect(server.world.storage(Body).type.get(route.box)).toBe(BodyType.Dynamic);
+            for (const client of clients)
+                expect(
+                    scene(client.world).cubes.every((cube) => client.prediction.predicted(cube)),
+                ).toBe(true);
+            expect(
+                arena.cubes.every(
+                    (cube) => server.world.storage(Body).type.get(cube) === BodyType.Dynamic,
+                ),
+            ).toBe(true);
             for (const [slot, client] of clients.entries()) {
                 const own = scene(client.world).players[slot]!.player;
                 const remote = scene(client.world).players[1 - slot]!.player;
                 expect(client.prediction.predicted(own)).toBe(true);
                 expect(client.prediction.predicted(remote)).toBe(false);
                 expect(client.world.has(remote, InterpolationTarget)).toBe(true);
-                if (slot === 0) {
-                    const displayed = new Float32Array(12);
-                    readRenderGlobalTransform(client.world, remote, displayed);
-                    const confirmed = client.world
-                        .storage(GlobalTransform)
-                        .translation.x.get(remote);
-                    expect(displayed[0]).toBeLessThan(confirmed - 0.01);
-                }
                 expect(client.world.has(own, Character)).toBe(true);
                 for (const component of [Character, Player, PlayerInput])
                     expect(client.world.has(remote, component)).toBe(false);

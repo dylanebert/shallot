@@ -11,9 +11,7 @@ import {
     InputPlugin,
     mountOverlay,
     type Plugin,
-    pressKey,
     type Resource,
-    releaseKey,
     releasePointerLock,
     requirePointerLock,
     Shape,
@@ -99,7 +97,6 @@ function setupLocalControls(world: World): void {
     if (!world.resource(LocalControls).enabled) return;
     if (typeof document !== "undefined") {
         const overlay = mountOverlay(document.querySelector("canvas"), world);
-        mountTouchButton(overlay, world, "Jump", "Space");
         const stick = document.createElement("div");
         stick.dataset.touchStick = "";
         stick.style.cssText =
@@ -199,39 +196,31 @@ export const TouchControls: Resource<{
     used: boolean;
     buttons: HTMLButtonElement[];
     holding: boolean;
+    presses: Set<"grab" | "throw">;
     grab?: HTMLButtonElement;
     throw?: HTMLButtonElement;
     stick?: HTMLDivElement;
     knob?: HTMLDivElement;
-}> = { create: () => ({ used: false, buttons: [], holding: false }) };
+}> = { create: () => ({ used: false, buttons: [], holding: false, presses: new Set() }) };
 
-/** Mount an action on the example overlay; touch reveals it and feeds the keyboard producer. */
+/** Mount an action on the example overlay; touch reveals it and queues a local action. */
 export function mountTouchButton(
     parent: HTMLElement,
     world: World,
     label: string,
-    key: string,
+    action: "grab" | "throw",
 ): HTMLButtonElement {
     const controls = world.resource(TouchControls);
     const button = document.createElement("button");
     button.tabIndex = -1;
     button.onfocus = () => button.blur();
     button.textContent = label;
-    button.dataset.touchAction = key;
-    button.style.cssText = `display:none;position:absolute;right:calc(24px + env(safe-area-inset-right));bottom:calc(${key === "Space" ? 32 : key === "KeyE" ? 104 : 176}px + env(safe-area-inset-bottom));width:64px;height:64px;border-radius:50%;pointer-events:auto;touch-action:none`;
+    button.dataset.touchAction = action;
+    button.style.cssText = `display:none;position:absolute;right:calc(24px + env(safe-area-inset-right));bottom:calc(${action === "grab" ? 32 : 104}px + env(safe-area-inset-bottom));width:64px;height:64px;border-radius:50%;pointer-events:auto;touch-action:none`;
     button.addEventListener("pointerdown", (event) => {
         event.preventDefault();
-        pressKey(world, key);
-        try {
-            button.setPointerCapture(event.pointerId);
-        } catch {
-            // An inactive pointer can refuse capture; its press still belongs to this frame.
-        }
+        controls.presses.add(action);
     });
-    const release = () => releaseKey(world, key);
-    button.addEventListener("pointerup", release);
-    button.addEventListener("pointercancel", release);
-    button.addEventListener("lostpointercapture", release);
     controls.buttons.push(button);
     parent.append(button);
     world.onDispose(() => button.remove());
@@ -275,7 +264,8 @@ export const LocalPlayerInputSystem: System = {
                 stickY = -y * scale;
             }
         }
-        if (devices.touch.pressed.size) controls.used = true;
+        if (devices.touch.pressed.size || globalThis.matchMedia?.("(pointer: coarse)").matches)
+            controls.used = true;
         showTouchActions(controls);
         if (controls.stick && controls.knob) {
             controls.stick.style.display = stick && active ? "" : "none";
@@ -347,12 +337,17 @@ export const LocalPlayerInputSystem: System = {
                         : [];
                 const left = buttons.some((event) => event.button === "left" && event.pressed);
                 const right = buttons.some((event) => event.button === "right" && event.pressed);
-                if (devices.keys.pressed.has("KeyE") || right || (left && !controls.holding))
+                if (
+                    controls.presses.has("grab") ||
+                    (right && controls.holding) ||
+                    (left && !controls.holding)
+                )
                     inputs.grabPresses.set(eid, inputs.grabPresses.get(eid) + 1);
-                if (devices.keys.pressed.has("KeyF") || (left && controls.holding))
+                if (controls.presses.has("throw") || (left && controls.holding))
                     inputs.throwPresses.set(eid, inputs.throwPresses.get(eid) + 1);
             }
         }
+        controls.presses.clear();
     },
 };
 

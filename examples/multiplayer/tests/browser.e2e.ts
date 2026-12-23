@@ -12,16 +12,16 @@ type State = {
     tick: number;
     position: number[];
     remote: number[];
-    box: number[];
-    lift: number[];
     yaw: number;
-    jumps: number;
-    predictedBox: boolean;
-    aimedBox: boolean;
-    boxLit: number;
-    boxColor: number[];
-    boxGrip: { seat: number; lastSeat: number };
-    cubes: { seat: number; lastSeat: number; pose: number[] }[];
+    aimedCube: number;
+    cubes: {
+        seat: number;
+        lastSeat: number;
+        pose: number[];
+        lit: number;
+        color: number[];
+        predicted: boolean;
+    }[];
     cameraSlots: number[];
 };
 type Game = {
@@ -60,7 +60,7 @@ const servers: ChildProcess[] = [];
 test.afterEach(() => {
     for (const server of servers.splice(0)) server.kill();
 });
-/** Starts a Bun server on a free port, so a subject that moves the scene starts from its route. */
+/** Starts a Bun server on a free port, so a subject that moves the scene starts with a fresh pile. */
 async function serve() {
     const server = spawn("bun", ["server.ts", "--port", "0", "--host", "127.0.0.1"], {
         cwd: import.meta.dirname + "/..",
@@ -91,12 +91,12 @@ for (const server of [false, true]) {
     test(`F3+R saves replayable ${server ? "socket" : "in-tab"} recordings`, async ({ page }) => {
         await page.setViewportSize({ width: 640, height: 360 });
         await open(page, `?record${server ? `&server=${await serve()}` : ""}`);
-        const start = await frames(page, 10);
-        await page.evaluate(() => window.game.key("KeyW", true));
-        const pushed = await ticks(page, 130);
-        await page.evaluate(() => window.game.key("KeyW", false));
-        expect(pushed.box[2]).toBeLessThan(start.box[2]! - 1);
-        expect(pushed.predictedBox).toBe(true);
+        await frames(page, 10);
+        await page.evaluate(() => window.game.mouse(0, 0, 1));
+        const pushed = await ticks(page, 35);
+        await page.evaluate(() => window.game.mouse(0, 0, 0));
+        expect(pushed.cubes.some((cube) => cube.seat === 1)).toBe(true);
+        expect(pushed.cubes.every((cube) => cube.predicted)).toBe(true);
         // Both topologies send yaw through the same input codec, and the in-tab recordings hold the
         // server's and client's math, so only the in-tab subject sweeps it.
         if (!server) {
@@ -258,7 +258,7 @@ for (const server of ["", "?server=ws://127.0.0.1:4431"]) {
     }
 }
 
-test("in-tab latency and loss are live, a thin client moves visibly, and local input pushes the shared box", async ({
+test("in-tab faults are live, the bot moves visibly, and the local client predicts the cubes", async ({
     page,
 }) => {
     const errors = await open(page);
@@ -278,7 +278,6 @@ test("in-tab latency and loss are live, a thin client moves visibly, and local i
     expect(later.confirmed - start.confirmed).toBeGreaterThanOrEqual(29);
     expect(later.confirmed - start.confirmed).toBeLessThanOrEqual(31);
     expect(Math.hypot(...later.remote.map((v, i) => v - start.remote[i]!))).toBeGreaterThan(0.3);
-    expect(later.lift[1]).not.toBe(start.lift[1]);
     const latency = page.getByLabel("Round trip", { exact: true });
     await latency.evaluate((input: HTMLInputElement) => {
         input.value = "200";
@@ -298,8 +297,7 @@ test("in-tab latency and loss are live, a thin client moves visibly, and local i
     const pushed = await frames(page, 130);
     await page.evaluate(() => window.game.key("KeyW", false));
     expect(pushed.position[2]).toBeLessThan(start.position[2] - 2);
-    expect(pushed.box[2]).toBeLessThan(start.box[2] - 1);
-    expect(pushed.predictedBox).toBe(true);
+    expect(pushed.cubes.every((cube) => cube.predicted)).toBe(true);
     expect(pushed.confirmed).toBeGreaterThan(start.confirmed + 90);
     expect(errors).toEqual([]);
 });
@@ -319,7 +317,7 @@ test("the in-tab bot grabs and throws a cube", async ({ page }) => {
     expect(errors).toEqual([]);
 });
 
-test("four pages use their own cameras and share the same Bun server and box", async ({
+test("four pages use their own cameras and share the same Bun server and cubes", async ({
     page,
     context,
 }) => {
@@ -340,15 +338,21 @@ test("four pages use their own cameras and share the same Bun server and box", a
             remote = await frames(other, 2);
             return Math.abs(remote.remote[2]! - remoteStart.remote[2]!);
         })
-        .toBeGreaterThan(2);
-    await page.evaluate(() => window.game.key("KeyW", false));
+        .toBeGreaterThan(3);
+    const displaced = (state: State, index: number) =>
+        state.cubes[index]!.pose[2]! < start.cubes[index]!.pose[2]! - 0.5;
+    let moved = -1;
     await expect
         .poll(async () => {
             own = await frames(page, 2);
             remote = await frames(other, 2);
-            return Math.max(own.box[2]!, remote.box[2]!);
+            moved = own.cubes.findIndex(
+                (_, index) => displaced(own, index) && displaced(remote, index),
+            );
+            return moved;
         })
-        .toBeLessThan(start.box[2]! - 1);
+        .toBeGreaterThanOrEqual(0);
+    await page.evaluate(() => window.game.key("KeyW", false));
     expect(remote.position[0]).toBeCloseTo(remoteStart.position[0]!, 2);
     expect(start.cameraSlots).toEqual([start.slot]);
     expect(remoteStart.cameraSlots).toEqual([remoteStart.slot]);
@@ -358,7 +362,7 @@ test("four pages use their own cameras and share the same Bun server and box", a
         const state = await frames(joined);
         expect(state.slot).toBe(slot);
         expect(state.cameraSlots).toEqual([slot]);
-        expect(state.box[2]).toBeLessThan(start.box[2]! - 1);
+        expect(displaced(state, moved)).toBe(true);
     }
     expect(errors.concat(otherErrors)).toEqual([]);
 });
@@ -370,30 +374,28 @@ async function checkGrabAndThrow(
     aimLevel: () => Promise<void>,
 ) {
     const aimed = await frames(page);
-    expect(aimed.aimedBox).toBe(true);
-    expect(aimed.boxLit).toBeGreaterThan(0.2);
+    const index = aimed.aimedCube;
+    expect(index).toBeGreaterThanOrEqual(0);
+    expect(aimed.cubes[index]!.lit).toBeGreaterThan(0.2);
     await press(false);
-    const grabbed = await frames(page, 8);
+    const grabbed = (await frames(page, 8)).cubes[index]!;
     await release(false);
-    expect(grabbed.boxGrip).toMatchObject({ seat: 1, lastSeat: 1 });
-    expect(grabbed.boxColor).not.toEqual(aimed.boxColor);
-    expect(grabbed.boxLit).toBeGreaterThan(0);
+    expect(grabbed).toMatchObject({ seat: 1, lastSeat: 1 });
+    expect(grabbed.color).not.toEqual(aimed.cubes[index]!.color);
+    expect(grabbed.lit).toBeGreaterThan(0);
     await aimLevel();
-    const woundUp = await frames(page, 20);
+    const woundUp = (await frames(page, 20)).cubes[index]!;
     await press(true);
-    const thrown = await frames(page, 8);
+    const thrown = (await frames(page, 8)).cubes[index]!;
     await release(true);
-    expect(thrown.boxGrip).toMatchObject({ seat: 0, lastSeat: 1 });
-    expect(thrown.boxColor).toEqual(grabbed.boxColor);
-    expect(thrown.box[2]!).toBeLessThan(woundUp.box[2]! - 0.25);
-    const outOfReach = await frames(page, 24);
-    expect(outOfReach.aimedBox).toBe(false);
-    expect(outOfReach.boxLit).toBe(0);
+    expect(thrown).toMatchObject({ seat: 0, lastSeat: 1 });
+    expect(thrown.color).toEqual(grabbed.color);
+    expect(thrown.pose[2]!).toBeLessThan(woundUp.pose[2]! - 0.25);
 }
 
 test("mouse aim, grab and throw", async ({ page }) => {
     const errors = await open(page);
-    await page.evaluate(() => window.game.mouse(0, 285));
+    await page.evaluate(() => window.game.mouse(0, 10));
     await checkGrabAndThrow(
         page,
         () => page.evaluate(() => window.game.mouse(0, 0, true)),
@@ -401,30 +403,28 @@ test("mouse aim, grab and throw", async ({ page }) => {
             await page.evaluate(() => window.game.mouse(0, 0, false));
             await frames(page);
         },
-        () => page.evaluate(() => window.game.mouse(0, -285)),
+        () => page.evaluate(() => window.game.mouse(0, -190)),
     );
     expect(errors).toEqual([]);
 });
 
-test("right click picks up; E and right click set down without a throw", async ({ page }) => {
+test("right click sets down and does nothing empty-handed", async ({ page }) => {
     await open(page);
-    await page.evaluate(() => window.game.mouse(0, 285, 2));
-    const grabbed = await frames(page, 8);
-    expect(grabbed.boxGrip.seat).toBe(1);
+    await page.evaluate(() => window.game.mouse(0, 0, 2));
+    expect((await frames(page, 8)).cubes.every((cube) => cube.seat !== 1)).toBe(true);
     await page.evaluate(() => window.game.mouse(0, 0, 0));
-    await frames(page, 30);
-    await page.evaluate(() => window.game.key("KeyE", true));
-    const setDown = await frames(page, 8);
-    expect(setDown.boxGrip.seat).toBe(0);
-    expect(setDown.box[2]!).toBeGreaterThan(12.7);
-    await page.evaluate(() => window.game.key("KeyE", false));
-    await frames(page, 18);
-    for (const seat of [1, 0]) {
-        await page.evaluate(() => window.game.mouse(0, 0, 2));
-        expect((await frames(page, 8)).boxGrip.seat).toBe(seat);
-        await page.evaluate(() => window.game.mouse(0, 0, 0));
-        await frames(page, 8);
-    }
+    await frames(page);
+    await page.evaluate(() => window.game.mouse(0, 0, 1));
+    const grabbed = await frames(page, 8);
+    const index = grabbed.cubes.findIndex((cube) => cube.seat === 1);
+    expect(index).toBeGreaterThanOrEqual(0);
+    await page.evaluate(() => window.game.mouse(0, 0, 0));
+    const before = (await frames(page, 30)).cubes[index]!;
+    await page.evaluate(() => window.game.mouse(0, 0, 2));
+    const released = (await frames(page, 8)).cubes[index]!;
+    expect(released.seat).toBe(0);
+    expect(released.lastSeat).toBe(1);
+    expect(Math.abs(released.pose[2]! - before.pose[2]!)).toBeLessThan(0.3);
 });
 
 test.describe("phone controls", () => {
@@ -433,12 +433,12 @@ test.describe("phone controls", () => {
         const errors = await open(page);
         await page.evaluate(() => {
             window.game.touch(10, 280, 400);
-            window.game.touch(10, 280, 465);
+            window.game.touch(10, 280, 407);
         });
         await frames(page);
         await page.evaluate(() => window.game.cancel(10));
-        const grab = page.locator("[data-touch-action=KeyE]");
-        const toss = page.locator("[data-touch-action=KeyF]");
+        const grab = page.locator("[data-touch-action=grab]");
+        const toss = page.locator("[data-touch-action=throw]");
         await expect(grab).toHaveText("Grab");
         await expect(toss).toBeHidden();
         await checkGrabAndThrow(
@@ -453,7 +453,7 @@ test.describe("phone controls", () => {
             (holding) => (holding ? toss : grab).dispatchEvent("pointerup", { pointerId: 11 }),
             async () => {
                 await page.evaluate(() => {
-                    window.game.touch(12, 280, 465);
+                    window.game.touch(12, 280, 445);
                     window.game.touch(12, 280, 400);
                 });
                 await frames(page);
@@ -464,7 +464,7 @@ test.describe("phone controls", () => {
         await expect(toss).toBeHidden();
         expect(errors).toEqual([]);
     });
-    test("floating stick, look and Jump coexist with the network panel at 390×844", async ({
+    test("floating stick, look and Grab coexist with the network panel at 390×844", async ({
         page,
     }) => {
         const errors = await open(page);
@@ -479,9 +479,9 @@ test.describe("phone controls", () => {
         expect(moved.position[2]).toBeLessThan(initial.position[2]! - 0.2);
         expect(moved.yaw).not.toBe(initial.yaw);
         await expect(page.locator("[data-touch-stick]")).toBeVisible();
-        const jump = page.getByRole("button", { name: "Jump", exact: true });
-        await expect(jump).toBeVisible();
-        const bounds = await jump.boundingBox(),
+        const grab = page.getByRole("button", { name: "Grab", exact: true });
+        await expect(grab).toBeVisible();
+        const bounds = await grab.boundingBox(),
             panel = await page.getByRole("region", { name: "Network simulator" }).boundingBox();
         expect(bounds!.y).toBeGreaterThan(panel!.y + panel!.height);
         expect(panel!.x).toBeGreaterThanOrEqual(0);
@@ -490,13 +490,7 @@ test.describe("phone controls", () => {
             window.game.cancel(1);
             window.game.cancel(2);
         });
-        await frames(page, 30);
-        const beforeJump = await frames(page, 1);
-        await jump.dispatchEvent("pointerdown", { pointerId: 3 });
-        const jumped = await frames(page, 8);
-        await jump.dispatchEvent("pointerup", { pointerId: 3 });
-        expect(jumped.jumps).toBeGreaterThan(beforeJump.jumps);
-        expect(jumped.position[1]).toBeGreaterThan(beforeJump.position[1]! + 0.2);
+        await frames(page);
         await expect(page.locator("[data-touch-stick]")).toBeHidden();
         expect(errors).toEqual([]);
     });

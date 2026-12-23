@@ -32,7 +32,7 @@ test("search existing multiplayer invariants over seeded simulated links", async
         "Manual oracle; gates nothing. Simulated links, not socket impairment or coverage proof.",
     );
     console.info(
-        "Invariants: replication confirmed rows/order, eid references/reuse, disclosure, late join (loss/duplication disabled after tick 79, drain through tick 349); example predicted lift rider (100 ms / 2% loss) motion, authoritative gap error < 0.08 and final grounded state (existing replication.test.ts and lift.node.ts assertions).",
+        "Invariants: replication confirmed rows/order, eid references/reuse, disclosure, late join (loss/duplication disabled after tick 79, drain through tick 349); predicted rider on a tick-driven body (100 ms / 2% loss) motion, authoritative gap error < 0.08 and final grounded state (existing replication.test.ts and moving-rider.node.ts assertions).",
     );
     console.info(
         `budget=${budget} seeds; one seed controls configuration and link schedules per child run`,
@@ -61,7 +61,7 @@ test("search existing multiplayer invariants over seeded simulated links", async
             ...bunChild([
                 "test",
                 "./src/extras/multiplayer/replication.test.ts",
-                "./examples/multiplayer/src/lift.node.ts",
+                "./src/extras/multiplayer/moving-rider.node.ts",
             ]),
             cwd: root,
             env: {

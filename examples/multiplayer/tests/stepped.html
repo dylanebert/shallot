@@ -29,21 +29,23 @@ world.step(0);
 await world.frameFence;
 const client = world.resource(ClientSession).client;
 const sample = () => {
- const {players, box,lift,cubes} = scene(world);
+ const {players,cubes} = scene(world);
  const own = client.slot < 0 ? players[0] : players[client.slot];
  const remote = players[client.slot <= 0 ? 1 : 0];
  const view = world.get(own.player, LocalPlayer);
- const material = world.resource(Materials).get(world.get(box,MeshMaterial).material);
+ const aimed = view && aimedCube(world, own.player, view.viewYaw, view.viewPitch);
  const p = new Float32Array(12); readRenderGlobalTransform(world,remote.player,p);
  return { latency:connection.faults?.minDelay*2, loss:connection.faults?.loss, slot: client.slot, confirmed: client.prediction.receiver.confirmed, tick:world.time.fixedTick,
  network: Object.fromEntries(['round_trip', 'time_since_receive'].map(name => [name, world.resource(DiagnosticsStore).get(`network/${name}`)?.value() ?? null])),
- position:world.get(own.player,GlobalTransform)?.translation, box:world.get(box,GlobalTransform)?.translation,
- remote: Array.from(p.slice(0,3)), lift:world.get(lift,GlobalTransform)?.translation,
+ position:world.get(own.player,GlobalTransform)?.translation,
+ remote: Array.from(p.slice(0,3)),
  viewYaw: view?.viewYaw ?? 0, viewPitch: view?.viewPitch ?? 0,
- yaw:world.get(own.player,PlayerInput)?.yaw, jumps:world.get(own.player,PlayerInput)?.jumpPresses,
- predictedBox:client.prediction.predicted(box), aimedBox: view && aimedCube(world, own.player, view.viewYaw, view.viewPitch) === box,
- boxLit: material.emissive[0], boxColor: Array.from(material.baseColor),
- boxGrip: world.get(box,HeldCube), cubes: cubes.map(cube => ({pose: world.get(cube,GlobalTransform).translation, ...world.get(cube,HeldCube)})),
+ yaw:world.get(own.player,PlayerInput)?.yaw,
+ aimedCube:cubes.indexOf(aimed),
+ cubes: cubes.map(cube => {
+  const material=world.resource(Materials).get(world.get(cube,MeshMaterial).material);
+  return {pose: world.get(cube,GlobalTransform)?.translation, predicted:client.prediction.predicted(cube), lit:material.emissive[0], color:Array.from(material.baseColor), ...world.get(cube,HeldCube)};
+ }),
  cameraSlots:players.flatMap(({eye}, slot) => world.get(eye, Camera)?.active ? [slot] : []) };
 };
 window.game = {
