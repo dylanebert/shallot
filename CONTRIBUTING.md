@@ -35,7 +35,8 @@ Only `scripts/lavapipe.sh` needs Docker, running amd64 containers natively or un
 ### Running commands
 
 - A `shallot` command does only what Shallot knows: it may invoke project commands, but never owns processes Vite, Bun or Playwright own
-- Web runs through the project's Vite scripts (`bun run dev`, `bun run build`, `bun run preview`). `shallot dev`, `build` and `preview` require a native target: native dev and build add the shell, and native preview launches the existing build
+- Web runs through the project's Vite scripts (`bun run dev`, `bun run build`, `bun run preview`). `bunx shallot share` builds a multiplayer project at the origin root and prints one temporary public HTTPS link for device testing. Native dev and build add the shell, and native preview launches the existing build; all three take a native target
+- A custom multiplayer `server.ts` can support `share` by accepting `--host 127.0.0.1 --port 0` and writing `Shallot server listening on port <port>` to stdout after binding. The client reads `VITE_SHALLOT_SERVER=/` as a same-origin WebSocket endpoint. Room reservations use the same origin at `/rooms`.
 - In the engine checkout, `bun run build` refreshes committed crate artifacts only when their input stamps are stale; running a crate build script directly forces regeneration
 - Package scripts are lifecycle hooks, the engine build, or:
   - an app's `dev`, `build` and `preview`, calling Vite

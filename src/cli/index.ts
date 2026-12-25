@@ -27,6 +27,7 @@ const usage = `
     create <name>                create a project from minimal or an example
     migrate                      print the 0.10.x migration guide
     publish [options]            build, publish and verify a public web game
+    share [dir]                  share a built multiplayer game for device testing
     dev --target <platform>      develop a desktop app
     build --target <platform>    build a desktop app
     preview --target <platform>  launch a desktop build
@@ -135,6 +136,18 @@ const commandUsage = {
   --server fly          Link and deploy server.ts to Fly
   -h, --help            Show this help
 `,
+    share: `
+  shallot share [dir]
+
+  Build a multiplayer project once and print a temporary public HTTPS link to
+  the build and its server. Stop the command to close the link. Run it again
+  after an edit to share a new build. The directory defaults to the current one.
+
+  SIGKILL can leave cloudflared, the game or build process, and temporary files
+  behind. It kills the loopback origin, so the tunnel cannot serve this build.
+
+  -h, --help   Show this help
+`,
     dev: `
   shallot dev --target <platform> [dir] [Vite options]
 
@@ -212,6 +225,7 @@ ${desktopStatus}
 
 export type CliArgs =
     | { kind: "create"; rest: string[] }
+    | { kind: "share"; dir: string }
     | { kind: "publish"; target?: string; server?: string }
     | { kind: "skill" }
     | { kind: "version" }
@@ -282,6 +296,11 @@ export function parseCliArgs(raw: string[]): CliArgs {
         if (raw.length === 1) return { kind: "migrate" };
         throw new Error("migrate takes no arguments");
     }
+    if (verb === "share") {
+        if (raw.length > 2 || raw[1]?.startsWith("-"))
+            throw new Error("Use shallot share [dir] without other options");
+        return { kind: "share", dir: raw[1] ?? "." };
+    }
     const subcmd = PROJECT_VERBS.find((command) => command === verb);
     if (!subcmd) {
         if (!verb) return { kind: "usage", exitCode: 0 };
@@ -327,7 +346,10 @@ export function parseCliArgs(raw: string[]): CliArgs {
 
 function helpHint(raw: string[]): string {
     const command =
-        raw[0] && (raw[0] === "publish" || PROJECT_VERBS.some((verb) => verb === raw[0]))
+        raw[0] &&
+        (raw[0] === "publish" ||
+            raw[0] === "share" ||
+            PROJECT_VERBS.some((verb) => verb === raw[0]))
             ? `shallot ${raw[0]}`
             : "shallot";
     return `See \`${command} --help\` for available options.`;
@@ -393,6 +415,16 @@ export async function main(
         }
     }
 
+    if (parsed.kind === "share") {
+        try {
+            const { shareProject } = await import("./share");
+            await shareProject(resolve(parsed.dir));
+        } catch (error) {
+            console.error(error instanceof Error ? error.message : String(error));
+            exit(1);
+        }
+        exit(0);
+    }
     const target = parsed.target;
     if (!target || target === "web") {
         console.error(

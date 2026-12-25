@@ -2,7 +2,7 @@
 
 In this directory, run `bun server.ts`, then open **http://127.0.0.1:3001/** in every tab. Quick join picks a public room. To play together in private, create a room, copy its code, and have your friend type it into **Room code** and choose **Join** at that same address.
 
-For another device, use `bun server.ts --host 0.0.0.0` and open `http://<server-ip>:3001/` on both devices. A separately hosted copy can still use `?server=ws://<server-ip>:3001`. From an HTTPS page, use `wss://` and forward both WebSocket upgrades and `/rooms` through your TLS reverse proxy. `--origin` sets the allowed browser origin for cross-origin room reservation; the demo defaults to `*`.
+To test on another device, run `bunx shallot share` from this project (or `bun ../../bin/shallot.ts share` from this example in the engine checkout). Open the printed HTTPS link on both devices, then use Quick join on both or enter the same room code. Anyone with the link can reach the built game and its server while the command runs. Stop the command to close the link. After an edit, run it again to share a new build and link. A plain HTTP LAN address does not give WebGPU the secure context it needs.
 
 From a project created with the `rooms` template, run `bunx shallot publish --server fly` to publish the page to Cloudflare and the rooms server to Fly. Publish sets `VITE_SHALLOT_SERVER` in the page build. To host the two yourself, set that variable to the server's public WebSocket URL when building the page, and set `PORT` when starting the server. With `PORT` set, the server listens on all interfaces and does not serve the page.
 

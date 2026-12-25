@@ -120,6 +120,8 @@ test("packing rebuilds the installed bin for a hand-written Node project and Bun
         expect(run("node", ["--version"])).toContain(packageVersion);
         expect(run("node", ["--skill"])).toContain("shallot");
         run("node", ["migrate"]);
+        expect(run("node", ["share", "--help"])).toContain("shallot share [dir]");
+        expect(run("node", ["share"], false)).toContain("needs a multiplayer server.ts");
         run("node", ["create", join(scratch, "node-created")]);
         const host =
             process.platform === "darwin"
@@ -142,6 +144,7 @@ test("packing rebuilds the installed bin for a hand-written Node project and Bun
         );
         expect(build.exitCode, build.stderr.toString()).toBe(0);
         expect(run("bun", ["--version"])).toContain(packageVersion);
+        expect(run("bun", ["share"], false)).toContain("needs a multiplayer server.ts");
         run("bun", ["create", join(scratch, "bun-created")]);
         expect(existsSync(join(scratch, "bun-created/package.json"))).toBe(true);
     } finally {

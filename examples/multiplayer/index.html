@@ -28,7 +28,10 @@
 
             const bootstrap = document.querySelector("[data-shallot-bootstrap]");
             const loading = shallotDark({ bootstrap });
-            const url = new URLSearchParams(location.search).get("server") ?? import.meta.env.VITE_SHALLOT_SERVER;
+            const server = new URLSearchParams(location.search).get("server") ?? import.meta.env.VITE_SHALLOT_SERVER;
+            const socket = server?.startsWith("/") ? new URL(server, location.href) : undefined;
+            if (socket) socket.protocol = socket.protocol === "https:" ? "wss:" : "ws:";
+            const url = socket?.href ?? server;
             let connection;
             let connectionError;
             const showError = (error) => {

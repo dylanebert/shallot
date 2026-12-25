@@ -17,6 +17,10 @@ Open Vite's URL. The tab runs its own CPU-only server World beside the rendered 
 
 In the engine checkout, instead run `bunx vite` from `examples/multiplayer`; there is no example package manifest and `bun run dev` would reach the checkout's scripts.
 
+## Two devices, one game
+
+Run `bunx shallot share` from this project (or `bun ../../bin/shallot.ts share` from this example in the engine checkout). Open the printed HTTPS link on both devices. Both pages join the same server. Anyone with the link can reach the built game and its server while the command runs. Stop the command to close the link. After an edit, run it again to share a new build and link.
+
 ## Two tabs, one Bun server
 
 From the example directory, in another terminal:
