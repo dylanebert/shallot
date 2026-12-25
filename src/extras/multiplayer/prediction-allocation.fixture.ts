@@ -11,13 +11,16 @@ import {
     Replicate,
     ReplicationSender,
     seededLink,
+    Teleported,
 } from ".";
+import { ClientTeleports } from "./teleport";
 
 export let controlSink: object;
 export function control() {
     controlSink = {};
 }
-export default async function create() {
+export default async function create(input: string) {
+    if (input === "teleport-confirmations") return teleportConfirmations();
     const app = await createApp({ defaults: false, plugins: [PlayerPlugin, PredictionPlugin] });
     const world = app.world;
     const camera = world.create();
@@ -76,6 +79,42 @@ export default async function create() {
             world.tick();
         },
         allocationFunctions: [world.snapshot, world.restore],
+        dispose: () => app.dispose(),
+    };
+}
+
+async function teleportConfirmations() {
+    const app = await createApp({ defaults: false, plugins: [PredictionPlugin] });
+    const world = app.world;
+    const entities = new Map<number, number>();
+    for (let i = 0; i < 320; i++) {
+        const eid = world.create();
+        entities.set(i + 1, eid);
+        world.add(eid, Transform);
+        world.add(eid, Teleported, { count: 1 });
+        if (i % 2 === 0) world.add(eid, PredictionTarget);
+    }
+    world.tick();
+    const link = seededLink(1, { minDelay: 0, maxDelay: 0, loss: 0, duplication: 0 });
+    const prediction = new ClientPrediction(
+        world,
+        [GlobalTransform, Teleported],
+        link.b,
+        () => undefined,
+        () => {},
+    );
+    const { interpolation } = prediction;
+    const teleports = new ClientTeleports(world, (eid) => prediction.predicted(eid));
+    teleports.confirm(entities, interpolation);
+    if (teleports.cuts.size !== entities.size) throw new Error("Missing initial teleport cuts");
+    teleports.cuts.clear();
+    return {
+        step() {
+            // Unchanged confirmation: isolate the teleport work from wire, snapshot and replay allocations.
+            const predicted = teleports.capture(entities);
+            teleports.confirm(entities, interpolation, predicted);
+            if (predicted || teleports.cuts.size) throw new Error("Unchanged count queued a cut");
+        },
         dispose: () => app.dispose(),
     };
 }

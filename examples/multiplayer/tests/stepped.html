@@ -4,7 +4,7 @@ import { createApp, focusCanvas, pressKey, releaseKey, resizeViewport, touchPoin
 import { attachTexture, captureTexture, detachView, readRenderGlobalTransform } from '@dylanebert/shallot/rendering';
 import { pointerButtons, pointerLockChanged, pointerMove } from '@dylanebert/shallot/input';
 import { local } from '@dylanebert/shallot/multiplayer';
-import { ArenaReturn } from '../src/arena';
+import { Teleported } from '@dylanebert/shallot/multiplayer';
 import { EDGE_GAME } from './edge-fixture';
 import { aimedCube, HeldCube } from '../src/cubes';
 import { AppPlugin } from '../src/app';
@@ -40,7 +40,7 @@ await world.frameFence;
 const client = world.resource(ClientSession).client;
 function placement(eid, scratch) {
  readRenderGlobalTransform(world,eid,scratch);
- return { fixed: world.get(eid,GlobalTransform).translation, rendered:Array.from(scratch.slice(0,3)), returns:world.get(eid,ArenaReturn).count };
+ return { fixed: world.get(eid,GlobalTransform).translation, rendered:Array.from(scratch.slice(0,3)), returns:world.get(eid,Teleported).count };
 }
 const sample = () => {
  const {players,cubes} = scene(world);

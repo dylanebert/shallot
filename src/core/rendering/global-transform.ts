@@ -30,8 +30,15 @@ import { Xform } from "./xform";
 /** Enrolls CPU rendered-placement history. Add before the first fixed sample a CPU
  * reader needs; remove when that explicit request ends. Automatic readers own separate
  * retainRenderTransformHistory leases and never add or remove this marker.
+ * Enrollment survives snapshot restore for a surviving placement; samples do not.
  * Without it or a lease, readRenderGlobalTransform enrolls the entity on its first read. */
-export const RenderTransformHistory = component("RenderTransformHistory", {});
+export const RenderTransformHistory = component(
+    "RenderTransformHistory",
+    {},
+    {
+        presentation: true,
+    },
+);
 const terms = [GlobalTransform];
 const cpuTerms = [GlobalTransform, RenderTransformHistory];
 type CpuHistory = {

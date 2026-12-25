@@ -49,6 +49,7 @@ export {
     ROOMS_LIST_VERSION,
 } from "./room-protocol";
 export type { ServerMessage } from "./server-message";
+export { markTeleported, Teleported } from "./teleport";
 export { LEAVE_CLOSE_CODE, WebSocketConnection } from "./websocket";
 
 import { requireCanonical } from "./canonical";

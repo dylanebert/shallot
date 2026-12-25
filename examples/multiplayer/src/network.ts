@@ -21,8 +21,9 @@ import {
     PredictionPlugin,
     PredictionTarget,
     Replicate,
+    Teleported,
 } from "@dylanebert/shallot/multiplayer";
-import { Arena, ArenaPlugin, ArenaReturn, SLOTS } from "./arena";
+import { Arena, ArenaPlugin, SLOTS } from "./arena";
 import { dropCube, GrabHand, HeldCube } from "./cubes";
 import { PlayerMotion } from "./motion";
 import { LocalPlayer, LocalPlayerInputSystem, Player, PlayerInput } from "./player";
@@ -39,9 +40,9 @@ const AVATAR = [
     PredictionMotion,
     GrabHand,
     HeldCube,
-    ArenaReturn,
+    Teleported,
 ];
-const PUBLIC = [Transform, GlobalTransform, Body, Shape, PredictionMotion, ArenaReturn];
+const PUBLIC = [Transform, GlobalTransform, Body, Shape, PredictionMotion, Teleported];
 export const ConnectionSlot = component("ConnectionSlot", { slot: u32 });
 /** Marks a client's own connection entity; disclosed only to that client, as lightyear's Controlled. */
 const OwnSeat = component("OwnSeat", {});
@@ -87,7 +88,7 @@ function applyInput(world: World, player: number, latest: InputRecord) {
     input.grabPresses.set(player, v[6]!);
     input.throwPresses.set(player, v[7]!);
 }
-export const GAME_VERSION = "multiplayer-7";
+export const GAME_VERSION = "multiplayer-8";
 export const GAME: Game = {
     plugins: GAME_PLUGINS,
     schema: SCHEMA,

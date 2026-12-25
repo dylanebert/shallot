@@ -28,3 +28,13 @@ test("steady first-person replay ticks allocate nothing beyond snapshot capture"
     const failure = allocationFailure({ ...sample, windows });
     if (failure) throw new Error(failure);
 });
+
+test("unchanged teleport counts allocate nothing in steady confirmation with 320 entities", async () => {
+    const sample = await sampleAllocation(
+        resolve(import.meta.dir, "prediction-allocation.fixture.ts"),
+        { input: "teleport-confirmations", warm: 2400, frames: 120 },
+    );
+    expect(sample.control.length).toBeGreaterThan(0);
+    const failure = allocationFailure(sample);
+    if (failure) throw new Error(failure);
+});

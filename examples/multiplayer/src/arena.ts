@@ -10,11 +10,11 @@ import {
     Shape,
     ShapeKind,
     Transform,
-    u32,
     vec3,
     vec4,
     type World,
 } from "@dylanebert/shallot";
+import { markTeleported, Teleported } from "@dylanebert/shallot/multiplayer";
 import {
     overlapAABB,
     setAngularVelocity,
@@ -28,15 +28,13 @@ import { DrivePlayerSystem, Player, PlayerPlugin } from "./player";
 const KILL_HEIGHT = -6;
 const IDENTITY = [0, 0, 0, 1] as const;
 const STOPPED = { x: 0, y: 0, z: 0 };
-export const ArenaReturn = component("ArenaReturn", { count: u32 });
 const ArenaSpawn = component("ArenaSpawn", { position: vec3 });
 
 function returnBody(world: World, body: number, position: readonly [number, number, number]) {
     setLinearVelocity(world, body, STOPPED);
     setAngularVelocity(world, body, STOPPED);
     setTransform(world, body, position, IDENTITY);
-    const returns = world.storage(ArenaReturn).count;
-    returns.set(body, returns.get(body) + 1);
+    markTeleported(world, body);
 }
 
 function cubeReturnHeight(world: World, cube: number, x: number, y: number, z: number) {
@@ -128,7 +126,7 @@ function arena(world: World) {
         world.add(player, GrabHand, { seat: index + 1 });
         const [x, z] = startPosition(index);
         world.add(player, ArenaSpawn, { position: [x, 1.45, z] });
-        world.add(player, ArenaReturn);
+        world.add(player, Teleported);
     }
 
     block(world, [2.5, 0, 13], [40, 1, 40], [0.085, 0.08, 0.072, 1]);
@@ -160,7 +158,7 @@ function arena(world: World) {
                 cubes.push(cube);
                 addCubeRig(world, cube);
                 world.add(cube, ArenaSpawn, { position });
-                world.add(cube, ArenaReturn);
+                world.add(cube, Teleported);
             }
         }
     }
@@ -170,7 +168,7 @@ function arena(world: World) {
 export const ArenaPlugin: Plugin = {
     name: "Cube arena",
     dependencies: [PlayerPlugin, Cubes],
-    components: [Tint, ArenaSpawn, ArenaReturn],
+    components: [Tint, ArenaSpawn, Teleported],
     systems: [
         {
             name: "return-fallen-arena-bodies",

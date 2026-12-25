@@ -1,6 +1,6 @@
 import { Body, BodyType } from "../../core/physics";
 import { readRenderGlobalTransform, VisualCorrection } from "../../core/rendering";
-import { GlobalTransform } from "../../core/transform";
+import { GlobalTransform, resetInterpolation } from "../../core/transform";
 import {
     component,
     DiagnosticsStore,
@@ -42,6 +42,7 @@ import {
 } from "./interpolation";
 import type { Connection } from "./link";
 import { PredictionRecording } from "./recording-hooks";
+import { ClientTeleports, type PredictedTeleports, Teleported } from "./teleport";
 
 /** Local display selection. ClientPrediction adds it to the local avatar; other entities opt in. */
 export const PredictionTarget = component(
@@ -78,7 +79,7 @@ const PredictionWork = {
 export const PredictionPlugin: Plugin = {
     name: "Prediction",
     dependencies: [StandardPhysicsPlugin, InterpolationPlugin],
-    components: [PredictionTarget, PredictionMotion, VisualCorrection],
+    components: [PredictionTarget, PredictionMotion, VisualCorrection, Teleported],
     recovery: "stateless",
     systems: [
         SampleMotionSystem,
@@ -147,6 +148,7 @@ export class ClientPrediction {
     private _history = new Map<number, WorldSnapshot>();
     private _entities = new Map<number, number>();
     private _interpolated: number[] = [];
+    private _teleports?: ClientTeleports;
     private _renderScratch = new Float32Array(12);
     private _correctionInverse = [0, 0, 0, 1];
     private _correctionError = [0, 0, 0, 1];
@@ -221,6 +223,8 @@ export class ClientPrediction {
                 "Body prediction requires GlobalTransform and PredictionMotion in the replication schema",
             );
         this.world = world;
+        if (schema.includes(Teleported))
+            this._teleports = new ClientTeleports(world, (eid) => this.predicted(eid));
         const diagnostics = world.resource(DiagnosticsStore);
         diagnostics.record("network/replayed_ticks", 0, undefined, "ticks");
         diagnostics.record("network/correction_translation", 0, undefined, "world units");
@@ -427,11 +431,13 @@ export class ClientPrediction {
         intents: readonly AcceptedIntent[],
         apply: () => void,
         before: ReturnType<ClientPrediction["_motion"]> | undefined,
+        predictedTeleports?: PredictedTeleports,
     ): void {
         this.accept(intents);
         if (this.world.time.fixedTick !== tick) this.world.jumpToTick(tick);
         apply();
         this._entities = new Map(this.receiver.entities);
+        this._teleports?.confirm(this._entities, this.interpolation, predictedTeleports);
         this._hasConfirmed = true;
         const avatar = this.avatar(this.world, this.receiver.entities);
         if (avatar !== undefined && !this.world.has(avatar, PredictionTarget))
@@ -522,11 +528,14 @@ export class ClientPrediction {
         } else if (this.world.time.fixedTick > tick)
             throw new Error(`Missing prediction tick ${tick}`);
         const before = this._motion();
+        const teleports = this._teleports;
+        const predictedTeleports = history ? teleports?.capture(this.receiver.entities) : undefined;
+        if (teleports?.cuts.size) teleports.cuts.clear();
         this._confirming = true;
         try {
             for (const state of preceding)
                 this._applyConfirmation(state.tick, state.intents, state.apply, undefined);
-            this._applyConfirmation(tick, intents, apply, before);
+            this._applyConfirmation(tick, intents, apply, before, predictedTeleports);
         } finally {
             this._confirming = false;
         }
@@ -545,6 +554,16 @@ export class ClientPrediction {
         } finally {
             this._replaying = false;
         }
+        // Replay may consume transform resets. Cut the final rendered bracket and
+        // do not turn the jump into a prediction error offset.
+        if (teleports?.cuts.size)
+            for (const ref of teleports.cuts) {
+                const eid = this.world.resolve(ref);
+                if (!eid) continue;
+                this.world.remove(eid, VisualCorrection);
+                resetInterpolation(this.world, eid);
+                displayed.delete(eid);
+            }
         const diagnostics = this.world.resource(DiagnosticsStore);
         diagnostics.record("network/replayed_ticks", this._replayedTicks);
         let translationError = 0;

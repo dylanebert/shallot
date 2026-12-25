@@ -112,6 +112,13 @@ export class ClientInterpolation {
         const history = this._samples.get(eid);
         return history !== undefined && this.world.resolve(history.ref) === eid;
     }
+    /** @internal Drops the confirmed bracket before sampling the teleported pose. */
+    discardSamples(eid: number): void {
+        const history = this._samples.get(eid);
+        if (!history) return;
+        history.start = 0;
+        history.count = 0;
+    }
     confirm(tick: number, entities: Iterable<number>): void {
         const now = this.world.time.elapsed;
         if (tick <= this._tick) throw new Error("Interpolation confirmations must advance");

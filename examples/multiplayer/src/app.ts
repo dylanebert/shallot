@@ -22,10 +22,8 @@ import {
     Text,
     TextPlugin,
 } from "@dylanebert/shallot/extras";
-import { InterpolationTarget } from "@dylanebert/shallot/multiplayer";
-import { Anchor, RenderLayers, VisualCorrection } from "@dylanebert/shallot/rendering";
-import { resetInterpolation } from "@dylanebert/shallot/transform";
-import { ArenaReturn, SEAT_COLORS, startPosition, startView, Tint } from "./arena";
+import { Anchor, RenderLayers } from "@dylanebert/shallot/rendering";
+import { SEAT_COLORS, startPosition, startView, Tint } from "./arena";
 import { aimedCube, HeldCube } from "./cubes";
 import { ClientControls, ClientSession, ConnectionSlot, scene } from "./network";
 import {
@@ -42,8 +40,6 @@ const LocalPresentation = {
     create: () => ({
         hint: 0,
         hintSeat: -1,
-        returns: new Map<number, number>(),
-        resume: [] as number[],
     }),
 };
 
@@ -168,30 +164,6 @@ export const AppPlugin: Plugin = {
                             baseColor: color,
                             emissive: [color[0] * glow, color[1] * glow, color[2] * glow],
                         });
-                }
-            },
-        },
-        {
-            name: "arena-returns-presentation",
-            group: "simulation",
-            before: [UpdatePlayerControlSystem],
-            update(world) {
-                const { returns, resume } = world.resource(LocalPresentation);
-                const targets = world.storage(InterpolationTarget).enabled;
-                for (const eid of resume) targets.set(eid, 1);
-                resume.length = 0;
-                const count = world.storage(ArenaReturn).count;
-                for (const eid of world.query([ArenaReturn])) {
-                    const current = count.get(eid);
-                    if (current === (returns.get(eid) ?? 0)) continue;
-                    returns.set(eid, current);
-                    // Drop the old remote samples and any prediction correction on this frame.
-                    if (world.has(eid, InterpolationTarget) && targets.get(eid)) {
-                        targets.set(eid, 0);
-                        resume.push(eid);
-                    }
-                    world.remove(eid, VisualCorrection);
-                    resetInterpolation(world, eid);
                 }
             },
         },
