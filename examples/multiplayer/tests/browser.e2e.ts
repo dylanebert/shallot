@@ -1,7 +1,7 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { holdFrames, pipelineWarnings } from "@dylanebert/shallot/testing";
-import { expect, type Page, test } from "playwright/test";
+import { expect, type Locator, type Page, test } from "playwright/test";
 
 test.use(pipelineWarnings);
 // A software adapter's frame costs by the pixel, so only a subject whose claim is a layout sets a larger size.
@@ -241,6 +241,9 @@ for (const server of ["", "?server=ws://127.0.0.1:4431"]) {
             page,
         }, info) => {
             await page.setViewportSize(viewport);
+            const held = await holdFrames(page, () =>
+                /ms$/.test(document.querySelector("[data-measured-rtt]")?.textContent ?? ""),
+            );
             await page.goto(`/${server}`);
             await expect(page.locator("[data-measured-rtt]")).toHaveText(/^\d+ms$/);
             await expect(page.locator(".hud summary")).toHaveText(
@@ -248,13 +251,22 @@ for (const server of ["", "?server=ws://127.0.0.1:4431"]) {
             );
             await page.keyboard.press("F3");
             const overlay = page.locator("[data-shallot-profile]");
-            await expect(overlay).toBeVisible();
-            await overlay.getByText("▸ network", { exact: true }).click();
-            await expect(overlay.getByText("round trip", { exact: true })).toBeVisible();
+            const network = overlay.getByText("▸ network", { exact: true });
+            const shows = (row: Locator) =>
+                expect
+                    .poll(async () => {
+                        await held.run();
+                        return row.isVisible();
+                    })
+                    .toBe(true);
+            await shows(network);
+            await network.click();
+            await shows(overlay.getByText("round trip", { exact: true }));
             await expect(overlay.getByText("time since receive", { exact: true })).toBeVisible();
             await expect
-                .poll(() =>
-                    page.evaluate(() => {
+                .poll(async () => {
+                    await held.run();
+                    return page.evaluate(() => {
                         const label = [
                             ...document.querySelectorAll("[data-shallot-profile] span"),
                         ].find((node) => node.textContent === "round trip");
@@ -265,8 +277,8 @@ for (const server of ["", "?server=ws://127.0.0.1:4431"]) {
                             `${measured.toFixed(0)}ms` ===
                             document.querySelector("[data-measured-rtt]")?.textContent
                         );
-                    }),
-                )
+                    });
+                })
                 .toBe(true);
             if (viewport.width === 1280) {
                 const bounds = await overlay.boundingBox();
