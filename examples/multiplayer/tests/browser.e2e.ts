@@ -185,6 +185,21 @@ test("a server closing before the first image explains the failed connection", a
     await expect(page.getByText("RUNNING.md", { exact: false })).toBeVisible();
 });
 
+test("the camera follows the owned avatar on its first confirmed frame", async ({ page }) => {
+    await page.goto("/tests/stepped.html");
+    await page.waitForFunction(() => window.ready);
+    const before = await page.evaluate(() => window.game.state());
+    expect(before.confirmed).toBe(-1);
+    let state = before;
+    for (let frame = 0; frame < 5 && state.confirmed < 0; frame++) state = await frames(page);
+    expect(state.confirmed).toBe(0);
+    expect(state.slot).toBe(0);
+    expect(state.camera.position[0]).toBeCloseTo(before.camera.position[0]!, 2);
+    expect(state.camera.position[1]).toBeCloseTo(before.camera.position[1]!, 1);
+    expect(state.camera.position[2]).toBeCloseTo(before.camera.position[2]!, 2);
+    expect(state.camera.direction).toEqual(before.camera.direction);
+});
+
 test("the page entry starts its in-tab game and shared bootstrap", async ({ page }) => {
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));

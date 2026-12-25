@@ -23,7 +23,7 @@ import {
     TextPlugin,
 } from "@dylanebert/shallot/extras";
 import { Anchor, RenderLayers } from "@dylanebert/shallot/rendering";
-import { SEAT_COLORS, Tint } from "./arena";
+import { SEAT_COLORS, startView, Tint } from "./arena";
 import { aimedCube, HeldCube } from "./cubes";
 import { ClientControls, ClientSession, ConnectionSlot, scene } from "./network";
 import {
@@ -167,6 +167,15 @@ export const AppPlugin: Plugin = {
                 const client = world.resource(ClientSession).client;
                 if (!client || client.slot < 0) return;
                 const { player, eye } = scene(world).players[client.slot]!;
+                // The seat can arrive in preFixed, after this frame's input pass.
+                if (!world.has(player, LocalPlayer)) {
+                    const { yaw, pitch } = startView(client.slot);
+                    world.add(player, LocalPlayer, {
+                        viewYaw: yaw,
+                        viewPitch: pitch,
+                        initialized: 1,
+                    });
+                }
                 world.storage(LocalPlayer).camera.set(player, eye);
                 let occupied = 0;
                 const slots = world.storage(ConnectionSlot).slot;

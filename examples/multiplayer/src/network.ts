@@ -22,7 +22,7 @@ import {
     PredictionTarget,
     Replicate,
 } from "@dylanebert/shallot/multiplayer";
-import { Arena, ArenaPlugin, SLOTS, startView } from "./arena";
+import { Arena, ArenaPlugin, SLOTS } from "./arena";
 import { dropCube, GrabHand, HeldCube } from "./cubes";
 import { PlayerMotion } from "./motion";
 import { LocalPlayer, LocalPlayerInputSystem, Player, PlayerInput } from "./player";
@@ -195,14 +195,6 @@ export const ClientControls: Plugin = {
                 const client = world.resource(ClientSession).client;
                 if (!client || client.slot < 0) return;
                 const { player } = scene(world).players[client.slot]!;
-                if (!world.has(player, LocalPlayer)) {
-                    const { yaw, pitch } = startView(client.slot);
-                    world.add(player, LocalPlayer, {
-                        viewYaw: yaw,
-                        viewPitch: pitch,
-                        initialized: 1,
-                    });
-                }
                 const input = world.get(player, LocalPlayer);
                 if (input)
                     client.record([

@@ -1,4 +1,9 @@
 import {
+    deriveTransforms,
+    GlobalTransform,
+    GlobalTransformTickEndSystem,
+} from "../../core/transform";
+import {
     type App,
     component,
     DiagnosticsStore,
@@ -245,8 +250,7 @@ class GameServer {
             this._entities.set(clientId, eid);
             if (kind === "human" && this._leader === undefined) this.setLeader(clientId);
             this._diagnostics.record("network/peer_count", this._peers.size);
-            sender.record(this.world.time.fixedTick);
-            sender.flush();
+            this._sendImage(sender);
             return eid;
         } catch (error) {
             diagnostics.remove();
@@ -326,9 +330,19 @@ class GameServer {
             peer.connection,
         );
         peer.since = this.world.time.fixedTick;
-        peer.sender.record(peer.since);
-        peer.sender.flush();
+        this._sendImage(peer.sender);
         peer.held = false;
+    }
+    private _sendImage(sender: ReplicationSender): void {
+        // Admission can send before the first fixed placement boundary. Publish authored
+        // placement before sampling derived rows; physics still owns any claimed poses.
+        if (
+            this.game.schema.includes(GlobalTransform) &&
+            this.world.hasSystem(GlobalTransformTickEndSystem)
+        )
+            deriveTransforms(this.world);
+        sender.record(this.world.time.fixedTick);
+        sender.flush();
     }
     /** @internal */
     receive(): void {
