@@ -11,8 +11,9 @@ import { attribute } from "../first-person-allocation/allocation-sampler.mjs";
 
 import { gpuAllocationExpressions } from "../../src/engine/runtime/allocation-site";
 
-// The qualified 12,000/600-frame sample takes about 11 s on an Apple M4 Max.
-setDefaultTimeout(120_000);
+// Each rendered case steps about 48,600 frames whatever they cost: 20 to 23 s on a quiet Apple M4 Max, past 120 s
+// beside other GPU work. Lost devices and validation errors fail it, not a wall clock.
+setDefaultTimeout(0);
 
 const allocationSourcePath = resolve(import.meta.dir, "../../src/engine/runtime/allocation-site.ts");
 const allocationSource = () => readFileSync(allocationSourcePath, "utf8");
@@ -250,7 +251,7 @@ async function steadyAllocation(composition: string) {
     // one bounded allocation per gap is not the per-frame allocation that drives GC hitches.
     assertAllocationWrappers(allocationSource());
     const sample = await sampleAllocation(resolve(import.meta.dir, "render.entry.ts"), {
-        // The composed gizmo and shadow paths finish optimizing after 12,000 frames.
+        // The composed scene's last function, sizeCameraViewport, optimizes near frame 17,400.
         warm: 24_000,
         frames: 600,
         input: composition,
