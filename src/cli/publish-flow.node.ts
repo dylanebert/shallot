@@ -54,7 +54,7 @@ else if(args[0]==='ips'&&args[1]==='list')console.log('[{"Type":"shared_v4"}]');
 else if(args[0]==='volumes'&&args[1]==='list')console.log(JSON.stringify([{...inventory.volume,host_status:state.flyHostStatus,attached_machine_id:deployed?inventory.machine.id:null}]));
 else if(args[0]==='deploy'){
 if(state.holdFly&&fs.readFileSync(path.join(root,'commands.jsonl'),'utf8').match(/fly deploy /g)?.length===1){
-const end=Date.now()+10000;
+const end=Date.now()+${TIMEOUT.node};
 while(!fs.existsSync(path.join(process.env.FIXTURE_PROJECT,'release-fly'))&&Date.now()<end)Bun.sleepSync(10);
 }
 if(state.flyFail){console.error('recorded Fly deploy failure');process.exit(1);}
@@ -449,10 +449,12 @@ test("overlapping Fly retries of one project reach volume provisioning only once
         f.state.flyFail = true;
         f.state.holdFly = true;
         f.save();
-        first = f.run(undefined, true, false);
-        const deadline = Date.now() + 7000;
+        let exited = false;
+        first = f.run(undefined, true, false).finally(() => {
+            exited = true;
+        });
         const deploys = () => f.commands().filter((row) => row.command.startsWith("fly deploy "));
-        while (!deploys().length && Date.now() < deadline) await Bun.sleep(10);
+        while (!deploys().length && !exited) await Bun.sleep(10);
         expect(deploys()).toHaveLength(1);
         const second = await f.run(undefined, true, false);
         expect(second.code).toBe(1);
@@ -464,15 +466,15 @@ test("overlapping Fly retries of one project reach volume provisioning only once
         expect(second.stderr).toContain("Only after confirming no publish or flyctl process");
         expect(second.stderr).toContain(lock);
         expect(readdirSync(f.project)).not.toContain(".shallot-fly-publish.lock");
-        const exited = Bun.spawn({
+        const stale = Bun.spawn({
             ...bunChild(["-e", ""]),
             stdin: "ignore",
             stdout: "ignore",
             stderr: "ignore",
         });
-        expect(await exited.exited).toBe(0);
+        expect(await stale.exited).toBe(0);
         mkdirSync(lock);
-        writeFileSync(join(lock, `${exited.pid}-stale1`), "");
+        writeFileSync(join(lock, `${stale.pid}-stale1`), "");
         const retry = await f.run(undefined, true, false);
         expect(retry.stderr).toContain("recorded Fly deploy failure");
         expect(deploys()).toHaveLength(2);
