@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.11.0-next.4
+
+### highlights
+
+- changed the multiplayer example to a room of cubes four players grab, throw, set down and stack
+- added `Camera.active`: 0 omits a camera from rendering and leaves its target untouched
+- added `PrepassOnly`: a standard camera holding it keeps its requested prepass and omits the opaque, background and blended draws of its main pass
+
+### changes
+
+- changed the rooms example to publish with `shallot publish --server fly`
+- added `join` to `createSession`'s session in `/multiplayer/testing`, connecting a client after startup; a World disposed outside `Peer.dispose` now fails `advance` and `dispose`
+- fixed multiplayer prediction turning a client's own local bodies kinematic and holding them at past poses during replay
+- fixed `CharacterPlugin` slowing on walkable slopes; horizontal speed now holds up, down and across their edges
+- fixed line- and page-mode wheel events moving a few pixels a notch
+- fixed canvas capture when an inactive camera shares the canvas
+
 ## 0.11.0-next.3
 
 ### highlights
