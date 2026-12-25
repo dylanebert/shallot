@@ -8,7 +8,16 @@ export default {
     use: { ...BROWSER_CONFIG.use, baseURL: "http://127.0.0.1:4211" },
     projects: [
         { name: "chromium", use: { browserName: "chromium" } },
-        { name: "webkit", use: { browserName: "webkit", channel: "", launchOptions: {} } },
+        // Hosted Windows and macOS hold JavaScriptCore on x64 and arm64. On Ubuntu it would add only its apt
+        // packages, which the mirror has taken 19 minutes to serve (run 51439493399).
+        ...(process.env.GITHUB_ACTIONS === "true" && process.platform === "linux"
+            ? []
+            : [
+                  {
+                      name: "webkit",
+                      use: { browserName: "webkit" as const, channel: "", launchOptions: {} },
+                  },
+              ]),
     ],
     webServer: {
         ...WEB_SERVER_CONFIG,
