@@ -34,7 +34,21 @@ import { meshInstanceTable } from "./preprocess";
 
 setDefaultTimeout(TIMEOUT.node);
 
+// At a power-of-two population, late camera/light eids double eid-indexed columns and tables;
+// 3 × 2^n sits midway, measuring entity weight rather than that doubling slack.
 const POPULATION = 3 * 2 ** 16;
+const FEW = 3 * 2 ** 12;
+
+// What one more entity retains, in bytes.
+// Columns and table rows: 426 bytes a slot at this population's 4/3 capacity, including the late
+// camera's and light's one-holder columns, which span their highest eid (CONTRIBUTING: World and device).
+const COLUMNS = 426 * (4 / 3);
+// Mesh preprocessing's record of the entity's draw pair.
+const MESH_PAIR = 80;
+// Fifteen eight-byte entries: entity, component, query and mesh-pair lists, with JavaScriptCore's growth slack.
+const LISTS = 129;
+// Collection and code-tiering noise; under the 5.5 bytes one more scalar column costs.
+const NOISE = 4.5;
 const Tint = component("EntityWeightTint", { color: vec4 });
 const Color = d.struct({ color: d.vec4f });
 const colors = instanceData(Tint, Color);
@@ -66,10 +80,7 @@ function retainedHeap(): number {
     return heapStats().heapSize;
 }
 
-// At a power-of-two population, late camera/light eids double eid-indexed columns and tables;
-// 3 × 2^16 sits midway, measuring entity weight rather than that doubling slack.
-test("196608 rendered entities bound retained bytes after their first standard-rendered step", async () => {
-    const baseline = retainedHeap();
+async function openScene(population: number) {
     const scene: Plugin = {
         name: "EntityWeight",
         dependencies: [StandardRenderingPlugin, SurfacePlugin],
@@ -86,7 +97,7 @@ test("196608 rendered entities bound retained bytes after their first standard-r
                     material: materials.add(StandardMaterial({ baseColor: [1, 0, 0, 1] })),
                 },
             ];
-            for (let i = 0; i < POPULATION; i++) spawn(world, parts[i % parts.length]!);
+            for (let i = 0; i < population; i++) spawn(world, parts[i % parts.length]!);
             const camera = world.create();
             world.add(camera, Camera);
             world.add(camera, StandardRenderer);
@@ -98,10 +109,24 @@ test("196608 rendered entities bound retained bytes after their first standard-r
         },
     };
     const app = await openGpuApp({ plugins: [scene] });
+    app.world.step();
+    await app.world.gpu.device.queue.onSubmittedWorkDone();
+    return app;
+}
+
+test("each of 196608 rendered entities adds bounded retained bytes after its first standard-rendered step", async () => {
+    const apps: Awaited<ReturnType<typeof openScene>>[] = [];
     try {
-        app.world.step();
-        await app.world.gpu.device.queue.onSubmittedWorkDone();
-        const bytes = (retainedHeap() - baseline) / POPULATION;
+        // The process's first scene also retains the renderer's compiled code, about 7 MB. The next two
+        // differ only in population, and every scene stays open so no reading includes another's release.
+        apps.push(await openScene(FEW));
+        const first = retainedHeap();
+        apps.push(await openScene(FEW));
+        const few = retainedHeap();
+        const app = await openScene(POPULATION);
+        apps.push(app);
+        const many = retainedHeap();
+        const bytes = (many - few - (few - first)) / (POPULATION - FEW);
         console.info(`retained bytes/rendered entity: ${bytes.toFixed(3)}`);
         const instanceBytes = instanceDataTable(app.world, meshInstanceTable(app.world)).buffer
             .size;
@@ -109,15 +134,12 @@ test("196608 rendered entities bound retained bytes after their first standard-r
             `instance data GPU bytes/rendered entity with no holders: ${(instanceBytes / POPULATION).toFixed(3)}`,
         );
         expect(instanceBytes / POPULATION).toBeLessThan(8);
-        // Includes each part's components/table rows and late camera/light one-holder columns:
-        // eid-indexed raw columns must span their highest holder (CONTRIBUTING: World and device).
-        // Camera.active costs one u32 and one dirty bit per slot at 4/3 capacity.
-        expect(bytes).toBeLessThanOrEqual(780 + (4 + 1 / 8) * (4 / 3));
+        expect(bytes).toBeLessThanOrEqual(COLUMNS + MESH_PAIR + LISTS + NOISE);
         const cpuHistory = app.world.resource(GlobalTransformHistory).cpuHistory;
         expect(cpuHistory.size).toBe(2);
         for (const eid of cpuHistory.keys())
             expect(app.world.has(eid, Camera) || app.world.has(eid, DirectionalLight)).toBe(true);
     } finally {
-        app.dispose();
+        for (const app of apps) app.dispose();
     }
 });
