@@ -184,7 +184,7 @@ jobs:
         run: /usr/bin/time -p cargo test --frozen -p shallot-physics
 
   node:
-    timeout-minutes: 20
+    timeout-minutes: 30 # about twice the slowest passing shard, since a hosted Mac sometimes runs at half speed
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.tier == 'node' }}
     runs-on: ${{ matrix.os }}
     defaults:
