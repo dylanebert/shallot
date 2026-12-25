@@ -22,7 +22,7 @@ import {
     PredictionTarget,
     Replicate,
 } from "@dylanebert/shallot/multiplayer";
-import { Arena, ArenaPlugin, SLOTS } from "./arena";
+import { Arena, ArenaPlugin, ArenaReturn, SLOTS } from "./arena";
 import { dropCube, GrabHand, HeldCube } from "./cubes";
 import { PlayerMotion } from "./motion";
 import { LocalPlayer, LocalPlayerInputSystem, Player, PlayerInput } from "./player";
@@ -39,8 +39,9 @@ const AVATAR = [
     PredictionMotion,
     GrabHand,
     HeldCube,
+    ArenaReturn,
 ];
-const PUBLIC = [Transform, GlobalTransform, Body, Shape, PredictionMotion];
+const PUBLIC = [Transform, GlobalTransform, Body, Shape, PredictionMotion, ArenaReturn];
 export const ConnectionSlot = component("ConnectionSlot", { slot: u32 });
 /** Marks a client's own connection entity; disclosed only to that client, as lightyear's Controlled. */
 const OwnSeat = component("OwnSeat", {});
@@ -86,7 +87,7 @@ function applyInput(world: World, player: number, latest: InputRecord) {
     input.grabPresses.set(player, v[6]!);
     input.throwPresses.set(player, v[7]!);
 }
-export const GAME_VERSION = "multiplayer-5";
+export const GAME_VERSION = "multiplayer-7";
 export const GAME: Game = {
     plugins: GAME_PLUGINS,
     schema: SCHEMA,
@@ -134,6 +135,7 @@ export const GAME: Game = {
     onClient(world, connection) {
         const client = new GameClient(world, connection);
         world.resource(ClientSession).client = client;
+        world.resource(Arena).predicts = (eid) => client.prediction.predicted(eid);
     },
 };
 export class GameClient {

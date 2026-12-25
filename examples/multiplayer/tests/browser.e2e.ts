@@ -6,6 +6,7 @@ import { expect, type Locator, type Page, test } from "playwright/test";
 test.use(pipelineWarnings);
 // A software adapter's frame costs by the pixel, so only a subject whose claim is a layout sets a larger size.
 test.use({ viewport: { width: 320, height: 180 } });
+type EdgePlacement = { fixed: number[]; rendered: number[]; returns: number };
 type State = {
     latency?: number;
     loss?: number;
@@ -16,12 +17,13 @@ type State = {
     camera: { position: number[]; direction: number[] };
     remote: number[];
     yaw: number;
+    network: Record<string, number | null>;
+    edge?: { cube: EdgePlacement; walker: EdgePlacement };
     aimedCube: number;
     cubes: {
         seat: number;
         lastSeat: number;
         pose: number[];
-        scale: number[];
         lit: number;
         color: number[];
         predicted: boolean;
@@ -186,7 +188,7 @@ test("a server closing before the first image explains the failed connection", a
 });
 
 test("the camera follows the owned avatar on its first confirmed frame", async ({ page }) => {
-    await page.goto("/tests/stepped.html");
+    await page.goto("/tests/stepped.html?delayedStart");
     await page.waitForFunction(() => window.ready);
     const before = await page.evaluate(() => window.game.state());
     expect(before.confirmed).toBe(-1);
@@ -294,7 +296,27 @@ for (const server of ["", "?server=ws://127.0.0.1:4431"]) {
     }
 }
 
-test("in-tab faults are live, the bot moves visibly, and the local client predicts the cubes", async ({
+test("the measured in-tab round trip survives a wall-clock gap between stepped frames", async ({
+    page,
+}) => {
+    await open(page);
+    await frames(page, 25);
+    const roundTrip = page.locator("[data-measured-rtt]");
+    await expect(roundTrip).toHaveText("0ms");
+    const state = await page.evaluate(async () => {
+        const now = performance.now.bind(performance);
+        performance.now = () => now() + 1500;
+        try {
+            return await window.game.frames();
+        } finally {
+            performance.now = now;
+        }
+    });
+    expect(state.network.time_since_receive).toBeLessThan(1000);
+    await expect(roundTrip).toHaveText("0ms");
+});
+
+test("in-tab faults are live, the bot is visible, and the local client predicts the cubes", async ({
     page,
 }) => {
     const errors = await open(page);
@@ -302,9 +324,12 @@ test("in-tab faults are live, the bot moves visibly, and the local client predic
     await expect(page.getByLabel("Packet loss", { exact: true })).toBeHidden();
     await summary.click();
     await expect(page.getByLabel("Packet loss", { exact: true })).toBeVisible();
+    await expect(page.locator('output[for="latency"]')).toHaveText("0ms");
+    await expect(page.locator('output[for="loss"]')).toHaveText("0%");
+    const latency = page.getByLabel("Round trip", { exact: true });
     // Isolate clock pacing from loss/retransmission bursts before testing live faults below.
-    await page.getByLabel("Packet loss", { exact: true }).evaluate((input: HTMLInputElement) => {
-        input.value = "0";
+    await latency.evaluate((input: HTMLInputElement) => {
+        input.value = "100";
         input.dispatchEvent(new Event("input", { bubbles: true }));
     });
     const start = await frames(page, 30);
@@ -314,8 +339,7 @@ test("in-tab faults are live, the bot moves visibly, and the local client predic
     // Client prediction dilates its own ticks, never the server or transport clock.
     expect(later.confirmed - start.confirmed).toBeGreaterThanOrEqual(29);
     expect(later.confirmed - start.confirmed).toBeLessThanOrEqual(31);
-    expect(Math.hypot(...later.remote.map((v, i) => v - start.remote[i]!))).toBeGreaterThan(0.3);
-    const latency = page.getByLabel("Round trip", { exact: true });
+
     await latency.evaluate((input: HTMLInputElement) => {
         input.value = "200";
         input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -339,6 +363,43 @@ test("in-tab faults are live, the bot moves visibly, and the local client predic
     expect(errors).toEqual([]);
 });
 
+test("a thrown cube and a remote walker snap back without a render trail under link faults", async ({
+    page,
+}) => {
+    const errors = await open(page, "?edge");
+    const initial = await frames(page, 25);
+    expect([initial.latency, initial.loss]).toEqual([100, 0.02]);
+    await page.evaluate(() => window.game.mouse((Math.atan2(0.15, 4) + Math.PI / 2) * 720, 108, 1));
+    expect((await frames(page, 32)).cubes[0]!.seat).toBe(1);
+    await page.evaluate(() => window.game.mouse(0, -0.58 * 720, 0));
+    await frames(page, 45);
+    await page.evaluate(() => window.game.mouse(0, 0, 1));
+    let cubeFell = false;
+    let walkerFell = false;
+    let cubeReturned = false;
+    let walkerReturned = false;
+    for (let i = 0; i < 185 && !(cubeReturned && walkerReturned); i++) {
+        const { edge } = await frames(page);
+        const { cube, walker } = edge!;
+        cubeFell ||= cube.fixed[0]! > 22.5 && cube.fixed[1]! < 0;
+        walkerFell ||= walker.fixed[0]! > 22.5 && walker.fixed[1]! < 0;
+        if (cube.returns && !cubeReturned) {
+            expect(cubeFell).toBe(true);
+            expect(cube.rendered[0]).toBeCloseTo(1.24, 1);
+            expect(cube.rendered[2]).toBeCloseTo(12.5, 1);
+            cubeReturned = true;
+        }
+        if (walker.returns && !walkerReturned) {
+            expect(walkerFell).toBe(true);
+            expect(walker.rendered[0]).toBeCloseTo(7.65, 1);
+            expect(walker.rendered[2]).toBeCloseTo(9.05, 1);
+            walkerReturned = true;
+        }
+    }
+    expect(cubeReturned && walkerReturned).toBe(true);
+    expect(errors).toEqual([]);
+});
+
 test("the in-tab bot grabs and throws a cube that stays inside the edge", async ({ page }) => {
     const errors = await open(page);
     const holding = await frames(page, 140);
@@ -351,11 +412,13 @@ test("the in-tab bot grabs and throws a cube that stays inside the edge", async 
             ...released.cubes[index]!.pose.map((v, i) => v - holding.cubes[index]!.pose[i]!),
         ),
     ).toBeGreaterThan(1);
-    const [x, y, z] = (await frames(page, 75)).cubes[index]!.pose;
-    expect(x).toBeGreaterThan(-9.3);
-    expect(x).toBeLessThan(14.3);
-    expect(z).toBeGreaterThan(-4.8);
-    expect(z).toBeLessThan(18.8);
+    const settled = await frames(page, 75);
+    const [x, y, z] = settled.cubes[index]!.pose;
+    expect(x - settled.position[0]!).toBeGreaterThan(4);
+    expect(x).toBeGreaterThan(-17.3);
+    expect(x).toBeLessThan(22.3);
+    expect(z).toBeGreaterThan(-6.8);
+    expect(z).toBeLessThan(32.8);
     expect(y).toBeGreaterThan(0.5);
     expect(errors).toEqual([]);
 });
@@ -410,17 +473,6 @@ test("four pages use their own cameras and share the same Bun server and cubes",
     expect(errors.concat(otherErrors)).toEqual([]);
 });
 
-// Clearance from the ray through the center reticle to a sphere enclosing the rendered cube.
-function expectClearAim(state: State, index: number) {
-    const cube = state.cubes[index]!;
-    const { position, direction } = state.camera;
-    const offset = cube.pose.map((axis, i) => axis - position[i]!);
-    const depth = offset.reduce((sum, axis, i) => sum + axis * direction[i]!, 0);
-    expect(depth).toBeGreaterThan(0);
-    const clearance = Math.hypot(...offset.map((axis, i) => axis - depth * direction[i]!));
-    expect(clearance).toBeGreaterThan(Math.hypot(...cube.scale) / 2);
-}
-
 async function checkGrabAndThrow(
     page: Page,
     press: (holding: boolean) => Promise<void>,
@@ -437,7 +489,7 @@ async function checkGrabAndThrow(
     expect(grabbed).toMatchObject({ seat: 1, lastSeat: 1 });
     expect(grabbed.color).not.toEqual(aimed.cubes[index]!.color);
     expect(grabbed.lit).toBeGreaterThan(0);
-    expectClearAim(await frames(page, 25), index);
+    await frames(page, 25);
     await aimLevel();
     const woundUp = (await frames(page, 20)).cubes[index]!;
     await press(true);

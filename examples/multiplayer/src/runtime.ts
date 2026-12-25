@@ -1,10 +1,12 @@
 import type { World } from "@dylanebert/shallot";
 import {
     client,
+    type LinkFaults,
     local,
     type RecordingOptions,
     sessionRecording,
 } from "@dylanebert/shallot/multiplayer";
+import { startView } from "./arena";
 import { GAME, GAME_VERSION } from "./network";
 
 export function connectionFailure(url: string) {
@@ -16,7 +18,11 @@ export function connectionFailure(url: string) {
     return new Error(`No server answered at ${url}. The connection failed or closed. ${remedy}`);
 }
 
-export async function topology(url?: string, onError?: (error: Error) => void) {
+export async function topology(
+    url?: string,
+    onError?: (error: Error) => void,
+    faults: LinkFaults = { minDelay: 0, maxDelay: 0, loss: 0, duplication: 0 },
+) {
     const enabled =
         typeof location !== "undefined" && new URLSearchParams(location.search).has("record");
     const recording: RecordingOptions | undefined = enabled
@@ -37,12 +43,13 @@ export async function topology(url?: string, onError?: (error: Error) => void) {
             dispose() {},
             faults: undefined,
         };
+    const botView = startView(1);
     let grabs = 0;
     let throws = 0;
     return local(GAME, {
         seed: 0x51a1107,
         recording: recording ? () => recording : undefined,
-        faults: { minDelay: 50, maxDelay: 50, loss: 0.02, duplication: 0 },
+        faults,
         thinClients: [
             {
                 seed: 812,
@@ -51,13 +58,16 @@ export async function topology(url?: string, onError?: (error: Error) => void) {
                     if (phase === 90) grabs++;
                     if (phase === 180) throws++;
                     const swing =
-                        Math.max(0, Math.min(1, (phase - 100) / 70)) *
+                        Math.max(0, Math.min(1, (phase - 116) / 54)) *
                         Math.max(0, Math.min(1, (240 - phase) / 50));
+                    const lift =
+                        Math.max(0, Math.min(1, (phase - 94) / 22)) *
+                        Math.max(0, Math.min(1, (166 - phase) / 29));
                     sender.record(tick + 12, "input", [
-                        tick < 32 ? 0.35 : 0,
-                        tick < 48 ? 0.65 : 0,
-                        0.25 + swing * 0.85,
-                        swing * 0.74 - 0.43,
+                        0,
+                        tick < 25 ? 1 : 0,
+                        botView.yaw + swing * 2.1,
+                        (tick < 25 ? botView.pitch : -0.5) + lift * 0.95 + swing * 0.38,
                         0,
                         0,
                         grabs,

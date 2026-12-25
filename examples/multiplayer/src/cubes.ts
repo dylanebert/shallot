@@ -3,6 +3,7 @@ import {
     BodyType,
     component,
     entity,
+    f32,
     GlobalTransform,
     MotorJoint,
     type Plugin,
@@ -15,6 +16,9 @@ import {
 import {
     castRay,
     castShape,
+    getLocalPoint,
+    getMassData,
+    PhysicsWorldDefinition,
     SyncPhysicsSystem,
     setAwake,
     setLinearVelocity,
@@ -27,13 +31,15 @@ export const HeldCube = component("HeldCube", {
     seat: u32,
     lastSeat: u32,
     target: vec3,
+    anchor: vec3,
+    distance: f32,
 });
 const CubeRig = component("CubeRig", { target: entity, joint: entity });
 export const GrabHand = component("GrabHand", { seat: u32, consumed: u32, thrown: u32 });
-const REACH = 4;
-const HOLD_DISTANCE = 2.25;
-// Leave the sightline and the space below the actual carried body visible for placement.
-const HOLD_ABOVE_AIM = 0.9;
+const REACH = 6;
+const HOLD_DISTANCE = 2;
+const REEL_SPEED = 20;
+const THROW_SPEED = 20;
 
 export function addCubeRig(world: World, cube: number) {
     world.add(cube, HeldCube);
@@ -59,7 +65,6 @@ function viewRay(world: World, player: number, yaw: number, pitch: number) {
         x,
         y,
         z,
-        up: { x: y * sinYaw, y: cosPitch, z: y * cosYaw },
         origin: {
             x: p.x.get(player),
             y: p.y.get(player) + world.storage(Player).eyeHeight.get(player),
@@ -91,17 +96,11 @@ function underfoot(world: World, player: number, cube: number) {
     return hitCube;
 }
 
-function viewHit(
-    world: World,
-    player: number,
-    ray: ReturnType<typeof viewRay>,
-    distance: number,
-    held?: number,
-) {
+function viewHit(world: World, player: number, ray: ReturnType<typeof viewRay>, distance: number) {
     let closest: { body: number; point: { x: number; y: number; z: number } } | undefined;
     const { origin, x, y, z } = ray;
     castRay(world, origin, { x: x * distance, y: y * distance, z: z * distance }, (hit) => {
-        if (hit.body === player || hit.body === held) return -1;
+        if (hit.body === player) return -1;
         closest = { body: hit.body, point: { ...hit.point } };
         return hit.fraction;
     });
@@ -109,44 +108,18 @@ function viewHit(
 }
 
 function grabHit(world: World, player: number, ray: ReturnType<typeof viewRay>) {
-    const body = viewHit(world, player, ray, REACH)?.body;
-    return body !== undefined &&
-        world.has(body, HeldCube) &&
+    const hit = viewHit(world, player, ray, REACH);
+    if (!hit) return;
+    const { body } = hit;
+    return world.has(body, HeldCube) &&
         world.storage(HeldCube).seat.get(body) === 0 &&
         !underfoot(world, player, body)
-        ? body
+        ? hit
         : undefined;
 }
 
-const THROW_SPEED = 10;
-const THROW_AIM_DISTANCE = 32;
-
-function throwCube(world: World, player: number, cube: number, ray: ReturnType<typeof viewRay>) {
-    const { origin, x, y, z } = ray;
-    const point = viewHit(world, player, ray, THROW_AIM_DISTANCE, cube)?.point ?? {
-        x: origin.x + x * THROW_AIM_DISTANCE,
-        y: origin.y + y * THROW_AIM_DISTANCE,
-        z: origin.z + z * THROW_AIM_DISTANCE,
-    };
-    const pose = world.storage(GlobalTransform).translation;
-    const dx = point.x - pose.x.get(cube);
-    const dy = point.y - pose.y.get(cube);
-    const dz = point.z - pose.z.get(cube);
-    // A target behind the carried body cannot pull the throw back across the player.
-    if (dx * x + dy * y + dz * z <= 0) {
-        setLinearVelocity(world, cube, {
-            x: x * THROW_SPEED,
-            y: y * THROW_SPEED,
-            z: z * THROW_SPEED,
-        });
-        return;
-    }
-    const speed = THROW_SPEED / Math.hypot(dx, dy, dz);
-    setLinearVelocity(world, cube, { x: speed * dx, y: speed * dy, z: speed * dz });
-}
-
 export function aimedCube(world: World, player: number, yaw: number, pitch: number) {
-    return grabHit(world, player, viewRay(world, player, yaw, pitch));
+    return grabHit(world, player, viewRay(world, player, yaw, pitch))?.body;
 }
 
 export const Cubes: Plugin = {
@@ -182,32 +155,58 @@ export const Cubes: Plugin = {
                         input.yaw.get(player),
                         input.pitch.get(player),
                     );
-                    const { x, y, z, up, origin } = ray;
+                    const { x, y, z, origin } = ray;
                     if (cube !== undefined && underfoot(world, player, cube)) {
                         held.seat.set(cube, 0);
                         continue;
                     }
                     if ((pressed || throwing) && cube !== undefined) {
                         held.seat.set(cube, 0);
-                        if (throwing) throwCube(world, player, cube, ray);
+                        if (throwing)
+                            setLinearVelocity(world, cube, {
+                                x: x * THROW_SPEED,
+                                y: y * THROW_SPEED,
+                                z: z * THROW_SPEED,
+                            });
                         continue;
                     }
                     if (pressed) {
                         const hit = grabHit(world, player, ray);
-                        if (hit !== undefined) {
-                            cube = hit;
+                        const anchor = hit && getLocalPoint(world, hit.body, hit.point);
+                        if (hit && anchor) {
+                            cube = hit.body;
+                            const { point } = hit;
+                            held.anchor.set(cube, anchor.x, anchor.y, anchor.z);
+                            held.distance.set(
+                                cube,
+                                Math.hypot(
+                                    point.x - origin.x,
+                                    point.y - origin.y,
+                                    point.z - origin.z,
+                                ),
+                            );
+                            held.target.set(cube, point.x, point.y, point.z);
                             held.seat.set(cube, seat);
                             held.lastSeat.set(cube, seat);
                             setAwake(world, cube, true);
                         }
+                        continue;
                     }
-                    if (cube !== undefined)
+                    if (cube !== undefined) {
+                        const distance = held.distance.get(cube);
+                        const remaining = HOLD_DISTANCE - distance;
+                        const reeled =
+                            distance +
+                            Math.sign(remaining) *
+                                Math.min(Math.abs(remaining), REEL_SPEED * world.time.deltaTime);
+                        held.distance.set(cube, reeled);
                         held.target.set(
                             cube,
-                            origin.x + HOLD_DISTANCE * x + HOLD_ABOVE_AIM * up.x,
-                            origin.y + HOLD_DISTANCE * y + HOLD_ABOVE_AIM * up.y,
-                            origin.z + HOLD_DISTANCE * z + HOLD_ABOVE_AIM * up.z,
+                            origin.x + reeled * x,
+                            origin.y + reeled * y,
+                            origin.z + reeled * z,
                         );
+                    }
                 }
                 for (const cube of cubes) {
                     const target = rigs.target.get(cube),
@@ -219,22 +218,34 @@ export const Cubes: Plugin = {
                         }
                         continue;
                     }
-                    const { target: position } = world.get(cube, HeldCube)!;
+                    const { target: position, anchor } = world.get(cube, HeldCube)!;
                     if (!world.has(target, Body)) {
                         world.add(target, Transform, { translation: position });
                         world.add(target, Body, { type: BodyType.Kinematic, enableSleep: 0 });
                     } else setTargetTransform(world, target, position, [0, 0, 0, 1]);
-                    if (!world.has(joint, MotorJoint))
+                    const motor = world.get(joint, MotorJoint);
+                    if (!motor) {
+                        const mass = getMassData(world, cube)!;
+                        const g = world.resource(PhysicsWorldDefinition).gravity;
+                        const weight = mass.mass * Math.hypot(g.x, g.y, g.z);
+                        const { cx, cy, cz } = mass.inertia;
+                        const lever = Math.sqrt((cx.x + cy.y + cz.z) / (3 * mass.mass));
                         world.add(joint, MotorJoint, {
                             a: target,
                             b: cube,
+                            localAnchorB: anchor,
                             linearHertz: 7.5,
                             linearDampingRatio: 1,
-                            maxSpringForce: 500,
+                            maxSpringForce: 100 * weight,
+                            maxVelocityTorque: 0.5 * lever * weight,
                             angularHertz: 6,
                             angularDampingRatio: 1,
-                            maxSpringTorque: 120,
+                            maxSpringTorque: 5 * lever * weight,
                         });
+                    } else if (motor.localAnchorB.some((value, axis) => value !== anchor[axis])) {
+                        // Reconciliation can replace a predicted grip without freeing the cube.
+                        world.storage(MotorJoint).localAnchorB.set(joint, ...anchor);
+                    }
                 }
             },
         },

@@ -22,8 +22,10 @@ import {
     Text,
     TextPlugin,
 } from "@dylanebert/shallot/extras";
-import { Anchor, RenderLayers } from "@dylanebert/shallot/rendering";
-import { SEAT_COLORS, startView, Tint } from "./arena";
+import { InterpolationTarget } from "@dylanebert/shallot/multiplayer";
+import { Anchor, RenderLayers, VisualCorrection } from "@dylanebert/shallot/rendering";
+import { resetInterpolation } from "@dylanebert/shallot/transform";
+import { ArenaReturn, SEAT_COLORS, startPosition, startView, Tint } from "./arena";
 import { aimedCube, HeldCube } from "./cubes";
 import { ClientControls, ClientSession, ConnectionSlot, scene } from "./network";
 import {
@@ -35,6 +37,15 @@ import {
 } from "./player";
 
 import { network } from "./runtime";
+
+const LocalPresentation = {
+    create: () => ({
+        hint: 0,
+        hintSeat: -1,
+        returns: new Map<number, number>(),
+        resume: [] as number[],
+    }),
+};
 
 export const AppPlugin: Plugin = {
     name: "MultiplayerApp",
@@ -61,15 +72,18 @@ export const AppPlugin: Plugin = {
         ambient.color = 0xd8e4ff;
         ambient.brightness = 380;
         const sun = world.create();
-        world.add(sun, Transform, { rotation: lookAtRotation(0, 0, 0, 1, -2, -0.35) });
+        world.add(sun, Transform, { rotation: lookAtRotation(0, 0, 0, 0.7, -3.5, -0.35) });
         world.add(sun, DirectionalLight, {
             color: 0xffe8cc,
-            illuminance: 6000,
+            illuminance: 4800,
             maximumDistance: 50,
             depthBias: 0.0005,
             shadowNormalBias: 1.8,
         });
         world.storage(DirectionalLight).shadowMapsEnabled.set(sun, 1);
+        const fill = world.create();
+        world.add(fill, Transform, { rotation: lookAtRotation(0, 0, 0, -1, -3, 0.5) });
+        world.add(fill, DirectionalLight, { color: 0xd8e4ff, illuminance: 2800 });
         const avatarMesh = world.resource(Meshes).add({ name: "Avatar", ...capsule(0.3, 1.2) });
         const { eye } = scene(world).players[0]!;
         world.add(eye, Camera, {
@@ -90,10 +104,8 @@ export const AppPlugin: Plugin = {
             );
         }
         const hint = world.create();
-        world.add(hint, Transform, {
-            translation: [2.25, 0.505, 13.35],
-            rotation: [-Math.SQRT1_2, 0, 0, Math.SQRT1_2],
-        });
+        world.resource(LocalPresentation).hint = hint;
+        world.add(hint, Transform);
         world.add(hint, Anchor, { offset: Anchor.CENTER });
         world.add(hint, Text, {
             content: internText(
@@ -160,12 +172,54 @@ export const AppPlugin: Plugin = {
             },
         },
         {
+            name: "arena-returns-presentation",
+            group: "simulation",
+            before: [UpdatePlayerControlSystem],
+            update(world) {
+                const { returns, resume } = world.resource(LocalPresentation);
+                const targets = world.storage(InterpolationTarget).enabled;
+                for (const eid of resume) targets.set(eid, 1);
+                resume.length = 0;
+                const count = world.storage(ArenaReturn).count;
+                for (const eid of world.query([ArenaReturn])) {
+                    const current = count.get(eid);
+                    if (current === (returns.get(eid) ?? 0)) continue;
+                    returns.set(eid, current);
+                    // Drop the old remote samples and any prediction correction on this frame.
+                    if (world.has(eid, InterpolationTarget) && targets.get(eid)) {
+                        targets.set(eid, 0);
+                        resume.push(eid);
+                    }
+                    world.remove(eid, VisualCorrection);
+                    resetInterpolation(world, eid);
+                }
+            },
+        },
+        {
             name: "local-view",
             group: "simulation",
             before: [UpdatePlayerControlSystem],
             update(world) {
                 const client = world.resource(ClientSession).client;
-                if (!client || client.slot < 0) return;
+                if (!client) return;
+                const presentation = world.resource(LocalPresentation);
+                const seat = Math.max(0, client.slot);
+                if (presentation.hintSeat !== seat) {
+                    const [x, z] = startPosition(seat);
+                    const { yaw } = startView(seat);
+                    const s = Math.sin(yaw / 2) * Math.SQRT1_2;
+                    const c = Math.cos(yaw / 2) * Math.SQRT1_2;
+                    const pose = world.storage(Transform);
+                    pose.translation.set(
+                        presentation.hint,
+                        x - 2.65 * Math.sin(yaw),
+                        0.505,
+                        z - 2.65 * Math.cos(yaw),
+                    );
+                    pose.rotation.set(presentation.hint, -c, s, s, c);
+                    presentation.hintSeat = seat;
+                }
+                if (client.slot < 0) return;
                 const { player, eye } = scene(world).players[client.slot]!;
                 // The seat can arrive in preFixed, after this frame's input pass.
                 if (!world.has(player, LocalPlayer)) {

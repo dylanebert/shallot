@@ -13,7 +13,7 @@ bun install
 bun run dev
 ```
 
-Open Vite's URL. The tab runs its own CPU-only server World beside the rendered client World, connected through `seededLink`. A thin client grabs cubes from the pile and throws them without running its own simulation or renderer. Open Simulated network to change round-trip latency and packet loss in both directions. They start at 100 ms and 2%.
+Open Vite's URL. The tab runs its own CPU-only server World beside the rendered client World, connected through `seededLink`. A thin client grabs cubes from the pile and throws them without running its own simulation or renderer. Open Simulated network to change round-trip latency and packet loss in both directions. They start at 0 ms and 0%. The curb marks the edge of the floor. Players who fall below it return to their own starts; fallen cubes return above their original pile positions, unheld and neutral.
 
 In the engine checkout, instead run `bunx vite` from `examples/multiplayer`; there is no example package manifest and `bun run dev` would reach the checkout's scripts.
 

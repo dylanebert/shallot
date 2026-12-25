@@ -9,7 +9,8 @@ import {
     setTransform,
 } from "@dylanebert/shallot/standard/physics";
 import { TIMEOUT } from "@dylanebert/shallot/testing";
-import { ArenaPlugin, startView } from "./arena";
+import { EDGE_CUBE_START, EDGE_GAME } from "../tests/edge-fixture";
+import { ArenaPlugin, startPosition, startView } from "./arena";
 import { GrabHand, HeldCube } from "./cubes";
 import { ClientSession, GAME, scene } from "./network";
 import { Player } from "./player";
@@ -75,6 +76,14 @@ function worldPoint(
     const offset = qRotate(...rotation, x, y, z);
     return translation.map((v, i) => v + offset[i]!);
 }
+function cornerDrift(from: ReturnType<typeof pose>, to: ReturnType<typeof pose>) {
+    let max = 0;
+    for (const x of [-0.4, 0.4])
+        for (const y of [-0.4, 0.4])
+            for (const z of [-0.4, 0.4])
+                max = Math.max(max, distance(worldPoint(from, x, y, z), worldPoint(to, x, y, z)));
+    return max;
+}
 
 test("simultaneous grabs reconcile to the lower seat without taking the cube back", async () => {
     let authority: World;
@@ -106,13 +115,132 @@ test("simultaneous grabs reconcile to the lower seat without taking the cube bac
         const before = worlds.map((world) => pose(world).translation[0]!);
         // Change the aim after many corrections: every World still has to move the held body.
         client(session.clients[0]!).record([0, 0, -0.55, 0, 0, 0, 1, 0]);
-        await session.advance(80);
+        await session.advance(140);
+        const resting = worlds.map((world) => pose(world));
         for (const [i, world] of worlds.entries()) {
             expect(holder(world)).toBe(1);
             const current = pose(world);
             expect(current.translation[0]! - before[i]!).toBeGreaterThan(0.5);
-            const { target } = world.get(scene(world).cubes[0]!, HeldCube)!;
-            expect(distance(current.translation, target)).toBeLessThan(0.12);
+            const { target, anchor } = world.get(scene(world).cubes[0]!, HeldCube)!;
+            expect(distance(worldPoint(current, ...anchor), target), `World ${i}`).toBeLessThan(
+                0.05,
+            );
+        }
+        // Sample consecutive prediction rounds while corrections keep arriving.
+        let drift = 0;
+        for (let tick = 0; tick < 30; tick++) {
+            await session.advance();
+            for (const [i, world] of worlds.entries())
+                drift = Math.max(drift, cornerDrift(resting[i]!, pose(world)));
+        }
+        expect(drift).toBeLessThan(0.01);
+    } finally {
+        await session.dispose();
+    }
+});
+
+test("a held cube does not chatter against the pile under link faults", async () => {
+    const session = await createSession(GAME, {
+        clients: 2,
+        seed: 10,
+        faults: { minDelay: 50, maxDelay: 50, loss: 0.02, duplication: 0 },
+    });
+    const { world } = session.server;
+    const { cubes } = scene(world);
+    const aim = startView(0);
+    try {
+        await session.advance(30);
+        const input = client(session.clients[0]!);
+        input.record([0, 0, aim.yaw, aim.pitch, 0, 0, 1, 0]);
+        await session.advance(60);
+        const index = cubes.findIndex((cube) => world.get(cube, HeldCube)!.seat === 1);
+        expect(index).toBeGreaterThanOrEqual(0);
+        const held = cubes[index]!;
+        input.record([0, 0, aim.yaw, 0.25, 0, 0, 1, 0]);
+        await session.advance(35);
+        input.record([0, 1, aim.yaw, 0.25, 0, 0, 1, 0]);
+        await session.advance(14);
+        input.record([0, 0, 0.45, 0.25, 0, 0, 1, 0]);
+        await session.advance(45);
+        input.record([0, 0, 0.45, -0.04, 0, 0, 1, 0]);
+        await session.advance(100);
+        let contacts = 0;
+        const worlds = [world, ...session.clients.map((peer) => peer.world)];
+        const rest = worlds.map((w) => pose(w, scene(w).cubes[index]!));
+        let drift = 0;
+        for (let tick = 0; tick < 30; tick++) {
+            await session.advance();
+            if (cubes.some((cube) => cube !== held && getContactData(world, held, cube)))
+                contacts++;
+            for (const [i, w] of worlds.entries()) {
+                const cube = scene(w).cubes[index]!;
+                expect(w.get(cube, HeldCube)!.seat).toBe(1);
+                drift = Math.max(drift, cornerDrift(rest[i]!, pose(w, cube)));
+            }
+        }
+        expect(contacts).toBe(30);
+        expect(drift).toBeLessThan(0.01);
+    } finally {
+        await session.dispose();
+    }
+});
+
+test("a thrown cube and a player who walks off both return under link faults", async () => {
+    const session = await createSession(EDGE_GAME, {
+        clients: 3,
+        seed: 10,
+        faults: { minDelay: 50, maxDelay: 50, loss: 0.02, duplication: 0 },
+    });
+    const peers = [session.server, ...session.clients];
+    const { world } = session.server;
+    try {
+        await session.advance(65);
+        const start = EDGE_CUBE_START;
+        const thrower = client(session.clients[0]!);
+        const walker = client(session.clients[1]!);
+        thrower.record([0, 0, -Math.PI / 2, -0.4, 0, 0, 1, 0]);
+        await session.advance(40);
+        expect(holder(world)).toBe(1);
+        thrower.record([0, 0, -Math.PI / 2, 0.18, 0, 0, 1, 0]);
+        await session.advance(50);
+        const walking = () => pose(world, scene(world).players[1]!.player).translation;
+        const launch = world.time.fixedTick;
+        thrower.record([0, 0, -Math.PI / 2, 0.18, 0, 0, 1, 1]);
+        walker.record([0, 1, -Math.PI / 2, 0, 0, 0, 0, 0]);
+        await session.waitFor(session.server, () => walking()[1] < 0, 70, "player below the floor");
+        expect(walking()[0]).toBeGreaterThan(22.5);
+        walker.record([0, 0, -Math.PI / 2, 0, 0, 0, 0, 0]);
+        await session.waitFor(
+            session.server,
+            () => pose(world).translation[1] < 0,
+            80,
+            "thrown cube below the floor",
+        );
+        expect(pose(world).translation[0]).toBeGreaterThan(22.5);
+        const [x, z] = startPosition(1);
+        await session.waitFor(
+            session.server,
+            () =>
+                peers.every(({ world: w }) => {
+                    const cube = pose(w).translation;
+                    const player = pose(w, scene(w).players[1]!.player).translation;
+                    return (
+                        Math.hypot(cube[0] - start[0], cube[2] - start[2]) < 0.15 &&
+                        cube[1] > 1.55 &&
+                        Math.hypot(player[0] - x, player[2] - z) < 0.15 &&
+                        player[1] > 1
+                    );
+                }),
+            launch + 180 - world.time.fixedTick,
+            "cube and avatar back in every World within three seconds of launch",
+        );
+        await session.advance(80);
+        for (const { world: w } of peers) {
+            const { cubes } = scene(w);
+            expect(w.get(cubes[0]!, HeldCube)).toMatchObject({ seat: 0, lastSeat: 0 });
+            const returned = pose(w).translation;
+            expect(returned[1] - pose(w, cubes[4]!).translation[1]).toBeCloseTo(0.8, 1);
+            expect(Math.hypot(...pose(w).linearVelocity)).toBeLessThan(0.02);
         }
     } finally {
         await session.dispose();
@@ -171,7 +299,7 @@ test("an earlier grab keeps the cube even when a lower seat presses next", async
     }
 });
 
-test("grab and throw move the cube on the local tick that reads each press", async () => {
+test("grab and throw take effect on the local tick that reads each press", async () => {
     const session = await sessionWithFour();
     try {
         await session.advance(55);
@@ -181,8 +309,10 @@ test("grab and throw move the cube on the local tick that reads each press", asy
         client(peer).record(GRAB);
         world.tick();
         expect(holder(world)).toBe(1);
-        expect(distance(start, pose(world).translation)).toBeGreaterThan(0.001);
+        expect(distance(start, pose(world).translation)).toBeLessThan(0.001);
         expect(holder(session.server.world)).toBe(0);
+        world.tick();
+        expect(distance(start, pose(world).translation)).toBeGreaterThan(0.001);
         const { prediction } = client(peer);
         await session.waitFor(
             peer,
@@ -217,6 +347,9 @@ test("a throw from the first seat hits the aimed cube's front face before anothe
         input.record([0, 0, start.yaw, start.pitch, 0, 0, 1, 0]);
         await session.advance(55);
         expect(world.get(held, HeldCube)!.seat).toBe(1);
+        for (const peer of [session.server, ...session.clients])
+            setTransform(peer.world, scene(peer.world).cubes[2]!, [-0.5, 0.9, 12], [0, 0, 0, 1]);
+        await session.advance(10);
         const [px, py, pz] = pose(world, player).translation;
         const [tx, ty, tz] = pose(world, target).translation;
         const dx = tx - px,
@@ -255,7 +388,7 @@ test("a throw from the first seat hits the aimed cube's front face before anothe
     }
 });
 
-test("a surface nearer than the carried cube falls back to a full-speed forward throw", async () => {
+test("a surface nearer than the carried cube does not redirect the throw", async () => {
     const session = await createSession(fixture, { clients: 1 });
     const { world } = session.server;
     const held = scene(world).cubes[0]!;
@@ -283,7 +416,7 @@ test("a surface nearer than the carried cube falls back to a full-speed forward 
         const [vx, vy, vz] = pose(world, held).linearVelocity;
         expect(vx).toBeCloseTo(0, 4);
         expect(vy).toBeCloseTo(-9.8 / 60, 2);
-        expect(vz).toBeCloseTo(-10, 4);
+        expect(vz).toBeCloseTo(-20, 4);
     } finally {
         await session.dispose();
     }
@@ -321,15 +454,15 @@ test("a player sets a cube down on another and every client sees the stack settl
     try {
         await session.advance(30);
         for (const world of worlds)
-            setTransform(world, support(world), [9.41, 0.9, 15], [0, 0, 0, 1]);
+            setTransform(world, support(world), [9, 0.9, 14.6], [0, 0, 0, 1]);
         await session.advance(40);
         const input = client(session.clients[0]!);
         input.record(GRAB);
         await session.advance(60);
-        input.record([0, 0, -Math.PI / 2, -0.46, 0, 0, 1, 0]);
+        input.record([0, 0, -Math.PI / 2, 0, 0, 0, 1, 0]);
         await session.advance(100);
         for (const world of worlds) expect(holder(world)).toBe(1);
-        input.record([0, 0, -Math.PI / 2, -0.46, 0, 0, 2, 0]);
+        input.record([0, 0, -Math.PI / 2, 0, 0, 0, 2, 0]);
         await session.advance(160);
         const authority = worlds[0]!;
         const settled = pose(authority).translation;
@@ -385,18 +518,8 @@ test("a disturbed four-high stack settles and agrees within a millimeter for 120
                 const tick = world.time.fixedTick;
                 if (tick <= first || tick > first + 120) return;
                 seen.add(tick);
-                for (const [index, cube] of cubes.entries()) {
-                    const from = start[index]!;
-                    const to = pose(world, cube);
-                    for (const x of [-0.4, 0.4])
-                        for (const y of [-0.4, 0.4])
-                            for (const z of [-0.4, 0.4]) {
-                                max = Math.max(
-                                    max,
-                                    distance(worldPoint(from, x, y, z), worldPoint(to, x, y, z)),
-                                );
-                            }
-                }
+                for (const [index, cube] of cubes.entries())
+                    max = Math.max(max, cornerDrift(start[index]!, pose(world, cube)));
             });
             return seen;
         });

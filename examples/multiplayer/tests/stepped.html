@@ -3,6 +3,9 @@
 import { createApp, focusCanvas, pressKey, releaseKey, resizeViewport, touchPoint, cancelTouch, Camera, GlobalTransform, Materials, MeshInstance, MeshMaterial, mountOverlay, DirectionalLight, DiagnosticsStore, Transform, qRotate } from '@dylanebert/shallot';
 import { attachTexture, captureTexture, detachView, readRenderGlobalTransform } from '@dylanebert/shallot/rendering';
 import { pointerButtons, pointerLockChanged, pointerMove } from '@dylanebert/shallot/input';
+import { local } from '@dylanebert/shallot/multiplayer';
+import { ArenaReturn } from '../src/arena';
+import { EDGE_GAME } from './edge-fixture';
 import { aimedCube, HeldCube } from '../src/cubes';
 import { AppPlugin } from '../src/app';
 import { Network, topology } from '../src/runtime';
@@ -10,7 +13,14 @@ import { ClientSession, scene } from '../src/network';
 import { LocalPlayer, PlayerInput } from '../src/player';
 import { hud } from '../src/hud';
 const params = new URLSearchParams(location.search);
-const connection = await topology(params.get('server') ?? undefined);
+const edge = params.has('edge');
+const connection = edge ? await local(EDGE_GAME, {
+ seed: 10, faults: { minDelay:50, maxDelay:50, loss:0.02, duplication:0 },
+ thinClients: [{ input(_world, sender, tick) {
+  sender.record(tick + 12, 'input', [0, tick >= 125 && tick < 160 ? 1 : 0, -Math.PI / 2, 0, 0, 0, 0, 0]);
+ }}],
+}) : await topology(params.get('server') ?? undefined, undefined,
+ params.has('delayedStart') ? { minDelay:50, maxDelay:50, loss:0, duplication:0 } : undefined);
 const app = await createApp({ plugins: [connection.plugin, AppPlugin], pixelRatio: params.has('capture') ? 1 : 0.5, setup(world) {
  world.resource(Network).topology = connection;
  if (!params.has('capture')) world.addSystem({ name:'SmallShadows', group:'setup', first:true, update(world) {
@@ -28,6 +38,10 @@ hud(mountOverlay(document.querySelector('canvas'), world), world);
 world.step(0);
 await world.frameFence;
 const client = world.resource(ClientSession).client;
+function placement(eid, scratch) {
+ readRenderGlobalTransform(world,eid,scratch);
+ return { fixed: world.get(eid,GlobalTransform).translation, rendered:Array.from(scratch.slice(0,3)), returns:world.get(eid,ArenaReturn).count };
+}
 const sample = () => {
  const {players,cubes} = scene(world);
  const own = client.slot < 0 ? players[0] : players[client.slot];
@@ -36,18 +50,20 @@ const sample = () => {
  const camera = world.get(own.eye, Transform);
  const aimed = view && aimedCube(world, own.player, view.viewYaw, view.viewPitch);
  const p = new Float32Array(12); readRenderGlobalTransform(world,remote.player,p);
+ const remotePosition = Array.from(p.slice(0,3));
  return { latency:connection.faults?.minDelay*2, loss:connection.faults?.loss, slot: client.slot, confirmed: client.prediction.receiver.confirmed, tick:world.time.fixedTick,
  network: Object.fromEntries(['round_trip', 'time_since_receive'].map(name => [name, world.resource(DiagnosticsStore).get(`network/${name}`)?.value() ?? null])),
  position:world.get(own.player,GlobalTransform)?.translation,
  camera: { position: camera.translation, direction: qRotate(...camera.rotation,0,0,-1) },
- remote: Array.from(p.slice(0,3)),
+ remote: remotePosition,
+ edge: edge ? { cube: placement(cubes[0],p), walker: placement(players[1].player,p) } : undefined,
  viewYaw: view?.viewYaw ?? 0, viewPitch: view?.viewPitch ?? 0,
  yaw:world.get(own.player,PlayerInput)?.yaw,
  aimedCube:cubes.indexOf(aimed),
  cubes: cubes.map(cube => {
   const material=world.resource(Materials).get(world.get(cube,MeshMaterial).material);
   const pose = world.get(cube,GlobalTransform);
-  return {pose: pose?.translation, scale: pose?.scale, predicted:client.prediction.predicted(cube), lit:material.emissive[0], color:Array.from(material.baseColor), ...world.get(cube,HeldCube)};
+  return {pose: pose?.translation, predicted:client.prediction.predicted(cube), lit:material.emissive[0], color:Array.from(material.baseColor), ...world.get(cube,HeldCube)};
  }),
  cameraSlots:players.flatMap(({eye}, slot) => world.get(eye, Camera)?.active ? [slot] : []) };
 };

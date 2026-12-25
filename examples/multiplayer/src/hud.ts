@@ -34,7 +34,7 @@ export function hud(container: HTMLElement, world: World) {
             "Round trip",
             300,
             10,
-            100,
+            2 * (topology.faults?.minDelay ?? 0),
             "ms",
             (value: number) => {
                 topology.faults!.minDelay = value / 2;
@@ -46,7 +46,7 @@ export function hud(container: HTMLElement, world: World) {
             "Packet loss",
             10,
             1,
-            2,
+            100 * (topology.faults?.loss ?? 0),
             "%",
             (value: number) => {
                 topology.faults!.loss = value / 100;
@@ -83,21 +83,14 @@ export function hud(container: HTMLElement, world: World) {
     }
     panel.append(summary, fields);
     container.append(panel);
-    let lastSample: number | undefined;
-    let changed = performance.now();
     const update = () => {
         const store = world.resource(DiagnosticsStore);
-        const sample = store.get("network/round_trip")?.measurement();
-        const now = performance.now();
-        if (sample?.time !== lastSample) {
-            lastSample = sample?.time;
-            changed = now;
-        }
+        const roundTrip = store.get("network/round_trip")?.smoothed();
         const stale = (store.get("network/time_since_receive")?.value() ?? 0) > 1000;
         output.textContent =
-            !sample || now - changed > 1000
+            roundTrip === undefined
                 ? "no data"
-                : `${store.get("network/round_trip")!.smoothed()!.toFixed(0)}ms${stale ? " · stale" : ""}`;
+                : `${roundTrip.toFixed(0)}ms${stale ? " · stale" : ""}`;
     };
     const system: System = { name: "NetworkHud", group: "draw", last: true, update };
     world.addSystem(system);
