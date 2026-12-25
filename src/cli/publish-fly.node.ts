@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { ROOMS_LIST_HEADER, ROOMS_LIST_VERSION } from "@dylanebert/shallot/multiplayer";
 import { TIMEOUT } from "@dylanebert/shallot/testing";
 import { bunChild } from "../../scripts/bun-child";
 import {
@@ -12,8 +13,48 @@ import {
     usePackedInstall,
 } from "../../scripts/packed-install-fixture";
 
+import { buildFlyServer } from "./publish-fly";
+
 setDefaultTimeout(TIMEOUT.node);
 usePackedInstall();
+
+test("the packed rooms template serves /rooms from the Fly bundle alone via PORT", async () => {
+    createExample("rooms");
+    const { project } = example("rooms");
+    const directory = join(packedInstall().scratch, "rooms-fly");
+    mkdirSync(directory);
+    await buildFlyServer(project, directory, "rooms");
+    const runtime = join(directory, "runtime");
+    mkdirSync(runtime);
+    await Bun.write(join(runtime, "server.js"), Bun.file(join(directory, "server.js")));
+    const server = Bun.spawn({
+        ...bunChild(["server.js"]),
+        cwd: runtime,
+        env: { ...process.env, PORT: "0" },
+        stdout: "pipe",
+        stderr: "inherit",
+        timeout: TIMEOUT.node,
+    });
+    try {
+        let output = "";
+        for await (const chunk of server.stdout) {
+            output += new TextDecoder().decode(chunk);
+            const port = /Rooms server listening on port (\d+)\n/.exec(output)?.[1];
+            if (!port) continue;
+            expect(Number(port)).toBeGreaterThan(0);
+            expect(port).not.toBe("3001");
+            const listing = await fetch(`http://127.0.0.1:${port}/rooms`);
+            expect(listing.status).toBe(200);
+            expect(listing.headers.get(ROOMS_LIST_HEADER)).toBe(ROOMS_LIST_VERSION);
+            expect(await listing.json()).toEqual([]);
+            return;
+        }
+        throw new Error(`Rooms server exited without a listening port: ${output}`);
+    } finally {
+        server.kill();
+        await server.exited;
+    }
+});
 
 test("Node builds a packed multiplayer server bundle serving two Worlds that each confirm 60 ticks via PORT", async () => {
     createExample("multiplayer");

@@ -1,6 +1,11 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { holdFrames, pipelineWarnings } from "@dylanebert/shallot/testing";
 import { expect, type Locator, type Page, test } from "playwright/test";
+import { type PreviewServer, preview } from "vite";
 
 test.use(pipelineWarnings);
 
@@ -176,9 +181,12 @@ function expectBotClear(bounds: Bounds) {
     expect(bounds.bottom).toBeLessThan(bounds.height * 0.71);
 }
 
-async function server() {
-    const child = spawn("bun", ["server.ts", "--port", "0"], {
-        cwd: new URL("..", import.meta.url),
+const root = fileURLToPath(new URL("..", import.meta.url));
+
+async function server(bundleDir?: string) {
+    const child = spawn("bun", bundleDir ? ["server.js"] : ["server.ts", "--port", "0"], {
+        cwd: bundleDir ?? root,
+        env: { ...process.env, PORT: bundleDir ? "0" : undefined },
         stdio: ["ignore", "pipe", "inherit"],
     });
     const exit = new Promise<void>((resolve) => {
@@ -590,6 +598,51 @@ for (const phone of [false, true]) {
         });
     });
 }
+
+test("a published page can quick join, create and join by code across origins", async ({
+    page,
+    context,
+}) => {
+    const directory = await mkdtemp(join(tmpdir(), "shallot-rooms-publish-"));
+    let host: Awaited<ReturnType<typeof server>> | undefined;
+    let site: PreviewServer | undefined;
+    try {
+        execFileSync(
+            "bun",
+            ["build", "server.ts", "--target", "bun", "--outfile", join(directory, "server.js")],
+            { cwd: root },
+        );
+        host = await server(directory);
+        const outDir = join(directory, "site");
+        execFileSync("bun", ["x", "vite", "build", "--outDir", outDir], {
+            cwd: root,
+            env: { ...process.env, VITE_SHALLOT_SERVER: host.address.replace(/^http:/, "ws:") },
+        });
+        site = await preview({ root, build: { outDir }, preview: { host: "127.0.0.1", port: 0 } });
+        const address = site.resolvedUrls!.local[0]!;
+        expect(new URL(address).origin).not.toBe(new URL(host.address).origin);
+        const twoMembers = "#players li:nth-child(2) .member";
+        await holdFrames(page, twoMembers);
+        await page.goto(address);
+        await action(page, "Quick join").click();
+        await expect(action(page, "Copy room code")).toHaveText(/^[A-Z0-9]{10}$/);
+        await action(page, "Leave").click();
+        await action(page, "Create private room").click();
+        const codeButton = action(page, "Copy room code");
+        await expect(codeButton).toHaveText(/^[A-Z0-9]{10}$/);
+        const code = await codeButton.innerText();
+        const friend = await context.newPage();
+        await holdFrames(friend, twoMembers);
+        await friend.goto(address);
+        await friend.getByRole("textbox", { name: "Room code" }).fill(code);
+        await action(friend, "Join").click();
+        await expect(players(friend)).toHaveText(["Player 1", "You", "", ""]);
+        await expect(players(page)).toHaveText(["You", "Player 2", "", ""]);
+    } finally {
+        await Promise.all([site?.close(), host?.stop()]);
+        await rm(directory, { recursive: true, force: true, maxRetries: 5 });
+    }
+});
 
 test("a dropped server seat stays occupied for its peer and resumes", async ({ page, context }) => {
     const host = await server();

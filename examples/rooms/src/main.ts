@@ -8,15 +8,9 @@ function element<T extends HTMLElement = HTMLElement>(id: string) {
     return document.getElementById(id) as T;
 }
 
-declare const ROOMS_SAME_ORIGIN: boolean;
-
 const page = new URL(location.href);
-const server = page.searchParams.get("server");
-const url = server
-    ? new URL(server, page)
-    : typeof ROOMS_SAME_ORIGIN !== "undefined" && ROOMS_SAME_ORIGIN
-      ? new URL(page.origin)
-      : undefined;
+const server = page.searchParams.get("server") ?? import.meta.env?.VITE_SHALLOT_SERVER;
+const url = typeof server === "string" && server ? new URL(server, page) : undefined;
 if (url && !["http:", "https:", "ws:", "wss:"].includes(url.protocol))
     throw new Error("Use an HTTP or WebSocket server address");
 const host = url
