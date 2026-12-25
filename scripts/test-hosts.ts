@@ -3,7 +3,8 @@ import { normalizePath } from "../src/project/paths";
 /**
  * Test files and browser subjects hosted CI runs on only the listed platforms, keyed by repository-relative path;
  * every other one runs on every host. A claim runs on the cheapest host that can fail on it, and each host-only
- * class keeps files that red it on its own host. Outside GitHub Actions, as in scripts/lavapipe.sh, every path
+ * class keeps files that red it on its own host. A darwin path runs before a release on the maintainer's Mac, and
+ * hosted only by hand. Outside GitHub Actions, as in scripts/lavapipe.sh, every path
  * runs on every platform.
  */
 export const ONLY: Readonly<Record<string, readonly NodeJS.Platform[]>> = {

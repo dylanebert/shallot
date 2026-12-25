@@ -193,7 +193,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.tier == 'node' && inputs.os == 'windows-latest' && '[{"os":"windows-latest","shard":"1/4"},{"os":"windows-latest","shard":"2/4"},{"os":"windows-latest","shard":"3/4"},{"os":"windows-latest","shard":"4/4"},{"os":"windows-latest","shard":"packed"}]' || github.event_name == 'workflow_dispatch' && inputs.tier == 'node' && format('[{{"os":"{0}","shard":"1/3"}},{{"os":"{0}","shard":"2/3"}},{{"os":"{0}","shard":"3/3"}}]', inputs.os) || '[{"os":"macos-15","shard":"1/3"},{"os":"macos-15","shard":"2/3"},{"os":"macos-15","shard":"3/3"},{"os":"ubuntu-latest","shard":"1/3"},{"os":"ubuntu-latest","shard":"2/3"},{"os":"ubuntu-latest","shard":"3/3"},{"os":"windows-latest","shard":"1/4"},{"os":"windows-latest","shard":"2/4"},{"os":"windows-latest","shard":"3/4"},{"os":"windows-latest","shard":"4/4"},{"os":"windows-latest","shard":"packed"}]') }}
+        include: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.tier == 'node' && inputs.os == 'windows-latest' && '[{"os":"windows-latest","shard":"1/4"},{"os":"windows-latest","shard":"2/4"},{"os":"windows-latest","shard":"3/4"},{"os":"windows-latest","shard":"4/4"},{"os":"windows-latest","shard":"packed"}]' || github.event_name == 'workflow_dispatch' && inputs.tier == 'node' && format('[{{"os":"{0}","shard":"1/3"}},{{"os":"{0}","shard":"2/3"}},{{"os":"{0}","shard":"3/3"}}]', inputs.os) || '[{"os":"ubuntu-latest","shard":"1/3"},{"os":"ubuntu-latest","shard":"2/3"},{"os":"ubuntu-latest","shard":"3/3"},{"os":"windows-latest","shard":"1/4"},{"os":"windows-latest","shard":"2/4"},{"os":"windows-latest","shard":"3/4"},{"os":"windows-latest","shard":"4/4"},{"os":"windows-latest","shard":"packed"}]') }}
     steps:
       - uses: actions/checkout@v7
       - name: capture runner image
@@ -280,26 +280,6 @@ jobs:
         # dawn.node on Windows loads only under a host named node.exe, as the WARP tier runs it; the oracle never ran there.
         if: matrix.shard == '1/3' && matrix.os != 'windows-latest'
         run: bun test ./scripts/compile.oracle.ts
-      # macOS runs at most five jobs at once, so its cheap and GPU tiers ride two Node shards; type check, lint and
-      # clippy are host-independent and stay on Ubuntu and Windows.
-      - name: cheap tier
-        id: cheap
-        if: ${{ !cancelled() && github.event_name != 'workflow_dispatch' && matrix.os == 'macos-15' && matrix.shard == '2/3' }}
-        run: time -p bun run test --timeout 2500 --path-ignore-patterns '**/*.gpu.test.ts' --reporter=junit --reporter-outfile=cheap-junit.xml 2>&1 | tee cheap-test.log
-      - name: report slow cheap tests
-        if: ${{ always() && (steps.cheap.outcome == 'success' || steps.cheap.outcome == 'failure') }}
-        env:
-          RUNNER_OS: ${{ runner.os }}
-        run: bun scripts/report-slow-tests.ts cheap-junit.xml cheap-test.log
-      - name: GPU tier
-        id: gpu
-        if: ${{ !cancelled() && github.event_name != 'workflow_dispatch' && matrix.os == 'macos-15' && matrix.shard == '3/3' }}
-        run: /usr/bin/time -p bun scripts/gpu-compile.oracle.ts --reporter=junit --reporter-outfile=gpu-junit.xml 2>&1 | tee gpu-test.log
-      - name: report slow GPU tests
-        if: ${{ always() && (steps.gpu.outcome == 'success' || steps.gpu.outcome == 'failure') }}
-        env:
-          RUNNER_OS: ${{ runner.os }}
-        run: bun scripts/report-slow-tests.ts gpu-junit.xml gpu-test.log
 
   checked-kernel:
     timeout-minutes: 20
@@ -427,8 +407,10 @@ jobs:
           path: ${{ runner.temp }}/native-runtime-pair/logs
           if-no-files-found: warn
 
+  # Macs run by hand here and on the maintainer's Mac before a release, never on a push: GitHub lost 41 of 100 Mac
+  # jobs in 20 push runs to runner capacity, and the 59 that ran found no failure.
   mac-native:
-    if: ${{ github.event_name != 'workflow_dispatch' || (inputs.tier == 'mac-native' && inputs.os == 'macos-26') }}
+    if: ${{ inputs.tier == 'mac-native' && inputs.os == 'macos-26' }}
     runs-on: macos-26
     timeout-minutes: 60 # CEF download and native compilation; launch waits use CEILING.startup
     defaults:
@@ -510,7 +492,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.tier == 'browser' && (inputs.os == 'macos-15' || inputs.os == 'macos-26') && format('[{{"os":"{0}","shard":"1/1"}}]', inputs.os) || github.event_name == 'workflow_dispatch' && inputs.tier == 'browser' && format('[{{"os":"{0}","shard":"1/2"}},{{"os":"{0}","shard":"2/2"}}]', inputs.os) || '[{"os":"macos-15","shard":"1/1"},{"os":"ubuntu-latest","shard":"1/2"},{"os":"ubuntu-latest","shard":"2/2"},{"os":"windows-latest","shard":"1/2"},{"os":"windows-latest","shard":"2/2"}]') }}
+        include: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.tier == 'browser' && (inputs.os == 'macos-15' || inputs.os == 'macos-26') && format('[{{"os":"{0}","shard":"1/1"}}]', inputs.os) || github.event_name == 'workflow_dispatch' && inputs.tier == 'browser' && format('[{{"os":"{0}","shard":"1/2"}},{{"os":"{0}","shard":"2/2"}}]', inputs.os) || '[{"os":"ubuntu-latest","shard":"1/2"},{"os":"ubuntu-latest","shard":"2/2"},{"os":"windows-latest","shard":"1/2"},{"os":"windows-latest","shard":"2/2"}]') }}
     steps:
       - uses: actions/checkout@v7
       - name: capture runner image
