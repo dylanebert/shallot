@@ -1,6 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { TIMEOUT } from "@dylanebert/shallot/testing";
-import { Vignette as LegacyVignette, VignettePlugin } from "@dylanebert/shallot/vignette";
 import { gpuApps, gpuScene } from "../../../scripts/gpu.fixture";
 import { MeshInstance } from "../../core/mesh";
 import {
@@ -39,7 +38,7 @@ const subjects = gpuApps(import.meta.path, [
         defaults: false,
         plugins: [
             ...DEFAULT_PLUGINS,
-            VignettePlugin,
+            EffectStackPlugin,
             parity.plugin,
             {
                 name: "EffectStackReference",
@@ -83,12 +82,11 @@ for (const c of cases) {
     });
 }
 
-test("the deprecated vignette imports still shade only what their stacked camera drew", async () => {
-    expect(VignettePlugin).toBe(EffectStackPlugin);
+test("a vignette shades only what its stacked camera drew", async () => {
     const { world } = subjects()[0];
     const { lower, upper, cube } = stackedScene(world, 1);
     const plain = pixel(await stackedFrame(world, lower), SIZE / 2, SIZE / 2 + 6);
-    world.add(upper, LegacyVignette, { radius: 0.2 });
+    world.add(upper, Vignette, { radius: 0.2 });
     const rgba = await stackedFrame(world, lower);
     expect(new Set(corners(rgba).map(String))).toEqual(new Set([String(LOWER)]));
     const shaded = pixel(rgba, SIZE / 2, SIZE / 2 + 6);

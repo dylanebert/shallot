@@ -57,7 +57,6 @@
         "./bloom": "./src/extras/bloom/index.ts",
         "./gltf": "./src/extras/gltf/index.ts",
         "./effect-stack": "./src/extras/effect-stack/index.ts",
-        "./vignette": "./src/extras/effect-stack/index.ts",
         "./physics": "./src/core/physics/index.ts",
         "./transform": "./src/core/transform/index.ts",
         "./standard/physics": "./src/standard/physics/index.ts"

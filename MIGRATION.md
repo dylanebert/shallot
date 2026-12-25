@@ -1,6 +1,6 @@
 # Migrating to 0.11
 
-Start with the compiler errors in your app. Search this guide for the old symbol or behavior. If you are already on 0.10.5 or 0.11.0-next.0, see the [orbit turn](#orbit-turns-by-a-share-of-the-viewport) and [manually built input and time values](#manually-built-input-and-time-values) for 0.11.0-next.1. If you are on 0.11.0-next.1, see [Fly publish requires a persistent volume](#fly-publish-requires-a-persistent-volume), [Multiplayer](#multiplayer) and the `entities` field of a hand-built `View` under [camera preparation](#camera-preparation-precedes-frame-setup) for 0.11.0-next.2. If you are on 0.11.0-next.2, see the `baseColor` field of a hand-built `View` under [camera preparation](#camera-preparation-precedes-frame-setup) and the `PhaseRenderer.prepass` target layouts under [renderer bindings and prepass targets](#renderer-bindings-and-prepass-targets) for 0.11.0-next.3. The other entries cover changes already shipped in 0.10.x. For the engine's layers and extension rules, see [CONTRIBUTING.md](CONTRIBUTING.md).
+Start with the compiler errors in your app. Search this guide for the old symbol or behavior. If you are already on 0.10.5 or 0.11.0-next.0, see the [orbit turn](#orbit-turns-by-a-share-of-the-viewport) and [manually built input and time values](#manually-built-input-and-time-values) for 0.11.0-next.1. If you are on 0.11.0-next.1, see [Fly publish requires a persistent volume](#fly-publish-requires-a-persistent-volume), [Multiplayer](#multiplayer) and the `entities` field of a hand-built `View` under [camera preparation](#camera-preparation-precedes-frame-setup) for 0.11.0-next.2. If you are on 0.11.0-next.2, see the `baseColor` field of a hand-built `View` under [camera preparation](#camera-preparation-precedes-frame-setup) and the `PhaseRenderer.prepass` target layouts under [renderer bindings and prepass targets](#renderer-bindings-and-prepass-targets) for 0.11.0-next.3. If you are on 0.11.0-next.4 or earlier, see [Effect stack replaces vignette](#effect-stack-replaces-vignette) for 0.11.0-next.5. The other entries cover changes already shipped in 0.10.x. For the engine's layers and extension rules, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Code fragments assume an owning `world`, an existing entity `eid`, and the imports named in the surrounding text.
 
@@ -73,7 +73,7 @@ The entity table returned by `meshInstanceTable(world)` gains `layers` in existi
 
 ### Effect stack replaces vignette
 
-`@dylanebert/shallot/vignette` and `VignettePlugin` still work as deprecated aliases in this prerelease. Switch imports to `@dylanebert/shallot/effect-stack` and use `EffectStackPlugin` (also in root and extras imports). Both plugin names refer to the same plugin. `Vignette` keeps its fields and defaults. The plugin now also supports camera components `LensDistortion` and `ChromaticAberration`, fused with vignette into one pass before tonemapping.
+`@dylanebert/shallot/vignette` and `VignettePlugin` are removed. Import from `@dylanebert/shallot/effect-stack` and use `EffectStackPlugin`, also exported from the root and extras entries. `Vignette` keeps its fields and defaults. The plugin now also supports camera components `LensDistortion` and `ChromaticAberration`, fused with vignette into one pass before tonemapping.
 
 ### AgX uses a default-contrast LUT
 

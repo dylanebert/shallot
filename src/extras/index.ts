@@ -8,7 +8,6 @@ export {
     EffectStackPlugin,
     LensDistortion,
     Vignette,
-    VignettePlugin,
 } from "./effect-stack";
 export {
     Fog,
