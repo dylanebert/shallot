@@ -238,9 +238,6 @@ export const Cubes: Plugin = {
                             linearDampingRatio: 1,
                             maxSpringForce: 100 * weight,
                             maxVelocityTorque: 0.5 * lever * weight,
-                            angularHertz: 6,
-                            angularDampingRatio: 1,
-                            maxSpringTorque: 5 * lever * weight,
                         });
                     } else if (motor.localAnchorB.some((value, axis) => value !== anchor[axis])) {
                         // Reconciliation can replace a predicted grip without freeing the cube.

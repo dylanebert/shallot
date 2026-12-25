@@ -115,7 +115,8 @@ test("simultaneous grabs reconcile to the lower seat without taking the cube bac
         const before = worlds.map((world) => pose(world).translation[0]!);
         // Change the aim after many corrections: every World still has to move the held body.
         client(session.clients[0]!).record([0, 0, -0.55, 0, 0, 0, 1, 0]);
-        await session.advance(140);
+        // The cube swings freely from the grabbed point, so a one-tick turn takes seconds to die out.
+        await session.advance(360);
         const resting = worlds.map((world) => pose(world));
         for (const [i, world] of worlds.entries()) {
             expect(holder(world)).toBe(1);
@@ -453,16 +454,25 @@ test("a player sets a cube down on another and every client sees the stack settl
     const support = (world: World) => scene(world).cubes[5]!;
     try {
         await session.advance(30);
-        for (const world of worlds)
-            setTransform(world, support(world), [9, 0.9, 14.6], [0, 0, 0, 1]);
-        await session.advance(40);
         const input = client(session.clients[0]!);
-        input.record(GRAB);
+        // Gripped at the middle of a face, a free cube hangs level beneath the grip.
+        input.record([0, 0, 0, -0.45, 0, 0, 1, 0]);
         await session.advance(60);
-        input.record([0, 0, -Math.PI / 2, 0, 0, 0, 1, 0]);
-        await session.advance(100);
+        const above = [0, 0, -Math.PI / 2, 0.15, 0, 0];
+        input.record([...above, 1, 0]);
+        await session.advance(360);
+        // A free joint: the center rests under the grabbed point, not beside it as a leveled cube's would.
+        for (const world of worlds) {
+            const [x, y, z] = pose(world).translation;
+            const { target } = world.get(scene(world).cubes[0]!, HeldCube)!;
+            expect(Math.hypot(x - target[0], z - target[2])).toBeLessThan(0.2);
+            expect(target[1] - y).toBeGreaterThan(0.35);
+        }
+        // The held cube hangs from the point 2 m along the aim; its support goes beneath that.
+        for (const world of worlds) setTransform(world, support(world), [9, 0.9, 15], [0, 0, 0, 1]);
+        await session.advance(40);
         for (const world of worlds) expect(holder(world)).toBe(1);
-        input.record([0, 0, -Math.PI / 2, 0, 0, 0, 2, 0]);
+        input.record([...above, 2, 0]);
         await session.advance(160);
         const authority = worlds[0]!;
         const settled = pose(authority).translation;
