@@ -89,3 +89,31 @@ test("sync fetches missing files, reuses only verified files, and names both has
         await rm(root, { recursive: true, force: true });
     }
 });
+
+test("sync asks again after a server error, gives up on the third, and never repeats a missing file", async () => {
+    const root = await mkdtemp(join(tmpdir(), "gltf-retry-"));
+    const bytes = "model bytes";
+    const sha256 = createHash("sha256").update(bytes).digest("hex");
+    const requests: Record<string, number> = { "/once.bin": 0, "/down.bin": 0, "/missing.bin": 0 };
+    const server = Bun.serve({
+        port: 0,
+        fetch(request) {
+            const { pathname } = new URL(request.url);
+            const count = ++requests[pathname]!;
+            if (pathname === "/missing.bin") return new Response(null, { status: 404 });
+            if (pathname === "/down.bin" || count === 1) return new Response(null, { status: 503 });
+            return new Response(bytes);
+        },
+    });
+    const sync = (path: string) => syncFiles([{ path, sha256 }], server.url, root, 0);
+    try {
+        await sync("once.bin");
+        expect(await readFile(join(root, "once.bin"), "utf8")).toBe(bytes);
+        await expect(sync("down.bin")).rejects.toThrow("down.bin: HTTP 503");
+        await expect(sync("missing.bin")).rejects.toThrow("missing.bin: HTTP 404");
+        expect(requests).toEqual({ "/once.bin": 2, "/down.bin": 3, "/missing.bin": 1 });
+    } finally {
+        server.stop(true);
+        await rm(root, { recursive: true, force: true });
+    }
+});

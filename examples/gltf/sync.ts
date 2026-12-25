@@ -17,11 +17,23 @@ function verify(file: AssetFile, bytes: Uint8Array): void {
         );
 }
 
+/** A server error is the host's and usually passes, so it is asked twice more; any other refusal is final. */
+async function download(file: AssetFile, url: URL, delay: number): Promise<Uint8Array> {
+    for (let attempt = 1; ; attempt++) {
+        const response = await fetch(url);
+        if (response.ok) return new Uint8Array(await response.arrayBuffer());
+        if (response.status < 500 || attempt === 3)
+            throw new Error(`${file.path}: HTTP ${response.status}`);
+        await new Promise((resolve) => setTimeout(resolve, attempt * delay));
+    }
+}
+
 /** Reuses only verified files; a mismatch in cached or fetched bytes fails without replacing the destination. */
 export async function syncFiles(
     files: readonly AssetFile[],
     source: URL,
     destination: string,
+    delay = 1000,
 ): Promise<void> {
     const unique = new Map<string, AssetFile>();
     for (const file of files) {
@@ -49,9 +61,7 @@ export async function syncFiles(
         if (url.protocol === "file:") {
             bytes = await readFile(url);
         } else {
-            const response = await fetch(url);
-            if (!response.ok) throw new Error(`${file.path}: HTTP ${response.status}`);
-            bytes = new Uint8Array(await response.arrayBuffer());
+            bytes = await download(file, url, delay);
         }
         verify(file, bytes);
         await mkdir(dirname(path), { recursive: true });
