@@ -8,6 +8,8 @@ import { expect, type Locator, type Page, test } from "playwright/test";
 import { type PreviewServer, preview } from "vite";
 
 test.use(pipelineWarnings);
+// A software adapter's frame costs by the pixel, so only a subject whose claim is a layout sets a larger size.
+test.use({ viewport: { width: 320, height: 180 } });
 
 const players = (page: Page) => page.locator("#players li");
 const action = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
