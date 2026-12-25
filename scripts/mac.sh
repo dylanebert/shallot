@@ -5,6 +5,9 @@ cd "$(dirname "$0")/.."
 # As hosted: scripts/test-hosts.ts picks the Mac's paths, and time limits catch hangs rather than slow work.
 export CI=true GITHUB_ACTIONS=true
 
+# Another checkout's Playwright deletes builds it does not use.
+bunx playwright install chromium webkit || exit 1
+
 status=0
 bun run test --path-ignore-patterns '**/*.gpu.test.ts' || status=1
 bun scripts/gpu-compile.oracle.ts || status=1
