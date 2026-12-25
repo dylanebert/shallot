@@ -258,6 +258,8 @@ for (const [mode, stage, failure] of cases) {
             if (stage === "running") {
                 expect(stdout).toContain(link);
                 expect(stdout).toContain(warning);
+                expect(stdout + stderr).not.toContain("Requesting new quick Tunnel");
+                expect(stdout + stderr).toContain("Stand-in connection problem");
             } else expect(stdout).not.toContain(link);
             for (const child of [build(), game(), tunnel()])
                 if (child) expect(() => process.kill(child.pid, 0)).toThrow();

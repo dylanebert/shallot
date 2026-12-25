@@ -112,7 +112,8 @@ export async function shareProject(
                 const found = tunnelLine.exec(line)?.[1];
                 if (found) url = new URL(found);
                 else if (url && line.includes("Registered tunnel connection")) link.resolve(url);
-                else console.error(line);
+                // Its routine log runs to dozens of lines and would bury the link.
+                else if (!/^\S+Z INF /.test(line)) console.error(line);
             }),
         );
         const publicUrl = await ready(
