@@ -667,8 +667,8 @@ for (const trial of ["personal", "CI"] as const) {
                 const rows = JSON.parse(fly(["machine", "list", "--app", name, "--json"], quiet));
                 expect(rows).toHaveLength(1);
                 expect(rows[0].config.guest.cpu_kind).toBe("shared");
-                expect(rows[0].config.guest.cpus).toBe(1);
-                expect(rows[0].config.guest.memory_mb).toBe(256);
+                expect(rows[0].config.guest.cpus).toBe(4);
+                expect(rows[0].config.guest.memory_mb).toBe(1024);
                 return rows[0];
             };
             const failures: unknown[] = [];

@@ -42,12 +42,14 @@ const args=process.argv.slice(2);
 if(path.basename(process.execPath).replace(/\\.exe$/, '')==='flyctl') {
 record({command:'fly '+args.join(' '), pending: JSON.parse(fs.readFileSync(path.join(process.env.FIXTURE_PROJECT,'package.json'))).shallot.publishServer});
 const state=JSON.parse(fs.readFileSync(path.join(root,'answers.json')));
-const inventory=${JSON.stringify(flyInventory).replaceAll("registry.fly.io/example:", "registry.fly.io/fixture-game:").replace('"repository":"example"', '"repository":"fixture-game"')}, deployed=!state.flyFail&&fs.existsSync('fly.toml');
+const inventory=${JSON.stringify(flyInventory).replaceAll("registry.fly.io/example:", "registry.fly.io/fixture-game:").replace('"repository":"example"', '"repository":"fixture-game"')}, deployed=!state.flyFail&&(state.flyMachine||fs.existsSync('fly.toml'));
 if(args[0]==='auth'&&args[1]==='whoami'&&state.flyLogin===false)process.exit(1);
 if(args[0]==='apps'&&args[1]==='list')console.log(JSON.stringify(state.flyCollision?[{Name:'fixture-game'}]:[]));
 else if(args[0]==='orgs')console.log('{"personal":"Personal"}');
 else if(args[0]==='machine'&&args[1]==='list'){
 if(state.hangMachineList)Bun.sleepSync(22000);
+const vm=fs.existsSync('fly.toml')&&Bun.TOML.parse(fs.readFileSync('fly.toml','utf8')).vm?.[0];
+if(vm)inventory.machine.config.guest={cpu_kind:'shared',cpus:Number(vm.size.match(/^shared-cpu-(\\d+)x$/)[1]),memory_mb:parseInt(vm.memory)};
 console.log(JSON.stringify(deployed?[inventory.machine]:[]));
 }
 else if(args[0]==='ips'&&args[1]==='list')console.log('[{"Type":"shared_v4"}]');
@@ -116,6 +118,7 @@ async function fixture() {
         flyFail: false,
         flyHostStatus: "ok",
         holdFly: false,
+        flyMachine: false,
         hangMachineList: false,
     };
     const save = () => writeFileSync(statePath, JSON.stringify(state));
@@ -351,6 +354,7 @@ test("Fly deploy precedes the client build, which receives the public endpoint",
         expect(server).toBeGreaterThan(-1);
         expect(client).toBeGreaterThan(server);
         expect(commands[server].command).toContain("--remote-only --ha=false");
+        expect(result.stderr).toContain("shared-cpu-4x with 1 GB, about $0.0122 per hour");
         expect(commands[client].endpoint).toBe("wss://fixture-game.fly.dev");
         expect(commands.findIndex((row) => row.command === "deploy")).toBeGreaterThan(client);
         writeFileSync(
@@ -370,6 +374,34 @@ test("Fly deploy precedes the client build, which receives the public endpoint",
         const saved = await f.run(undefined, true, false);
         expect(saved.stderr).toContain("recorded deploy failure");
         expect(f.commands().filter((row) => row.command.startsWith("fly deploy "))).toHaveLength(2);
+    } finally {
+        await f.close();
+    }
+});
+
+test("updating an app on a smaller Machine keeps its size and names the limit once on stderr", async () => {
+    const f = await fixture();
+    try {
+        writeFileSync(join(f.project, "server.ts"), "");
+        const publish = {
+            target: "cloudflare",
+            name: "fixture-game",
+            accountId: accountA,
+            server: { target: "fly", app: "fixture-game" },
+        };
+        writeFileSync(f.packagePath, JSON.stringify({ ...f.manifest, shallot: { publish } }));
+        f.state.flyCollision = true;
+        f.state.flyMachine = true;
+        f.state.fail = true;
+        f.save();
+        const result = await f.run(undefined, true, false);
+        expect(result.stderr.match(/Fly Machine.*/g)).toEqual([
+            expect.stringContaining("kept at shared-cpu-1x: it sustains 6.25% of a CPU core"),
+        ]);
+        expect(result.stdout).toBe("");
+        const fly = f.commands().filter((row) => row.command.startsWith("fly "));
+        expect(fly.filter((row) => row.command.startsWith("fly deploy "))).toHaveLength(1);
+        expect(fly.some((row) => row.command.startsWith("fly scale "))).toBe(false);
     } finally {
         await f.close();
     }

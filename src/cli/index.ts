@@ -92,8 +92,16 @@ const commandUsage = {
   server link carries the choice on later publishes. server.ts alone does not
   opt into hosting.
   Project Fly configuration is refused. The pinned, SHA-256-verified flyctl uses
-  Fly's remote builder; Docker is not needed. One shared-cpu-1x 256 MB Machine
-  auto-stops with no minimum running; shared IPv4 only.
+  Fly's remote builder; Docker is not needed. A new app gets one shared-cpu-4x 1 GB
+  Machine: about $0.0122 per hour while running, $8.78/month if never idle. It
+  auto-stops with no minimum running; shared IPv4 only. A 1 GB volume costs
+  $0.15/month even while stopped.
+  Outbound data can cost more than the Machine: four busy players can receive up
+  to about 550 KB/s, $0.04 per hour at $0.02/GB.
+  The size is then yours to change: publish updates a Machine of any shared or
+  performance size and keeps it. Resizing restarts the Machine.
+  Resize: "<flyctl>" scale vm <size> --app <app>
+  Sizes: "<flyctl>" platform vm-sizes
   Login: a saved Fly login or FLY_API_TOKEN. Without either, run fly auth login
   in a terminal; interactive publish offers login.
   More than one organization requires a terminal to choose one.

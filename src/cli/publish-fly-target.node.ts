@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
+import { afterAll, beforeAll, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -30,7 +30,9 @@ if(args[1]==='list'&&existsSync(join(root,'fail-'+args[0]))){console.error('reco
 if(args[0]==='auth'&&args[1]==='whoami'&&readFileSync(join(root,'login'),'utf8')==='missing')process.exit(1);
 if(args[0]==='apps'&&args[1]==='list')console.log(JSON.stringify([{Name:'occupied'}]));
 else if(args[0]==='machine'&&args[1]==='list'){
-const rows=readFileSync(join(root,'machines.json'),'utf8');
+let rows=readFileSync(join(root,'machines.json'),'utf8');
+const vm=existsSync('fly.toml')&&!existsSync(join(root,'ignore-vm'))&&Bun.TOML.parse(readFileSync('fly.toml','utf8')).vm?.[0];
+if(vm)rows=rows.replaceAll(${JSON.stringify(JSON.stringify(guest))},JSON.stringify({cpu_kind:'shared',cpus:Number(/^shared-cpu-(\\d+)x$/.exec(vm.size)[1]),memory_mb:parseInt(vm.memory)}));
 console.log(existsSync('fly.toml')?rows.replaceAll(${JSON.stringify(machine.config.image)},deployedImage).replaceAll('"repository":"example"','"repository":"'+app+'"'):rows);
 }
 else if(args[0]==='ips'&&args[1]==='list')console.log(readFileSync(join(root,'ips.json'),'utf8'));
@@ -121,27 +123,70 @@ test("an authorized existing app inside the envelope deploys without allocating 
     }
 });
 
+async function capturePublish(app: string, authorized: boolean) {
+    const work = mkdtempSync(join(tmpdir(), "shallot-fly-size-"));
+    const stderr = spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+        await deployFlyServer(root, work, { target: "fly", app }, false, authorized, ask, cli);
+        return {
+            config: Bun.TOML.parse(readFileSync(join(work, "fly.toml"), "utf8")) as {
+                vm?: { size: string; memory: string }[];
+            },
+            printed: stderr.mock.calls.map(([text]) => String(text)).join(""),
+        };
+    } finally {
+        stderr.mockRestore();
+        await removeTestDirectory(work);
+    }
+}
+
+test("a new app gets the default Machine and prints its cost before deploying", async () => {
+    const { config, printed } = await capturePublish("scratch-app", false);
+    expect(config.vm).toEqual([{ size: "shared-cpu-4x", memory: "1024mb" }]);
+    expect(printed).toContain("shared-cpu-4x with 1 GB, about $0.0122 per hour");
+    expect(printed).toContain("$8.78/month if never idle");
+    expect(printed).toContain("up to about 550 KB/s");
+    expect(printed).not.toContain("kept at");
+});
+
+// The post-deploy check compares the Machine with the size read before the deploy.
+test.each([
+    ["shared", 1, 256, "6.25%"],
+    ["shared", 1, 2048, "6.25%"],
+    ["shared", 2, 512, "12.5%"],
+    ["shared", 4, 1024, undefined],
+    ["shared", 8, 2048, undefined],
+    ["performance", 1, 2048, undefined],
+    ["performance", 16, 131072, undefined],
+] as const)(
+    "an update keeps a %s Machine with %d CPUs and %d MB",
+    async (kind, cpus, memory, share) => {
+        const size = { ["cpu_kind"]: kind, cpus, ["memory_mb"]: memory };
+        writeFileSync(
+            join(root, "machines.json"),
+            JSON.stringify([{ ...machine, config: { ...machine.config, guest: size } }]),
+        );
+        try {
+            const { config, printed } = await capturePublish("occupied", true);
+            expect(config.vm).toBeUndefined();
+            expect(printed).toBe(
+                share
+                    ? `Fly Machine kept at shared-cpu-${cpus}x: it sustains ${share} of a CPU core, so a busy game may stutter once its burst is spent. Resize: "${cli}" scale vm shared-cpu-4x --app occupied\n`
+                    : "",
+            );
+        } finally {
+            writeFileSync(join(root, "machines.json"), JSON.stringify(machines));
+        }
+    },
+);
+
 for (const [label, inventory, addresses, reason, inspect] of [
     ["zero Machines", [], ips, "missing Machine", "machine list"],
     [
-        "dedicated CPU",
-        [{ ...machines[0], config: { guest: { ...guest, ["cpu_kind"]: "performance" } } }],
+        "unknown CPU kind",
+        [{ ...machines[0], config: { guest: { ...guest, ["cpu_kind"]: "other" } } }],
         ips,
-        'config.guest.cpu_kind: expected "shared", got "performance"',
-        "machine list",
-    ],
-    [
-        "extra CPU",
-        [{ ...machines[0], config: { guest: { ...guest, cpus: 2 } } }],
-        ips,
-        "config.guest.cpus: expected 1, got 2",
-        "machine list",
-    ],
-    [
-        "extra memory",
-        [{ ...machines[0], config: { guest: { ...guest, ["memory_mb"]: 512 } } }],
-        ips,
-        "config.guest.memory_mb: expected 256, got 512",
+        'config.guest.cpu_kind: expected "shared", got "other"',
         "machine list",
     ],
     [
@@ -417,7 +462,7 @@ test.each([
             ...machines[0],
             config: { ...machines[0]!.config, guest: { ...guest, ["memory_mb"]: 512 } },
         },
-        "config.guest.memory_mb: expected 256, got 512",
+        "config.guest.cpus: expected 4, got 1",
         "$3.69/month",
         `machine destroy ${machines[0]!.id}`,
     ],
@@ -452,13 +497,13 @@ test.each([
     ["auto_destroy", true],
     ["future_provider_field", 42],
 ] as const)("successful deploy refuses added Machine config field %s", async (field, value) => {
-    const work = mkdtempSync(join(tmpdir(), "shallot-fly-config-difference-"));
     writeFileSync(
         join(root, "machines.json"),
         JSON.stringify([{ ...machines[0], config: { ...machines[0]!.config, [field]: value } }]),
     );
     try {
         for (const app of ["scratch-app", "occupied"]) {
+            const work = mkdtempSync(join(tmpdir(), "shallot-fly-config-difference-"));
             const deployed = deployFlyServer(
                 root,
                 work,
@@ -471,12 +516,14 @@ test.each([
             await expect(deployed).rejects.toThrow(
                 `${machine.id}: machine.config.${field}: expected absent, got ${value}`,
             );
-            await expect(deployed).rejects.toThrow(`${machine.id}: about $2.19/month`);
+            await expect(deployed).rejects.toThrow(
+                `${machine.id}: about ${app === "occupied" ? "$2.19" : "$8.78"}/month`,
+            );
             await expect(deployed).rejects.toThrow(`machine destroy ${machine.id} --app ${app}`);
+            await removeTestDirectory(work);
         }
     } finally {
         writeFileSync(join(root, "machines.json"), JSON.stringify(machines));
-        await removeTestDirectory(work);
     }
 });
 
@@ -744,7 +791,7 @@ test.each([
             );
             expect(error).toContain(`${kind === "machine" ? "Machine" : "volume"} count unknown`);
             expect(error).toContain(`${volume.id}: $0.15/month`);
-            if (rows[0] !== null) expect(error).toContain(`${machines[0]!.id}: about $2.19/month`);
+            if (rows[0] !== null) expect(error).toContain(`${machines[0]!.id}: about $8.78/month`);
             expect(error).not.toContain("$-0.15");
             expect(error).not.toContain("destroy arbitrary-token");
         } finally {
@@ -771,8 +818,8 @@ test("a Fly deploy that leaves two Machines names both and the always-on cost", 
             cli,
         );
         await expect(deployed).rejects.toThrow("2 Machines");
-        await expect(deployed).rejects.toThrow("7591857c12836d: about $2.19/month");
-        await expect(deployed).rejects.toThrow("7591857c12836e: about $2.19/month");
+        await expect(deployed).rejects.toThrow("7591857c12836d: about $8.78/month");
+        await expect(deployed).rejects.toThrow("7591857c12836e: about $8.78/month");
         await expect(deployed).rejects.toThrow("machine destroy 7591857c12836d --app scratch-app");
         await expect(deployed).rejects.toThrow("machine destroy 7591857c12836e --app scratch-app");
     } finally {

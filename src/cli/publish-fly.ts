@@ -13,6 +13,7 @@ import { writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { extractZip } from "./publish-itch";
+import { publishProgress } from "./publish-output";
 
 export interface FlyLink {
     target: "fly";
@@ -24,13 +25,41 @@ const volumeName = "shallot_data";
 const volumeSize = 1;
 const dataPath = "/data";
 const serverPort = 8080;
-const machineMemory = 256;
+/** A new app's Machine: the smallest Fly size that holds the multiplayer example at 60 ticks a second
+ * with four active players. An existing Machine keeps its own size. */
+const defaultGuest = { ["cpu_kind"]: "shared", cpus: 4, ["memory_mb"]: 1024 };
 const connectionLimit = 20;
 const stopSignal = "SIGTERM";
 const volumeUSDPerGBMonth = 0.15;
+// https://fly.io/pricing in iad: a shared vCPU's monthly price includes 256 MB; more memory is billed per GB.
+const sharedCPUUSDPerMonth = 2.194;
+const sharedCPUMemory = 256;
+const memoryUSDPerGBMonth = 6;
+const defaultMachineUSDPerHour = 0.0122;
+// https://fly.io/docs/machines/cpu-performance: a shared vCPU sustains 5 ms of every 80.
+const sharedCPUPercent = 6.25;
 
 function volumeMonthlyCost(size: number): string {
     return `$${(size * volumeUSDPerGBMonth).toFixed(2)}/month`;
+}
+
+type SharedGuest = Record<"cpus" | "memory_mb", number>;
+
+function sharedMachineMonthlyCost({ cpus, memory_mb: memory }: SharedGuest): string {
+    const extraMemory = (memory - cpus * sharedCPUMemory) / 1024;
+    return `$${(cpus * sharedCPUUSDPerMonth + extraMemory * memoryUSDPerGBMonth).toFixed(2)}/month`;
+}
+
+/** What a new app's Machine costs, printed before publish creates it. */
+export function flyMachineCost(): string {
+    const { cpus, memory_mb: memory } = defaultGuest;
+    return `Fly Machine: shared-cpu-${cpus}x with ${memory / 1024} GB, about $${defaultMachineUSDPerHour} per hour while running, ${sharedMachineMonthlyCost(defaultGuest)} if never idle. It stops when no one is connected.
+Outbound data can cost more than the Machine: four busy players can receive up to about 550 KB/s, $0.04 per hour at $0.02/GB.`;
+}
+
+function smallMachineNotice(cli: string, app: string, guest: MachineGuest): string | undefined {
+    if (guest.cpu_kind !== "shared" || guest.cpus >= defaultGuest.cpus) return;
+    return `Fly Machine kept at shared-cpu-${guest.cpus}x: it sustains ${guest.cpus * sharedCPUPercent}% of a CPU core, so a busy game may stutter once its burst is spent. Resize: "${cli}" scale vm shared-cpu-${defaultGuest.cpus}x --app ${app}`;
 }
 
 export const FLY_VERSION = "0.5.12";
@@ -226,8 +255,27 @@ function readFlyInventory(cli: string, work: string, app: string) {
     return { volumes, machines, errors };
 }
 
-function singleSharedCPU(guest: Record<string, unknown> | undefined): boolean {
-    return guest?.cpu_kind === "shared" && guest.cpus === 1 && !guest.gpus && !guest.gpu_kind;
+type MachineGuest = typeof defaultGuest;
+
+function isSharedGuest(guest: Record<string, unknown> | undefined): guest is SharedGuest {
+    return (
+        guest?.cpu_kind === "shared" &&
+        typeof guest.cpus === "number" &&
+        typeof guest.memory_mb === "number" &&
+        guest.memory_mb >= guest.cpus * sharedCPUMemory &&
+        !guest.gpus &&
+        !guest.gpu_kind
+    );
+}
+
+/** The size an existing Machine keeps: any CPU size Fly runs, without a GPU. */
+function keptGuest(machine: FlyMachine | undefined): MachineGuest {
+    const guest = { ...defaultGuest, ...machine?.config?.guest };
+    return {
+        ["cpu_kind"]: guest.cpu_kind === "performance" ? "performance" : "shared",
+        cpus: guest.cpus,
+        ["memory_mb"]: guest.memory_mb,
+    };
 }
 
 function refuseFlyInventory(
@@ -256,13 +304,9 @@ function refuseFlyInventory(
     }
     for (const machine of machines.rows) {
         const guest = machine.config?.guest;
-        const memory = guest?.memory_mb;
         const cost =
-            machine.region === flyRegion &&
-            singleSharedCPU(guest) &&
-            typeof memory === "number" &&
-            memory >= machineMemory
-                ? `about $${(2.19 + ((memory - machineMemory) * 6) / 1024).toFixed(2)}/month if running continuously, plus storage and transfer`
+            machine.region === flyRegion && isSharedGuest(guest)
+                ? `about ${sharedMachineMonthlyCost(guest)} if running continuously, plus storage and transfer`
                 : "monthly compute depends on size, region and uptime; estimate at https://fly.io/calculator/";
         report.push(resource(machine.id, "machine", cost));
     }
@@ -330,7 +374,7 @@ function compareFlyFields(
 }
 
 // Machine config emitted by Fly Launch for flyConfig with the pinned flyctl.
-function canonicalFlyMachine(volume: FlyVolume) {
+function canonicalFlyMachine(volume: FlyVolume, guest: MachineGuest) {
     return {
         env: {
             FLY_PROCESS_GROUP: "app",
@@ -339,7 +383,7 @@ function canonicalFlyMachine(volume: FlyVolume) {
             SHALLOT_DATA_DIR: dataPath,
         },
         init: {},
-        guest: { ["cpu_kind"]: "shared", cpus: 1, ["memory_mb"]: machineMemory },
+        guest,
         metadata: { ["fly_platform_version"]: "v2", ["fly_process_group"]: "app" },
         mounts: [
             {
@@ -425,18 +469,22 @@ function compareFlyImage(
 // flyctl 0.5.12 uses fly-go 0.12.1's Machine states. Proxy autostart wakes stopped or suspended Machines.
 const routableMachineStates = ["started", "stopped", "suspended"];
 
+/** Returns the existing Machine's size, or undefined while an interrupted first publish has none. */
 function verifyFlyEnvelope(
     cli: string,
     work: string,
     app: string,
-    gate: { phase: "before deploy"; pending?: boolean } | { phase: "after deploy"; tag?: string },
-): boolean {
+    gate:
+        | { phase: "before deploy"; pending?: boolean }
+        | { phase: "after deploy"; guest: MachineGuest; tag?: string },
+): MachineGuest | undefined {
     const inventory = readFlyInventory(cli, work, app);
     const { machines, volumes } = inventory;
     const initializing = gate.phase === "before deploy" && !!gate.pending && machines.count === 0;
     const differences: string[] = [];
     const machine = machines.rows[0];
     const volume = volumes.rows[0];
+    const guest = gate.phase === "after deploy" ? gate.guest : keptGuest(machine);
     if (machines.count === 1 && machine) {
         const report = (difference: string) => differences.push(`${machine.id}: ${difference}`);
         if (!routableMachineStates.includes(machine.state ?? ""))
@@ -451,7 +499,7 @@ function verifyFlyEnvelope(
                     region: flyRegion,
                     ["host_status"]: "ok",
                     cordoned: false,
-                    config: canonicalFlyMachine(volume),
+                    config: canonicalFlyMachine(volume, guest),
                 },
                 { ...fields, config: config && settings },
                 "machine",
@@ -472,7 +520,7 @@ function verifyFlyEnvelope(
         differences.length
     )
         refuseFlyInventory(cli, app, inventory, gate.phase, differences);
-    return initializing;
+    return initializing ? undefined : guest;
 }
 
 export async function deployFlyServer(
@@ -508,6 +556,7 @@ export async function deployFlyServer(
             `Fly app "${link.app}" already exists; refusing a first link. A hand-written server link authorizes updating it.`,
         );
     let needsSharedIP = !exists;
+    let kept: MachineGuest | undefined;
     if (exists) {
         const ipArgs = ["ips", "list", "--app", link.app, "--json"];
         const refuse = (reason: string, args: string[]): never => {
@@ -515,7 +564,7 @@ export async function deployFlyServer(
                 `Fly app "${link.app}" is outside publish's spend envelope: ${reason}. Inspect with "${cli}" ${args.join(" ")}. Publish did not change the app.`,
             );
         };
-        const initializing = verifyFlyEnvelope(cli, work, link.app, {
+        kept = verifyFlyEnvelope(cli, work, link.app, {
             phase: "before deploy",
             pending: recovery?.pending,
         });
@@ -528,11 +577,13 @@ export async function deployFlyServer(
                 ipArgs,
             );
         const shared = ips.filter((ip) => ip?.Type === "shared_v4").length;
-        needsSharedIP = !!initializing && shared === 0;
+        needsSharedIP = !kept && shared === 0;
         if (!needsSharedIP && shared !== 1)
             refuse("IP inventory must contain one shared IPv4", ipArgs);
     }
-    await buildFlyServer(project, work, link.app);
+    await buildFlyServer(project, work, link.app, !!kept);
+    const notice = kept ? smallMachineNotice(cli, link.app, kept) : flyMachineCost();
+    if (notice) publishProgress(notice);
     if (!exists) {
         const orgs = flyOrganizations(runFly(cli, ["orgs", "list", "--json"], work).stdout);
         if (orgs.length > 1 && !interactive)
@@ -568,7 +619,11 @@ export async function deployFlyServer(
         deployFailure = error;
     }
     try {
-        verifyFlyEnvelope(cli, work, link.app, { phase: "after deploy", tag });
+        verifyFlyEnvelope(cli, work, link.app, {
+            phase: "after deploy",
+            guest: kept ?? defaultGuest,
+            tag,
+        });
     } catch (error) {
         if (deployFailure)
             throw new Error(`${String(deployFailure)}\n${String(error)}`, { cause: deployFailure });
@@ -581,6 +636,7 @@ export async function buildFlyServer(
     project: string,
     directory: string,
     app: string,
+    keepMachine = false,
 ): Promise<void> {
     function bun(args: string[]): string {
         const result = spawnSync("bun", args, {
@@ -606,10 +662,17 @@ export async function buildFlyServer(
         join(directory, "Dockerfile"),
         `FROM oven/bun:${version}\nWORKDIR /app\nCOPY server.js .\nCMD ["bun", "server.js"]\n`,
     );
-    await writeFile(join(directory, "fly.toml"), flyConfig(app));
+    await writeFile(join(directory, "fly.toml"), flyConfig(app, keepMachine));
 }
 
-export function flyConfig(app: string): string {
+/** Without a [[vm]] section, flyctl deploys to an existing Machine at the size it has. */
+export function flyConfig(app: string, keepMachine = false): string {
+    const vm = keepMachine
+        ? ""
+        : `[[vm]]
+  size = "shared-cpu-${defaultGuest.cpus}x"
+  memory = "${defaultGuest.memory_mb}mb"
+`;
     return `app = ${JSON.stringify(app)}
 primary_region = "${flyRegion}"
 kill_signal = "${stopSignal}"
@@ -630,10 +693,7 @@ kill_signal = "${stopSignal}"
 [http_service.concurrency]
   type = "connections"
   soft_limit = ${connectionLimit}
-[[vm]]
-  size = "shared-cpu-1x"
-  memory = "${machineMemory}mb"
-[[restart]]
+${vm}[[restart]]
   policy = "never"
 `;
 }

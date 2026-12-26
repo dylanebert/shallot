@@ -1,6 +1,6 @@
 # Migrating to 0.11
 
-Start with the compiler errors in your app. Search this guide for the old symbol or behavior. If you are already on 0.10.5 or 0.11.0-next.0, see the [orbit turn](#orbit-turns-by-a-share-of-the-viewport) and [manually built input and time values](#manually-built-input-and-time-values) for 0.11.0-next.1. If you are on 0.11.0-next.1, see [Fly publish requires a persistent volume](#fly-publish-requires-a-persistent-volume), [Multiplayer](#multiplayer) and the `entities` field of a hand-built `View` under [camera preparation](#camera-preparation-precedes-frame-setup) for 0.11.0-next.2. If you are on 0.11.0-next.2, see the `baseColor` field of a hand-built `View` under [camera preparation](#camera-preparation-precedes-frame-setup) and the `PhaseRenderer.prepass` target layouts under [renderer bindings and prepass targets](#renderer-bindings-and-prepass-targets) for 0.11.0-next.3. If you are on 0.11.0-next.4 or earlier, see [Effect stack replaces vignette](#effect-stack-replaces-vignette) for 0.11.0-next.5. The other entries cover changes already shipped in 0.10.x. For the engine's layers and extension rules, see [CONTRIBUTING.md](CONTRIBUTING.md).
+Start with the compiler errors in your app. Search this guide for the old symbol or behavior. If you are already on 0.10.5 or 0.11.0-next.0, see the [orbit turn](#orbit-turns-by-a-share-of-the-viewport) and [manually built input and time values](#manually-built-input-and-time-values) for 0.11.0-next.1. If you are on 0.11.0-next.1, see [Fly publish requires a persistent volume](#fly-publish-requires-a-persistent-volume), [Multiplayer](#multiplayer) and the `entities` field of a hand-built `View` under [camera preparation](#camera-preparation-precedes-frame-setup) for 0.11.0-next.2. If you are on 0.11.0-next.2, see the `baseColor` field of a hand-built `View` under [camera preparation](#camera-preparation-precedes-frame-setup) and the `PhaseRenderer.prepass` target layouts under [renderer bindings and prepass targets](#renderer-bindings-and-prepass-targets) for 0.11.0-next.3. If you are on 0.11.0-next.4 or earlier, see [Effect stack replaces vignette](#effect-stack-replaces-vignette) and [Fly publish keeps the Machine's size](#fly-publish-keeps-the-machines-size) for 0.11.0-next.5. The other entries cover changes already shipped in 0.10.x. For the engine's layers and extension rules, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Code fragments assume an owning `world`, an existing entity `eid`, and the imports named in the surrounding text.
 
@@ -17,6 +17,10 @@ Remove the deprecated `@dylanebert/shallot-gltf` dependency (`bun remove @dylane
 ### Fly publish requires a persistent volume
 
 Publish no longer updates a linked Fly app without one 1 GB `shallot_data` volume attached at `/data` in `iad`. Back up any records on the old Machine. To publish to a fresh app, set `shallot.publish.server.app` in `package.json` to an unused name and publish again. Write records under `process.env.SHALLOT_DATA_DIR` and restore any old records separately. Publish does not change or delete the old app.
+
+### Fly publish keeps the Machine's size
+
+A new Fly app now gets a `shared-cpu-4x` Machine with 1 GB, about $8.78 a month if never idle, instead of `shared-cpu-1x` with 256 MB. An app you already published keeps its size and price, and publish names the limit when that size is smaller than the default. Four active players in the multiplayer example need the new default. To resize, run `"<flyctl>" scale vm shared-cpu-4x --app <app>` with the Fly CLI path publish prints; publish no longer refuses a resized Machine.
 
 ## Multiplayer
 
