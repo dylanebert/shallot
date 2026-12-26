@@ -516,8 +516,10 @@ export class ClientPrediction {
             number,
             { translation: readonly number[]; rotation: readonly number[] }
         >();
-        for (const eid of this.world.query([PredictionTarget, GlobalTransform]))
-            if (this.predicted(eid)) displayed.set(eid, this._renderPose(eid));
+        // The first server state is where things are, not a correction to a prediction.
+        if (this._hasConfirmed)
+            for (const eid of this.world.query([PredictionTarget, GlobalTransform]))
+                if (this.predicted(eid)) displayed.set(eid, this._renderPose(eid));
         const head = Math.max(tick, this.world.time.fixedTick);
         const history = this._history.get(tick);
         if (history) {

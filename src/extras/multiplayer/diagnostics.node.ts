@@ -123,10 +123,7 @@ test("correction diagnostics measure the largest applied translation and shortes
     try {
         const remote = a.world.create(),
             local = b.world.create();
-        a.world.add(remote, GlobalTransform, {
-            translation: [3, 4, 0],
-            rotation: [0, 0, Math.SQRT1_2, Math.SQRT1_2],
-        });
+        a.world.add(remote, GlobalTransform);
         a.world.add(remote, Replicate);
         b.world.add(local, GlobalTransform);
         b.world.add(local, PredictionTarget);
@@ -146,6 +143,14 @@ test("correction diagnostics measure the largest applied translation and shortes
             link.a,
         );
         sender.record(0);
+        sender.flush();
+        prediction.receiver.flush();
+        // The first state is no correction; the second moves what the client has shown.
+        expect(b.world.has(local, VisualCorrection)).toBe(false);
+        const moved = a.world.storage(GlobalTransform);
+        moved.translation.set(remote, 3, 4, 0);
+        moved.rotation.set(remote, 0, 0, Math.SQRT1_2, Math.SQRT1_2);
+        sender.record(1);
         sender.flush();
         prediction.receiver.flush();
         expect(row(b.world, "network/correction_translation").value()).toBeCloseTo(5, 5);
