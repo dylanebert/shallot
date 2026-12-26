@@ -1,16 +1,9 @@
 # Prebuilt shallot-native shell release pipeline.
 #
-# This is the repo's first CI. It produces the prebuilt binary archives that `shallot build --target`
-# downloads when available (stage B's `tryPrebuilt` in src/native/prebuilt.ts), falling back to lazy compile on
-# any miss. One `shallot-native-<triple>-<mode>.tar.gz` per matrix cell, plus a top-level `SHA256SUMS`
-# covering all six.
-#
-# TRIGGER ASYMMETRY — the dry run's whole safety property:
-#   • push to tag v*  → builds, assembles, AND attaches archives + SHA256SUMS to the GitHub Release.
-#   • workflow_dispatch → builds and assembles the SAME archives, but uploads them as RUN ARTIFACTS
-#     only. A dispatch run MUST NOT create, mutate, or upload to any release. The release-upload
-#     step requires both a push event and a release tag ref, so dispatch at a branch or tag
-#     cannot publish.
+# Pushed v* tags publish the four Linux and Windows archives and SHA256SUMS.
+# After the tag run, scripts/release-mac-shells.sh adds both Apple Silicon archives and
+# updates SHA256SUMS. Until then, Shallot can compile the Mac shell on demand.
+# Manual dispatch builds all six as run artifacts only, even when dispatched at a tag.
 
 name: release
 
@@ -50,41 +43,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        runner: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["ubuntu-latest","windows-latest","macos-15"]' || '["ubuntu-latest","windows-latest"]') }}
+        mode: [system, portable]
         include:
-          # ubuntu → linux (x86_64-unknown-linux-gnu)
-          - target: x86_64-unknown-linux-gnu
-            runner: ubuntu-latest
-            mode: system
-            binary: shallot-native
-            archive: shallot-native-x86_64-unknown-linux-gnu-system.tar.gz
-          - target: x86_64-unknown-linux-gnu
-            runner: ubuntu-latest
-            mode: portable
-            binary: shallot-native
-            archive: shallot-native-x86_64-unknown-linux-gnu-portable.tar.gz
-          # windows → windows (x86_64-pc-windows-msvc)
-          - target: x86_64-pc-windows-msvc
-            runner: windows-latest
-            mode: system
-            binary: shallot-native.exe
-            archive: shallot-native-x86_64-pc-windows-msvc-system.tar.gz
-          - target: x86_64-pc-windows-msvc
-            runner: windows-latest
-            mode: portable
-            binary: shallot-native.exe
-            archive: shallot-native-x86_64-pc-windows-msvc-portable.tar.gz
-          # macos-15 (Apple Silicon) → mac (aarch64-apple-darwin)
-          - target: aarch64-apple-darwin
-            runner: macos-15
-            mode: system
-            binary: shallot-native
-            archive: shallot-native-aarch64-apple-darwin-system.tar.gz
-          - target: aarch64-apple-darwin
-            runner: macos-15
-            mode: portable
-            binary: shallot-native
-            archive: shallot-native-aarch64-apple-darwin-portable.tar.gz
+          - runner: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+          - runner: windows-latest
+            target: x86_64-pc-windows-msvc
     runs-on: ${{ matrix.runner }}
+    env:
+      TARGET: ${{ matrix.target || 'aarch64-apple-darwin' }}
+      ARCHIVE: shallot-native-${{ matrix.target || 'aarch64-apple-darwin' }}-${{ matrix.mode }}.tar.gz
     steps:
       # First-party actions on major tags, deliberately (see comment at top of file).
       - uses: actions/checkout@v7
@@ -92,7 +61,7 @@ jobs:
       # GitHub runners ship rustup + a stable Rust toolchain preinstalled; only the cross-compile
       # target may need adding. No third-party rust setup action.
       - name: Add Rust target
-        run: rustup target add ${{ matrix.target }}
+        run: rustup target add "$TARGET"
 
       # D2/D3 fix: the Linux system build (wry → WebKitGTK) needs glib/GTK dev headers discoverable
       # by pkg-config, and the Linux portable build (CEF) needs X11 dev headers to link -lX11. The
@@ -116,9 +85,9 @@ jobs:
           SHALLOT_ASSETS: disk
         run: |
           if [ "${{ matrix.mode }}" = "portable" ]; then
-            cargo build --release --target-dir target --target ${{ matrix.target }} --no-default-features --features portable --message-format=json-render-diagnostics > ../../cargo-messages.json
+            cargo build --release --target-dir target --target "$TARGET" --no-default-features --features portable --message-format=json-render-diagnostics > ../../cargo-messages.json
           else
-            cargo build --release --target-dir target --target ${{ matrix.target }} --message-format=json-render-diagnostics > ../../cargo-messages.json
+            cargo build --release --target-dir target --target "$TARGET" --message-format=json-render-diagnostics > ../../cargo-messages.json
           fi
 
       # Assemble the archive per the pinned contract:
@@ -128,20 +97,18 @@ jobs:
       # The selected Cargo build-script result names the CEF runtime, including on cache hits.
       - name: Assemble archive
         env:
-          TARGET: ${{ matrix.target }}
           MODE: ${{ matrix.mode }}
-          BINARY: ${{ matrix.binary }}
-          ARCHIVE: ${{ matrix.archive }}
+          BINARY: ${{ runner.os == 'Windows' && 'shallot-native.exe' || 'shallot-native' }}
         run: bash scripts/assemble-native-archive.sh
 
       # Always upload as a run artifact — both tag and dispatch runs do this.
       - name: Upload archive artifact
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ matrix.archive }}
-          path: ${{ matrix.archive }}
+          name: ${{ env.ARCHIVE }}
+          path: ${{ env.ARCHIVE }}
 
-  # Final job: collect all six archives, generate SHA256SUMS, and (tag only) attach to the release.
+  # Collect this run's archives and checksums; only tag runs publish.
   checksums:
     timeout-minutes: 10
     needs: build
@@ -149,7 +116,11 @@ jobs:
     permissions:
       contents: write # needed only by the tag-gated release-upload step below
     steps:
-      # First-party actions on major tags, deliberately (see comment at top of file).
+      - uses: actions/checkout@v7
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        with:
+          persist-credentials: false
+
       - uses: actions/download-artifact@v8
         with:
           path: archives
@@ -178,10 +149,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          if gh release view "${{ github.ref_name }}" > /dev/null 2>&1; then
-            gh release upload "${{ github.ref_name }}" --clobber \
-              archives/shallot-native-*.tar.gz \
-              SHA256SUMS
+          if gh release view "$RELEASE_TAG" > /dev/null 2>&1; then
+            bash scripts/publish-native-archives.sh "$RELEASE_TAG" archives/shallot-native-*.tar.gz
           else
             gh api "repos/$GH_REPO/contents/CHANGELOG.md" \
               -H 'Accept: application/vnd.github.raw+json' \

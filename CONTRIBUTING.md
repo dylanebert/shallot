@@ -428,7 +428,8 @@ Examples are the outer loop: a user's problem exposes a missing mechanism, and t
 - Removals and reshapes strip unusable code; rebuilding and additive or hardening work follow the settled engine, not each intermediate state
 - Bun's name and version identity can silently defeat staging or restoring a tarball with a published version
 - `main` carries the next unpublished version; the commit after publishing advances it, and a commit is not a release
-- Publishing happens from a commit whose `package.json` contains that version, with one `v<version>` tag; the tag runs [release.yml](.github/workflows/release.yml) to create the GitHub Release and native archives, not to publish npm
+- Push one `v<version>` tag from the commit with that `package.json` version. [release.yml](.github/workflows/release.yml) creates the GitHub Release with the four Linux and Windows shell archives; it does not publish npm. Manual dispatch builds all six archives as run artifacts without publishing
+- On Apple Silicon, check out the tag in a clean tree. Run `bash scripts/release-mac-shells.sh build v<version> /absolute/output` to build and inspect both Mac archives without publishing. After the tag run succeeds, run `bash scripts/release-mac-shells.sh upload v<version> /absolute/output` with authenticated `gh` to attach the Mac archives and regenerate `SHA256SUMS` for all six. Do not overlap the upload with a rerun of the tag workflow. Retries keep existing archives and checksum their published bytes
 - Stable: `bun publish`, npm `latest`, GitHub Latest. Prerelease: `bun publish --tag next`, GitHub Pre-release
 - A release line keeps one prerelease identifier; identifiers sort alphabetically
 - A module, example or tool retires by tagging its last commit `archive/<name>`, then deleting it in a commit naming the failure; there is no archive directory
