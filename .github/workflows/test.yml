@@ -64,6 +64,12 @@ jobs:
       - name: install dependencies
         id: install
         run: bun install --frozen-lockfile
+      - uses: actions/cache@v5
+        with:
+          path: examples/gltf/public/assets
+          key: gltf-assets-${{ hashFiles('examples/gltf/assets.json') }}
+      - name: sync glTF assets
+        run: bun examples/gltf/sync.ts
       - name: Type check
         run: bun check
       # Svelte consumers check shipped source with TypeScript 6, which rejected what bun check passed (0.10.3, 769a045a).
@@ -143,6 +149,12 @@ jobs:
         with:
           bun-version-file: .bun-version
       - run: bun install --frozen-lockfile
+      - uses: actions/cache@v5
+        with:
+          path: examples/gltf/public/assets
+          key: gltf-assets-${{ hashFiles('examples/gltf/assets.json') }}
+      - name: sync glTF assets
+        run: bun examples/gltf/sync.ts
       - name: Run Bun as node.exe
         if: matrix.os == 'windows-latest'
         shell: pwsh
@@ -238,6 +250,14 @@ jobs:
           key: gltf-assets-${{ hashFiles('examples/gltf/assets.json') }}
       - name: sync glTF assets
         run: bun examples/gltf/sync.ts
+      # raw.githubusercontent.com answers 503 for minutes at a time, so tests read what an earlier run fetched.
+      - uses: actions/cache@v5
+        with:
+          path: |
+            test-results/basisu-assets
+            test-results/draco-assets
+            test-results/draco-oracle
+          key: codec-assets-${{ runner.os }}-${{ matrix.shard }}-${{ hashFiles('crates/basisu/tests/records/inputs.json', 'crates/draco/tests/records/inputs.json', 'src/extras/gltf/draco-import.node.ts') }}
       - name: install Playwright Chromium
         run: bunx playwright install --with-deps chromium
       - name: fetch the pinned butler
@@ -325,6 +345,20 @@ jobs:
         with:
           node-version-file: .node-version
       - run: bun install --frozen-lockfile
+      - uses: actions/cache@v5
+        with:
+          path: examples/gltf/public/assets
+          key: gltf-assets-${{ hashFiles('examples/gltf/assets.json') }}
+      - name: sync glTF assets
+        run: bun examples/gltf/sync.ts
+      # raw.githubusercontent.com answers 503 for minutes at a time, so tests read what an earlier run fetched.
+      - uses: actions/cache@v5
+        with:
+          path: |
+            test-results/basisu-assets
+            test-results/draco-assets
+            test-results/draco-oracle
+          key: codec-assets-${{ runner.os }}-${{ matrix.shard }}-${{ hashFiles('crates/basisu/tests/records/inputs.json', 'crates/draco/tests/records/inputs.json', 'src/extras/gltf/draco-import.node.ts') }}
       - name: install Playwright Chromium
         run: bunx playwright install --with-deps chromium
       - name: fetch locked crates
