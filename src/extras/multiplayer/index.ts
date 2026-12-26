@@ -47,6 +47,7 @@ export {
     ROOM_AUTH_REFUSED_CLOSE_CODE,
     ROOMS_LIST_HEADER,
     ROOMS_LIST_VERSION,
+    SERVER_FULL_CLOSE_CODE,
 } from "./room-protocol";
 export type { ServerMessage } from "./server-message";
 export { markTeleported, Teleported } from "./teleport";

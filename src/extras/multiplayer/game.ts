@@ -43,7 +43,8 @@ import {
     seededLink,
 } from "./link";
 import { type RecordingOptions, SessionRecorder, type SessionRecording } from "./recording";
-import { createServerApp, roomHost } from "./room-host";
+import { createServerApp, roomHost, SERVER_FULL } from "./room-host";
+import { SERVER_FULL_CLOSE_CODE } from "./room-protocol";
 import { encodeServerMessage, type ServerMessage } from "./server-message";
 import { LEAVE_CLOSE_CODE, WebSocketConnection } from "./websocket";
 
@@ -603,7 +604,7 @@ export interface ThinClient {
     input(world: World, sender: IntentSender, tick: number): void;
 }
 
-function localHost(game: Game, options: LocalOptions, pinned?: App) {
+function localHost(game: Game, options: LocalOptions & { maxRooms?: number }, pinned?: App) {
     type Endpoint = Connection & { credentials?: { id: string; token: string } };
     let clock = 0;
     let accumulator = 0;
@@ -612,6 +613,7 @@ function localHost(game: Game, options: LocalOptions, pinned?: App) {
     const host = roomHost<Endpoint>(
         game,
         {
+            maxRooms: options.maxRooms,
             reservationNow: () => clock,
             reconnectNow: () => clock,
             botFaults: options.faults,
@@ -650,6 +652,10 @@ function localHost(game: Game, options: LocalOptions, pinned?: App) {
     ) {
         const clientSeed = seed++;
         let current = stream(clientSeed);
+        let refusal: Error | undefined;
+        current.client.onError = (error) => {
+            if (error.code === SERVER_FULL_CLOSE_CODE) refusal = error;
+        };
         const result = host.connect(current.endpoint, {
             intent: code === undefined ? "joinOrCreate" : "join",
             code,
@@ -657,7 +663,8 @@ function localHost(game: Game, options: LocalOptions, pinned?: App) {
             credential,
         });
         await result?.ready;
-        if (!result?.room.app || current.endpoint.closed) throw new Error("Local client refused");
+        if (!result?.room.app || current.endpoint.closed)
+            throw refusal ?? new Error("Local client refused");
         const room = result.room.code;
         let cut = false;
         let generation = 0;
@@ -748,7 +755,10 @@ function localHost(game: Game, options: LocalOptions, pinned?: App) {
     }
     return {
         join,
-        create: host.reserve,
+        create() {
+            const reservation = host.reserve();
+            return reservation === SERVER_FULL ? undefined : reservation;
+        },
         list: host.list,
         faults: options.faults,
         pump(delta: number) {
@@ -779,6 +789,8 @@ type LocalRooms = Omit<LocalHost, "join"> & {
 
 /** Same-process rooms over seeded links. join() quick-joins; join(code) claims or enters a room.
  * create() returns a private code valid for 60 seconds until claimed (undefined at capacity).
+ * maxRooms is a positive safe integer counting live rooms and unclaimed codes; omit for no
+ * room limit. A quick join that needs another room rejects with SERVER_FULL_CLOSE_CODE.
  * Pass its creator credential as join(code, creator) to take the first seat during the first
  * 30 seconds. list() lists public rooms.
  * Build a caller-owned client app with the joined seat's plugin; disposing it leaves the seat.
@@ -786,7 +798,10 @@ type LocalRooms = Omit<LocalHost, "join"> & {
  * Pump frame deltas in seconds; delays and reconnect windows are milliseconds of pumped time.
  * After cut(), call resume() explicitly; without a reconnect window the drop is permanent.
  * A final close cannot resume. Set the client Connection's onError in Game.onClient to observe it. */
-export function local(game: Game, options: LocalOptions & { rooms: true }): Promise<LocalRooms>;
+export function local(
+    game: Game,
+    options: LocalOptions & { rooms: true; maxRooms?: number },
+): Promise<LocalRooms>;
 /** Same-process single-room shortcut. Dispose if the client app fails to build; a built client
  * World owns session disposal. Thin clients receive and acknowledge without ticking their Worlds. */
 export function local(
@@ -800,7 +815,10 @@ export function local(
     pump(delta: number): void;
     dispose(): void;
 }>;
-export async function local(game: Game, options: LegacyLocalOptions & { rooms?: true }) {
+export async function local(
+    game: Game,
+    options: LegacyLocalOptions & { rooms?: true; maxRooms?: number },
+) {
     if (options.rooms) return localHost(game, options);
     const serverOptions = options.recording?.("server");
     const clientOptions = options.recording?.("client");

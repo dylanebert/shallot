@@ -18,7 +18,9 @@ import {
     seededLink,
 } from "./link";
 import type { SessionRecorder } from "./recording";
-import { ROOM_AUTH_REFUSED_CLOSE_CODE } from "./room-protocol";
+import { ROOM_AUTH_REFUSED_CLOSE_CODE, SERVER_FULL_CLOSE_CODE } from "./room-protocol";
+
+export const SERVER_FULL = "server-full";
 
 const KICK_CLOSE_CODE = 4003;
 
@@ -121,6 +123,7 @@ export function roomHost<
 >(
     game: Game,
     options: {
+        maxRooms?: number;
         reservationNow?: () => number;
         reconnectNow?: () => number;
         botFaults?: LinkFaults;
@@ -131,6 +134,9 @@ export function roomHost<
 ) {
     if (!Number.isSafeInteger(game.maxClients) || game.maxClients < 1)
         throw new Error("maxClients must be a positive integer");
+    const maxRooms = options.maxRooms;
+    if (maxRooms !== undefined && (!Number.isSafeInteger(maxRooms) || maxRooms < 1))
+        throw new Error("maxRooms must be a positive integer");
     const reconnectMs = game.reconnectMs ?? 0;
     if (!Number.isFinite(reconnectMs) || reconnectMs < 0)
         throw new Error("reconnectMs must be finite and nonnegative");
@@ -164,6 +170,10 @@ export function roomHost<
             if (issuedAt + ROOM_CODE_CLAIM_MS > now) break;
             unclaimed.delete(code);
         }
+    }
+
+    function atRoomLimit() {
+        return maxRooms !== undefined && rooms.size + unclaimed.size >= maxRooms;
     }
 
     function issueCode(): string {
@@ -578,6 +588,11 @@ export function roomHost<
             for (const room of rooms.values()) {
                 if (!room.private && count(room) < game.maxClients) return room;
             }
+            if (maxRooms !== undefined) expireCodes(reservationNow());
+            if (atRoomLimit()) {
+                connection.close(SERVER_FULL_CLOSE_CODE, "Server full");
+                return null;
+            }
             return createRoom(issueCode(), false);
         }
         if (intent === "join" && code) {
@@ -620,6 +635,7 @@ export function roomHost<
         if (stopped) return;
         const time = reservationNow();
         expireCodes(time);
+        if (atRoomLimit()) return SERVER_FULL;
         if (unclaimed.size >= MAX_UNCLAIMED_CODES) return;
         const code = issueCode();
         const creator = crypto.randomUUID();

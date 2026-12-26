@@ -4,7 +4,7 @@ import { stampReceipt } from "./diagnostics";
 import { type Game, isClientMessage } from "./game";
 import { type Connection, MAX_MESSAGE_BYTES } from "./link";
 import { type RecordingOptions, SessionRecorder } from "./recording";
-import { createServerApp, ROOM_CODE_CLAIM_MS, roomHost } from "./room-host";
+import { createServerApp, ROOM_CODE_CLAIM_MS, roomHost, SERVER_FULL } from "./room-host";
 import { ROOMS_LIST_HEADER, ROOMS_LIST_VERSION } from "./room-protocol";
 import { LEAVE_CLOSE_CODE } from "./websocket";
 
@@ -183,12 +183,16 @@ export async function serveGame(
  * Crockford Base32 characters (no I, L, O or U). Codes are unique among live
  * rooms and may be randomly issued again after retirement. The host holds at
  * most 128 unclaimed codes to allow concurrent invitations without unbounded
- * idle records. At capacity, POST returns 503 with Retry-After: 60 (seconds).
- * Claim or expiry frees a slot; expired codes are pruned on admission requests,
+ * idle records. At that reservation limit, POST returns an empty 503 with Retry-After: 60.
+ * With maxRooms set, a private code reserves a room slot until claim or expiry; a claimed
+ * room keeps its slot until retirement. POST at the room limit returns 503 with JSON
+ * { error: "server-full" }. Expired codes are pruned on admission requests,
  * not on the game clock.
  * A socket cannot create a private room with a client-supplied code.
  * `?intent=joinOrCreate` fills an available public room before making another.
- * Refusals send no game image: 1013 means full, 1008 means unknown/expired code
+ * Refusals send no game image: SERVER_FULL_CLOSE_CODE (4004) means quick join would
+ * need another room at the host limit, 1013 means the selected room is full,
+ * 1008 means unknown/expired code
  * or invalid intent, 4002 means the game's onAuth explicitly refused admission,
  * and 1011 means server initialization failed.
  * With `game.reconnectMs`, admission sends a WebSocket text control message
@@ -209,6 +213,8 @@ export function serveRooms(game: Game, options: RoomHostOptions) {
 interface RoomHostOptions {
     hostname?: string;
     port: number;
+    /** Maximum live or reserved rooms. A positive safe integer; omit for no room limit. */
+    maxRooms?: number;
     /** Allowed browser origin for GET and POST /rooms. Omit for same-origin access. */
     roomsOrigin?: string;
     /** Handles HTTP requests outside /rooms that do not upgrade to WebSocket. */
@@ -256,6 +262,8 @@ function hostRooms(
             }
             if (request.method !== "POST") return;
             const reservation = host.reserve();
+            if (reservation === SERVER_FULL)
+                return Response.json({ error: reservation }, { status: 503, headers });
             if (reservation) return Response.json(reservation, { status: 201, headers });
             headers.set("Retry-After", String(ROOM_CODE_CLAIM_MS / 1000));
             return new Response(null, { status: 503, headers });

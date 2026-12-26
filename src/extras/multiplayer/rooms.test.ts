@@ -32,15 +32,91 @@ function roomSocket(port: number | undefined, query: string) {
     return { socket, closed };
 }
 
+const emptyGame: Game = {
+    plugins: [],
+    schema: [],
+    maxClients: 2,
+    rules: () => [],
+    validateIntent: () => false,
+    applyIntent() {},
+};
+
+test.each([0, -1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1])(
+    "serveRooms rejects invalid maxRooms %s before starting",
+    (maxRooms) => {
+        expect(() => {
+            serveRooms(emptyGame, { hostname: "127.0.0.1", port: 0, maxRooms }).stop();
+        }).toThrow("maxRooms must be a positive integer");
+    },
+);
+
+test("POST reserves the last room slot until claim, retirement or code expiry", async () => {
+    let time = 0;
+    const host = serveRooms(emptyGame, {
+        hostname: "127.0.0.1",
+        port: 0,
+        maxRooms: 1,
+        reservationNow: () => time,
+    });
+    try {
+        const responses = await Promise.all([requestCode(host.port), requestCode(host.port)]);
+        expect(responses.map(({ status }) => status).sort()).toEqual([201, 503]);
+        expect(await responses.find(({ status }) => status === 503)!.json()).toEqual({
+            error: "server-full",
+        });
+        const { code, creator } = await responses.find(({ status }) => status === 201)!.json();
+        const { socket, closed } = roomSocket(
+            host.port,
+            `join&code=${code}&creator=${creator}&announceRoom=1`,
+        );
+        await new Promise<void>((resolve, reject) => {
+            socket.addEventListener("message", ({ data }) => {
+                if (data === `room:${code}`) resolve();
+            });
+            void closed.then(({ reason }) => reject(new Error(reason)));
+        });
+        expect((await requestCode(host.port)).status).toBe(503);
+        socket.close();
+        await closed;
+        await reserve(host.port);
+        time += 60_000;
+        await reserve(host.port);
+    } finally {
+        host.stop();
+    }
+});
+
+test("a refused quick join reports the server limit through client onError", async () => {
+    const host = serveRooms(emptyGame, { hostname: "127.0.0.1", port: 0, maxRooms: 1 });
+    const refusal = Promise.withResolvers<Error>();
+    const admitted = Promise.withResolvers<string>();
+    try {
+        await reserve(host.port);
+        const app = await createApp({
+            defaults: false,
+            plugins: [
+                client(emptyGame, {
+                    url: `ws://127.0.0.1:${host.port}/?intent=joinOrCreate`,
+                    onError: refusal.resolve,
+                    onRoom: admitted.resolve,
+                }),
+            ],
+        });
+        try {
+            expect(await Promise.race([refusal.promise, admitted.promise])).toMatchObject({
+                code: 4004,
+                reason: "Server full",
+            });
+        } finally {
+            app.dispose();
+        }
+    } finally {
+        host.stop();
+    }
+});
+
 test("quick join announces the admitted room code without requiring reconnection", async () => {
-    const game: Game = {
-        plugins: [],
-        schema: [],
-        maxClients: 2,
-        rules: () => [],
-        validateIntent: () => false,
-        applyIntent() {},
-    };
+    const game = emptyGame;
     const host = serveRooms(game, { hostname: "127.0.0.1", port: 0 });
     try {
         const room = Promise.withResolvers<string>();
