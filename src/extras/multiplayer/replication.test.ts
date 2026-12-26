@@ -424,6 +424,37 @@ function frameSizes(entityCount: number) {
     }
 }
 
+test("an entity disclosed after the image arrives before it holds any disclosed component", () => {
+    const server = new World();
+    const client = new World();
+    try {
+        const link = seededLink(1, { minDelay: 0, maxDelay: 0, loss: 0, duplication: 0 });
+        const rules = [new Map([[1, [Position]]])];
+        const sender = new ReplicationSender(server, [Position], rules, 1, link.a);
+        const receiver = new ReplicationReceiver(client, [Position], link.b);
+        function deliver(tick: number) {
+            sender.record(tick);
+            sender.flush();
+            receiver.flush();
+            sender.flush();
+            expect(receiver.confirmed).toBe(tick);
+        }
+        deliver(0);
+        const eid = server.create();
+        server.add(eid, Replicate);
+        deliver(1);
+        const [local] = receiver.entities.values();
+        expect(local).toBeDefined();
+        expect(client.has(local!, Position)).toBe(false);
+        server.add(eid, Position, { value: [1, 2, 3], count: 4 });
+        deliver(2);
+        expect(client.get(local!, Position)).toEqual({ value: [1, 2, 3], count: 4 });
+    } finally {
+        server.dispose();
+        client.dispose();
+    }
+});
+
 test("unchanged frames have constant size at 1, 10 and 100 entities", () => {
     expect([1, 10, 100].map((count) => frameSizes(count).unchanged)).toEqual([24, 24, 24]);
 });

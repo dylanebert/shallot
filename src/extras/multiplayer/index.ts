@@ -194,15 +194,56 @@ function readField(view: DataView, offset: number, field: FieldType): number {
     return field.decode ? field.decode(raw) : raw;
 }
 
-/** Captures only declared fields; references outside the recipient's disclosure become null. */
+/** The declared fields one World stores for a component, in wire order. A plain field's stored
+ * lanes are its values. */
+type Columns = readonly {
+    column: ReturnType<World["fieldStorage"]>;
+    field: FieldType;
+    lanes: number;
+    plain: boolean;
+}[];
+
+/** One component's lanes that differ from previous, or undefined when none do; all of them
+ * without previous. */
+function changedLanes(
+    columns: Columns,
+    eid: number,
+    ids: ReadonlyMap<number, number>,
+    previous: readonly ReplicatedValue[] | null | undefined,
+): ReplicatedValue[] | undefined {
+    let changed: ReplicatedValue[] | undefined = previous ? undefined : [];
+    let offset = 0;
+    for (const { column, field, lanes, plain } of columns) {
+        const array = column.column;
+        const at = eid * field.lanes;
+        for (let lane = 0; lane < lanes; lane++, offset++) {
+            let value: ReplicatedValue;
+            if (plain) value = array[at + lane] ?? 0;
+            else if (field.byteCapacity !== undefined) value = column.getText(eid);
+            else {
+                value = column.get(eid, lane);
+                if (field === entity) value = ids.get(value) ?? 0;
+            }
+            if (previous && Object.is(value, previous[offset])) continue;
+            changed ??= [];
+            changed[offset] = value;
+        }
+    }
+    return changed;
+}
+
+/** Captures the declared fields that differ from base, or all of them without one; references
+ * outside the recipient's disclosure become null. */
 function capture(
     world: World,
-    schema: ReplicationSchema,
+    indices: ReadonlyMap<Component, number>,
+    columns: Columns[],
     rules: ReplicationRules,
     recipient: number,
     identities: Map<EntityRef, number>,
     next: { value: number },
-): ReplicatedRows {
+    base: ReplicatedRows | undefined,
+): Changes<ReplicatedValue> {
     const selected = new Map<number, readonly Component[]>();
     const ids = new Map<number, number>();
     const policy = world.storage(Replicate);
@@ -218,63 +259,67 @@ function capture(
         ids.set(eid, id);
         selected.set(eid, components);
     }
-    const rows: ReplicatedRows = new Map();
+    const changes: Changes<ReplicatedValue> = new Map();
+    const held = new Set<number>();
+    let kept = 0;
     for (const [eid, components] of selected) {
-        const row = new Map<number, ReplicatedValue[]>();
+        const id = ids.get(eid)!;
+        const before = base?.get(id);
+        if (before) kept++;
+        let row: Map<number, ReplicatedValue[] | null> | undefined;
+        held.clear();
         for (const c of components) {
-            const index = schema.indexOf(c);
-            if (index < 0) throw new Error("Disclosure component missing from replication schema");
+            const index = indices.get(c);
+            if (index === undefined)
+                throw new Error("Disclosure component missing from replication schema");
             if (!world.has(eid, c)) continue;
-            const record = world.get(eid, c)! as Record<string, ReplicatedValue | number[]>;
-            const values: ReplicatedValue[] = [];
-            for (const { name, field } of fields(c)) {
-                const value = record[name]!;
-                if (field === entity) values.push(ids.get(value as number) ?? 0);
-                else if (!Array.isArray(value)) values.push(value);
-                else values.push(...value);
+            held.add(index);
+            const previous = before?.get(index);
+            columns[index] ??= fields(c).map(({ name, field }) => ({
+                column: world.fieldStorage(c, name),
+                field,
+                lanes: wireLanes(field),
+                plain: !field.decode && field.byteCapacity === undefined && field !== entity,
+            }));
+            const lanes = changedLanes(columns[index]!, eid, ids, previous);
+            if (lanes) {
+                row ??= new Map();
+                row.set(index, lanes);
             }
-            row.set(index, values);
         }
-        rows.set(ids.get(eid)!, row);
+        for (const index of before?.keys() ?? [])
+            if (!held.has(index)) {
+                row ??= new Map();
+                row.set(index, null);
+            }
+        if (row || !before) changes.set(id, row ?? new Map());
     }
-    return rows;
+    if (base && kept < base.size) {
+        const present = new Set(ids.values());
+        for (const id of base.keys()) if (!present.has(id)) changes.set(id, null);
+    }
+    return changes;
 }
 
 // A membership record with this count removes its entity or component from the baseline.
 const Removed = 0xffffffff;
 
 type Changes<T> = Map<number, Map<number, T[] | null> | null>;
-type WireFrame<T> = Omit<Packet, "rows"> & { changes: Changes<T> };
-type DecodedFrame = WireFrame<Uint8Array>;
+type WireFrame = Omit<Packet, "rows"> & { changes: Changes<ReplicatedValue> };
+/** Lanes are the byte offsets of their encoded values in source. */
+type DecodedFrame = Omit<Packet, "rows"> & { changes: Changes<number>; source: DataView };
 
-function diff(rows: ReplicatedRows, base: ReplicatedRows): Changes<ReplicatedValue> {
-    const changes: Changes<ReplicatedValue> = new Map();
-    for (const [id, row] of rows) {
-        const before = base.get(id);
-        const updates = new Map<number, ReplicatedValue[] | null>();
-        for (const [index, values] of row) {
-            const previous = before?.get(index);
-            if (!previous) {
-                updates.set(index, values);
-                continue;
-            }
-            const lanes: ReplicatedValue[] = [];
-            for (let i = 0; i < values.length; i++)
-                if (!Object.is(values[i], previous[i])) lanes[i] = values[i]!;
-            if (lanes.length) updates.set(index, lanes);
-        }
-        for (const index of before?.keys() ?? []) if (!row.has(index)) updates.set(index, null);
-        if (!before || updates.size) changes.set(id, updates);
-    }
-    for (const id of base.keys()) if (!rows.has(id)) changes.set(id, null);
-    return changes;
+/** Bytes a lane's encoded value takes at offset in source. */
+function encodedSize(source: DataView, offset: number, field: FieldType): number {
+    return field.byteCapacity === undefined
+        ? field.ctor.BYTES_PER_ELEMENT
+        : 2 + source.getUint16(offset, true);
 }
 
-/** @internal Encode the sender's sparse delta in schema-lane order. */
-export function encodeFrame(
-    packet: WireFrame<ReplicatedValue | Uint8Array>,
-    types: FieldType[][],
-): Uint8Array {
+/** @internal Encode a sparse delta in schema-lane order. A decoded frame's values are copied from
+ * its source, keeping bits a conversion could lose. */
+export function encodeFrame(packet: WireFrame | DecodedFrame, types: FieldType[][]): Uint8Array {
+    const source = "source" in packet ? packet.source : undefined;
     const words: number[] = [
         packet.image ? ReplicationMessageKind.Image : ReplicationMessageKind.Frame,
         packet.tick,
@@ -282,7 +327,8 @@ export function encodeFrame(
         packet.changes.size,
         packet.commandAge === undefined ? 0x80000000 : Math.round(packet.commandAge * 256),
     ];
-    const values: { lane: number | Uint8Array; field: FieldType }[] = [];
+    const values: (number | Uint8Array)[] = [];
+    const valueTypes: FieldType[] = [];
     let valueBytes = 0;
     for (const [id, row] of packet.changes) {
         if (!row && packet.image) throw new Error("An image cannot remove an entity");
@@ -305,16 +351,18 @@ export function encodeFrame(
                 count++;
                 words.push(i);
                 const field = fields[i]!;
+                valueTypes.push(field);
                 if (typeof lane === "string") {
                     const text = encodeText(lane, field.byteCapacity!);
                     const bytes = new Uint8Array(2 + text.length);
                     writeText(new DataView(bytes.buffer), 0, text);
-                    values.push({ lane: bytes, field });
+                    values.push(bytes);
                     valueBytes += bytes.length;
                 } else {
-                    values.push({ lane, field });
-                    valueBytes +=
-                        typeof lane === "number" ? field.ctor.BYTES_PER_ELEMENT : lane.length;
+                    values.push(lane);
+                    valueBytes += source
+                        ? encodedSize(source, lane, field)
+                        : field.ctor.BYTES_PER_ELEMENT;
                 }
             }
             if (packet.image ? count !== fields.length : !count && fields.length)
@@ -331,13 +379,18 @@ export function encodeFrame(
     view.setUint32(4, words.length, true);
     for (let i = 1; i < words.length; i++) view.setUint32(4 + i * 4, words[i]!, true);
     let offset = 4 + words.length * 4;
-    for (const { lane, field } of values) {
-        if (typeof lane === "number") {
-            writeField(view, offset, field, lane);
-            offset += field.ctor.BYTES_PER_ELEMENT;
-        } else {
+    for (let i = 0; i < values.length; i++) {
+        const lane = values[i]!;
+        const field = valueTypes[i]!;
+        if (typeof lane !== "number") {
             bytes.set(lane, offset);
             offset += lane.length;
+        } else if (source) {
+            const end = lane + encodedSize(source, lane, field);
+            for (let from = lane; from < end; from++) bytes[offset++] = source.getUint8(from);
+        } else {
+            writeField(view, offset, field, lane);
+            offset += field.ctor.BYTES_PER_ELEMENT;
         }
     }
     bytes.set(intents, offset);
@@ -365,7 +418,7 @@ function decodeFrame(bytes: Uint8Array, types: FieldType[][]): DecodedFrame {
         throw new Error("Invalid replication packet");
     if (kind === ReplicationMessageKind.Frame && base >= tick)
         throw new Error("Replication baseline must precede its frame");
-    const updates: Changes<Uint8Array> = new Map();
+    const updates: Changes<number> = new Map();
     for (let e = 0; e < entities; e++) {
         const id = word(),
             components = word();
@@ -373,7 +426,7 @@ function decodeFrame(bytes: Uint8Array, types: FieldType[][]): DecodedFrame {
             updates.set(id, null);
             continue;
         }
-        const row = new Map<number, Uint8Array[] | null>();
+        const row = new Map<number, number[] | null>();
         for (let c = 0; c < components; c++) {
             const index = word(),
                 changes = word();
@@ -384,12 +437,12 @@ function decodeFrame(bytes: Uint8Array, types: FieldType[][]): DecodedFrame {
                 continue;
             }
             const size = componentTypes.length;
-            const values: Uint8Array[] = [];
+            const values: number[] = [];
             for (let f = 0; f < changes; f++) {
                 const lane = word();
                 if (lane >= size) throw new Error("Invalid replicated field");
                 const field = componentTypes[lane]!;
-                const start = valueOffset;
+                values[lane] = valueOffset;
                 if (field.byteCapacity === undefined) {
                     valueOffset += field.ctor.BYTES_PER_ELEMENT;
                     if (valueOffset > bytes.length) throw new Error("Truncated replication field");
@@ -397,7 +450,6 @@ function decodeFrame(bytes: Uint8Array, types: FieldType[][]): DecodedFrame {
                     readText(view, valueOffset, field.byteCapacity);
                     valueOffset += 2 + view.getUint16(valueOffset, true);
                 }
-                values[lane] = bytes.subarray(start, valueOffset);
             }
             row.set(index, values);
         }
@@ -411,6 +463,7 @@ function decodeFrame(bytes: Uint8Array, types: FieldType[][]): DecodedFrame {
         tick,
         base,
         changes: updates,
+        source: view,
         intents,
         commandAge,
         image: kind === ReplicationMessageKind.Image,
@@ -435,19 +488,20 @@ function applyFrame(
                 row.delete(index);
                 continue;
             }
-            const before = previous?.get(index);
-            row.set(
-                index,
-                types[index]!.map((field, lane) => {
-                    const bytes = changes[lane];
-                    if (!bytes)
-                        return before?.[lane] ?? (field.byteCapacity === undefined ? 0 : "");
-                    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-                    return field.byteCapacity === undefined
-                        ? readField(view, 0, field)
-                        : readText(view, 0, field.byteCapacity);
-                }),
-            );
+            const fields = types[index]!;
+            const values =
+                previous?.get(index)?.slice() ??
+                fields.map((field) => (field.byteCapacity === undefined ? 0 : ""));
+            for (let lane = 0; lane < changes.length; lane++) {
+                const offset = changes[lane];
+                if (offset === undefined) continue;
+                const field = fields[lane]!;
+                values[lane] =
+                    field.byteCapacity === undefined
+                        ? readField(frame.source, offset, field)
+                        : readText(frame.source, offset, field.byteCapacity);
+            }
+            row.set(index, values);
         }
         rows.set(id, row);
     }
@@ -519,6 +573,8 @@ export class ReplicationSender {
      * next record encodes against; before the first acknowledgement, only the image. */
     private _bases = new Map<number, ReplicatedRows>();
     private readonly _layout: FieldType[][];
+    private readonly _indices = new Map<Component, number>();
+    private readonly _columns: Columns[] = [];
     private _last = -1;
     private _smoothed = -1;
     private _variance = 0;
@@ -541,6 +597,8 @@ export class ReplicationSender {
         this.recipient = recipient;
         this.connection = connection;
         this._layout = layout(schema);
+        for (const [index, c] of schema.entries())
+            if (!this._indices.has(c)) this._indices.set(c, index);
     }
     /** Include this recipient's accepted operations through tick. Inputs never enter frames.
      * commandAge is the server's smoothed tick minus newest received input tick, in fixed ticks;
@@ -553,27 +611,28 @@ export class ReplicationSender {
             (this._last >= 0 && tick !== this._last + 1)
         )
             throw new Error("Replication ticks must be consecutive nonnegative integers");
-        const rows = capture(
+        const image = this._last < 0;
+        const base = image ? tick : (this._acknowledged?.tick ?? this._bases.keys().next().value!);
+        const changes = capture(
             this.world,
-            this.schema,
+            this._indices,
+            this._columns,
             this.rules,
             this.recipient,
             this._identities,
             this._next,
+            image ? undefined : this._bases.get(base)!,
         );
-        const image = this._last < 0;
-        // Until the image is acknowledged subsequent frames use its rows, not an empty baseline.
-        if (image) this._bases.set(tick, rows);
-        const base = image ? tick : (this._acknowledged?.tick ?? this._bases.keys().next().value!);
+        // An image's changes are its whole rows. Until it is acknowledged subsequent frames use
+        // them, not an empty baseline.
+        if (image) this._bases.set(tick, changes as ReplicatedRows);
         const packet = {
             tick,
-            rows,
             image,
             intents: intents.filter((r) => r.kind === "operation" && r.tick <= tick),
             commandAge,
             base,
         };
-        const changes = diff(rows, image ? new Map() : this._bases.get(base)!);
         const bytes = encodeFrame({ ...packet, changes }, this._layout);
         this._pending.set(tick, {
             base,
