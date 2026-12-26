@@ -225,7 +225,9 @@ export const Cubes: Plugin = {
                     } else setTargetTransform(world, target, position, [0, 0, 0, 1]);
                     const motor = world.get(joint, MotorJoint);
                     if (!motor) {
-                        const mass = getMassData(world, cube)!;
+                        const mass = getMassData(world, cube);
+                        // A joiner can learn of a held cube before its first physics step; hold it on the next.
+                        if (!mass) continue;
                         const g = world.resource(PhysicsWorldDefinition).gravity;
                         const weight = mass.mass * Math.hypot(g.x, g.y, g.z);
                         const { cx, cy, cz } = mass.inertia;

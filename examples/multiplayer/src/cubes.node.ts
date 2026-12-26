@@ -600,6 +600,25 @@ test("a replacement fourth client sees the changed pile", async () => {
     }
 });
 
+test("a client that joins while a cube is held sees it held", async () => {
+    // No delay: the image is waiting before the joiner's physics has seen a body, as it is on a page.
+    const session = await createSession(fixture, { seed: 10, clients: 4 });
+    try {
+        await session.advance(30);
+        session.clients[3]!.dispose();
+        client(session.clients[0]!).record(GRAB);
+        await session.advance(30);
+        expect(holder(session.server.world)).toBe(1);
+        const late = await session.join();
+        await session.advance(60);
+        expect(holder(late.world)).toBe(1);
+        const { target, anchor } = late.world.get(scene(late.world).cubes[0]!, HeldCube)!;
+        expect(distance(worldPoint(pose(late.world), ...anchor), target)).toBeLessThan(0.05);
+    } finally {
+        await session.dispose();
+    }
+});
+
 test("the departing holder drops the cube on the server and remaining clients", async () => {
     const session = await sessionWithFour();
     try {
