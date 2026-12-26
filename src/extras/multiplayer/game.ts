@@ -43,7 +43,7 @@ import {
     seededLink,
 } from "./link";
 import { type RecordingOptions, SessionRecorder, type SessionRecording } from "./recording";
-import { createServerApp, roomHost, SERVER_FULL } from "./room-host";
+import { createServerApp, type RoomLimits, roomHost, SERVER_FULL } from "./room-host";
 import { SERVER_FULL_CLOSE_CODE } from "./room-protocol";
 import { encodeServerMessage, type ServerMessage } from "./server-message";
 import { LEAVE_CLOSE_CODE, WebSocketConnection } from "./websocket";
@@ -604,7 +604,7 @@ export interface ThinClient {
     input(world: World, sender: IntentSender, tick: number): void;
 }
 
-function localHost(game: Game, options: LocalOptions & { maxRooms?: number }, pinned?: App) {
+function localHost(game: Game, options: LocalOptions & RoomLimits, pinned?: App) {
     type Endpoint = Connection & { credentials?: { id: string; token: string } };
     let clock = 0;
     let accumulator = 0;
@@ -614,6 +614,7 @@ function localHost(game: Game, options: LocalOptions & { maxRooms?: number }, pi
         game,
         {
             maxRooms: options.maxRooms,
+            maxPrivateRooms: options.maxPrivateRooms,
             reservationNow: () => clock,
             reconnectNow: () => clock,
             botFaults: options.faults,
@@ -789,8 +790,9 @@ type LocalRooms = Omit<LocalHost, "join"> & {
 
 /** Same-process rooms over seeded links. join() quick-joins; join(code) claims or enters a room.
  * create() returns a private code valid for 60 seconds until claimed (undefined at capacity).
- * maxRooms is a positive safe integer counting live rooms and unclaimed codes; omit for no
- * room limit. A quick join that needs another room rejects with SERVER_FULL_CLOSE_CODE.
+ * maxRooms counts live rooms and unclaimed codes. maxPrivateRooms counts only private rooms
+ * and unclaimed codes. Quick join is subject only to maxRooms; when it needs another room
+ * and the host is full, it rejects with SERVER_FULL_CLOSE_CODE.
  * Pass its creator credential as join(code, creator) to take the first seat during the first
  * 30 seconds. list() lists public rooms.
  * Build a caller-owned client app with the joined seat's plugin; disposing it leaves the seat.
@@ -800,7 +802,7 @@ type LocalRooms = Omit<LocalHost, "join"> & {
  * A final close cannot resume. Set the client Connection's onError in Game.onClient to observe it. */
 export function local(
     game: Game,
-    options: LocalOptions & { rooms: true; maxRooms?: number },
+    options: LocalOptions & RoomLimits & { rooms: true },
 ): Promise<LocalRooms>;
 /** Same-process single-room shortcut. Dispose if the client app fails to build; a built client
  * World owns session disposal. Thin clients receive and acknowledge without ticking their Worlds. */
@@ -817,7 +819,7 @@ export function local(
 }>;
 export async function local(
     game: Game,
-    options: LegacyLocalOptions & { rooms?: true; maxRooms?: number },
+    options: LegacyLocalOptions & RoomLimits & { rooms?: true },
 ) {
     if (options.rooms) return localHost(game, options);
     const serverOptions = options.recording?.("server");

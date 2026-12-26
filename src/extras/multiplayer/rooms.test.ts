@@ -50,41 +50,58 @@ test.each([0, -1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1])(
     },
 );
 
-test("POST reserves the last room slot until claim, retirement or code expiry", async () => {
-    let time = 0;
-    const host = serveRooms(emptyGame, {
-        hostname: "127.0.0.1",
-        port: 0,
-        maxRooms: 1,
-        reservationNow: () => time,
-    });
-    try {
-        const responses = await Promise.all([requestCode(host.port), requestCode(host.port)]);
-        expect(responses.map(({ status }) => status).sort()).toEqual([201, 503]);
-        expect(await responses.find(({ status }) => status === 503)!.json()).toEqual({
-            error: "server-full",
+test.each([-1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1, 3])(
+    "serveRooms rejects invalid maxPrivateRooms %s before starting",
+    (maxPrivateRooms) => {
+        expect(() => {
+            serveRooms(emptyGame, {
+                hostname: "127.0.0.1",
+                port: 0,
+                maxRooms: 2,
+                maxPrivateRooms,
+            }).stop();
+        }).toThrow("maxPrivateRooms");
+    },
+);
+
+test.each(["total", "private"])(
+    "POST holds a %s slot through reservation and claim, releasing it on retirement or expiry",
+    async (limit) => {
+        let time = 0;
+        const host = serveRooms(emptyGame, {
+            hostname: "127.0.0.1",
+            port: 0,
+            ...(limit === "total" ? { maxRooms: 1 } : { maxPrivateRooms: 1 }),
+            reservationNow: () => time,
         });
-        const { code, creator } = await responses.find(({ status }) => status === 201)!.json();
-        const { socket, closed } = roomSocket(
-            host.port,
-            `join&code=${code}&creator=${creator}&announceRoom=1`,
-        );
-        await new Promise<void>((resolve, reject) => {
-            socket.addEventListener("message", ({ data }) => {
-                if (data === `room:${code}`) resolve();
+        try {
+            const responses = await Promise.all([requestCode(host.port), requestCode(host.port)]);
+            expect(responses.map(({ status }) => status).sort()).toEqual([201, 503]);
+            expect(await responses.find(({ status }) => status === 503)!.json()).toEqual({
+                error: "server-full",
             });
-            void closed.then(({ reason }) => reject(new Error(reason)));
-        });
-        expect((await requestCode(host.port)).status).toBe(503);
-        socket.close();
-        await closed;
-        await reserve(host.port);
-        time += 60_000;
-        await reserve(host.port);
-    } finally {
-        host.stop();
-    }
-});
+            const { code, creator } = await responses.find(({ status }) => status === 201)!.json();
+            const { socket, closed } = roomSocket(
+                host.port,
+                `join&code=${code}&creator=${creator}&announceRoom=1`,
+            );
+            await new Promise<void>((resolve, reject) => {
+                socket.addEventListener("message", ({ data }) => {
+                    if (data === `room:${code}`) resolve();
+                });
+                void closed.then(({ reason }) => reject(new Error(reason)));
+            });
+            expect((await requestCode(host.port)).status).toBe(503);
+            socket.close();
+            await closed;
+            await reserve(host.port);
+            time += 60_000;
+            await reserve(host.port);
+        } finally {
+            host.stop();
+        }
+    },
+);
 
 test("a refused quick join reports the server limit through client onError", async () => {
     const host = serveRooms(emptyGame, { hostname: "127.0.0.1", port: 0, maxRooms: 1 });

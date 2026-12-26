@@ -4,7 +4,13 @@ import { stampReceipt } from "./diagnostics";
 import { type Game, isClientMessage } from "./game";
 import { type Connection, MAX_MESSAGE_BYTES } from "./link";
 import { type RecordingOptions, SessionRecorder } from "./recording";
-import { createServerApp, ROOM_CODE_CLAIM_MS, roomHost, SERVER_FULL } from "./room-host";
+import {
+    createServerApp,
+    ROOM_CODE_CLAIM_MS,
+    type RoomLimits,
+    roomHost,
+    SERVER_FULL,
+} from "./room-host";
 import { ROOMS_LIST_HEADER, ROOMS_LIST_VERSION } from "./room-protocol";
 import { LEAVE_CLOSE_CODE } from "./websocket";
 
@@ -184,8 +190,9 @@ export async function serveGame(
  * rooms and may be randomly issued again after retirement. The host holds at
  * most 128 unclaimed codes to allow concurrent invitations without unbounded
  * idle records. At that reservation limit, POST returns an empty 503 with Retry-After: 60.
- * With maxRooms set, a private code reserves a room slot until claim or expiry; a claimed
- * room keeps its slot until retirement. POST at the room limit returns 503 with JSON
+ * A private code counts toward both maxRooms and maxPrivateRooms until claim or expiry;
+ * a claimed room counts until retirement. Quick join is subject only to maxRooms.
+ * POST at either room limit returns 503 with JSON
  * { error: "server-full" }. Expired codes are pruned on admission requests,
  * not on the game clock.
  * A socket cannot create a private room with a client-supplied code.
@@ -210,11 +217,9 @@ export function serveRooms(game: Game, options: RoomHostOptions) {
     return hostRooms(game, options);
 }
 
-interface RoomHostOptions {
+interface RoomHostOptions extends RoomLimits {
     hostname?: string;
     port: number;
-    /** Maximum live or reserved rooms. A positive safe integer; omit for no room limit. */
-    maxRooms?: number;
     /** Allowed browser origin for GET and POST /rooms. Omit for same-origin access. */
     roomsOrigin?: string;
     /** Handles HTTP requests outside /rooms that do not upgrade to WebSocket. */

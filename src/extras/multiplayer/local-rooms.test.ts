@@ -64,6 +64,28 @@ test("the last room slot is taken before startup and released on retirement", as
     }
 });
 
+test.each([0, 1])(
+    "with maxPrivateRooms %i, quick join can use the remaining slot",
+    async (maxPrivateRooms) => {
+        const { game } = fixture();
+        const host = await local(game, {
+            seed: 11,
+            faults,
+            rooms: true,
+            maxRooms: maxPrivateRooms + 1,
+            maxPrivateRooms,
+        });
+        try {
+            if (maxPrivateRooms) expect(host.create()).toBeDefined();
+            expect(host.create()).toBeUndefined();
+            const player = await host.join();
+            expect(host.list()).toEqual([{ code: player.code, clients: 1, maxClients: 2 }]);
+        } finally {
+            host.dispose();
+        }
+    },
+);
+
 test("at the room limit quick join, code joins and held seats still work", async () => {
     const { game } = fixture();
     const host = await local(game, { seed: 11, faults, rooms: true, maxRooms: 1 });

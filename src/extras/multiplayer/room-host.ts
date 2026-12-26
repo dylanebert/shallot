@@ -84,7 +84,7 @@ interface Seat<C> {
 
 interface Room<C> {
     code: string;
-    private: boolean;
+    readonly private: boolean;
     seats: Map<C, ClientId | undefined>;
     bots: Map<ClientId, Bot>;
     excluded?: Set<PlayerId>;
@@ -115,6 +115,15 @@ const utf8 = new TextEncoder();
  * timeout; counting from admission spares a client still warming up after its socket opens. */
 const UNCONFIRMED_SEAT_TICKS = Math.round(30 / Time.FIXED_DT);
 
+export interface RoomLimits {
+    /** Maximum live rooms and unclaimed codes combined. A positive safe integer. */
+    maxRooms?: number;
+    /** Maximum live private rooms and unclaimed codes combined. A non-negative safe integer
+     * no greater than maxRooms when set. Omit for no separate private limit.
+     * A room's visibility is fixed at creation. */
+    maxPrivateRooms?: number;
+}
+
 export function roomHost<
     C extends Connection & {
         close(code?: number, reason?: string): void;
@@ -122,8 +131,7 @@ export function roomHost<
     },
 >(
     game: Game,
-    options: {
-        maxRooms?: number;
+    options: RoomLimits & {
         reservationNow?: () => number;
         reconnectNow?: () => number;
         botFaults?: LinkFaults;
@@ -134,9 +142,18 @@ export function roomHost<
 ) {
     if (!Number.isSafeInteger(game.maxClients) || game.maxClients < 1)
         throw new Error("maxClients must be a positive integer");
-    const maxRooms = options.maxRooms;
+    const { maxRooms, maxPrivateRooms } = options;
     if (maxRooms !== undefined && (!Number.isSafeInteger(maxRooms) || maxRooms < 1))
         throw new Error("maxRooms must be a positive integer");
+    if (
+        maxPrivateRooms !== undefined &&
+        (!Number.isSafeInteger(maxPrivateRooms) ||
+            maxPrivateRooms < 0 ||
+            (maxRooms !== undefined && maxPrivateRooms > maxRooms))
+    )
+        throw new Error(
+            "maxPrivateRooms must be a non-negative safe integer no greater than maxRooms when set",
+        );
     const reconnectMs = game.reconnectMs ?? 0;
     if (!Number.isFinite(reconnectMs) || reconnectMs < 0)
         throw new Error("reconnectMs must be finite and nonnegative");
@@ -164,6 +181,7 @@ export function roomHost<
         activate(pinned, pinnedApp);
     }
     let stopped = false;
+    let privateRooms = pinned ? 1 : 0;
 
     function expireCodes(now: number) {
         for (const [code, { issuedAt }] of unclaimed) {
@@ -188,11 +206,12 @@ export function roomHost<
     function createRoom(code: string, isPrivate: boolean): Room<C> {
         const room: Room<C> = { code, private: isPrivate, seats: new Map(), bots: new Map() };
         rooms.set(code, room);
+        if (isPrivate) privateRooms++;
         return room;
     }
 
     function retire(room: Room<C>, code?: number, reason?: string) {
-        rooms.delete(room.code);
+        if (rooms.delete(room.code) && room.private) privateRooms--;
         room.ended = undefined;
         for (const connection of room.seats.keys()) {
             memberships.delete(connection);
@@ -635,7 +654,11 @@ export function roomHost<
         if (stopped) return;
         const time = reservationNow();
         expireCodes(time);
-        if (atRoomLimit()) return SERVER_FULL;
+        if (
+            atRoomLimit() ||
+            (maxPrivateRooms !== undefined && privateRooms + unclaimed.size >= maxPrivateRooms)
+        )
+            return SERVER_FULL;
         if (unclaimed.size >= MAX_UNCLAIMED_CODES) return;
         const code = issueCode();
         const creator = crypto.randomUUID();
