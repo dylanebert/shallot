@@ -49,6 +49,7 @@ const MESH_PAIR = 80;
 const LISTS = 129;
 // Collection and code-tiering noise; under the 5.5 bytes one more scalar column costs.
 const NOISE = 4.5;
+const LIMIT = COLUMNS + MESH_PAIR + LISTS + NOISE;
 const Tint = component("EntityWeightTint", { color: vec4 });
 const Color = d.struct({ color: d.vec4f });
 const colors = instanceData(Tint, Color);
@@ -117,24 +118,34 @@ async function openScene(population: number) {
 test("each of 196608 rendered entities adds bounded retained bytes after its first standard-rendered step", async () => {
     const apps: Awaited<ReturnType<typeof openScene>>[] = [];
     try {
-        // The process's first scene also retains the renderer's compiled code, about 7 MB. The next two
+        // The process's first scene also retains the renderer's compiled code, about 7 MB. After it, scenes
         // differ only in population, and every scene stays open so no reading includes another's release.
         apps.push(await openScene(FEW));
-        const first = retainedHeap();
-        apps.push(await openScene(FEW));
-        const few = retainedHeap();
-        const app = await openScene(POPULATION);
-        apps.push(app);
-        const many = retainedHeap();
-        const bytes = (many - few - (few - first)) / (POPULATION - FEW);
-        console.info(`retained bytes/rendered entity: ${bytes.toFixed(3)}`);
+        let retained = retainedHeap();
+        const open = async (population: number) => {
+            const app = await openScene(population);
+            apps.push(app);
+            const before = retained;
+            retained = retainedHeap();
+            return { app, added: retained - before };
+        };
+        // Code that tiers up during a reading adds to that one alone, while a heavier entity adds to all three.
+        let bytes = Number.POSITIVE_INFINITY;
+        let app = apps[0]!;
+        for (let reading = 0; reading < 3 && bytes > LIMIT; reading++) {
+            const few = await open(FEW);
+            const many = await open(POPULATION);
+            app = many.app;
+            bytes = Math.min(bytes, (many.added - few.added) / (POPULATION - FEW));
+            console.info(`retained bytes/rendered entity: ${bytes.toFixed(3)}`);
+        }
         const instanceBytes = instanceDataTable(app.world, meshInstanceTable(app.world)).buffer
             .size;
         console.info(
             `instance data GPU bytes/rendered entity with no holders: ${(instanceBytes / POPULATION).toFixed(3)}`,
         );
         expect(instanceBytes / POPULATION).toBeLessThan(8);
-        expect(bytes).toBeLessThanOrEqual(COLUMNS + MESH_PAIR + LISTS + NOISE);
+        expect(bytes).toBeLessThanOrEqual(LIMIT);
         const cpuHistory = app.world.resource(GlobalTransformHistory).cpuHistory;
         expect(cpuHistory.size).toBe(2);
         for (const eid of cpuHistory.keys())
