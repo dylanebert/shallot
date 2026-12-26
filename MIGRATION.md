@@ -213,9 +213,9 @@ A successful CPU-only `World.tick` now clears field-change marks before returnin
 
 ## Testing
 
-### Optional Playwright peer requires 1.64.1
+### Optional Playwright peer requires 1.65.1
 
-If your project installs Playwright for browser checks or publishing verification, update it to `^1.64.1` and run `bunx playwright install chromium` to install its matching browser. Projects without Playwright do not need to add it unless they use a command that requires it.
+If your project installs Playwright for browser checks or publishing verification, update it to `^1.65.1` and run `bunx playwright install chromium` to install its matching browser. Projects without Playwright do not need to add it unless they use a command that requires it.
 
 ### Captures use the rendered target's own size
 

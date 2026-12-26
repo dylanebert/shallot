@@ -1,110 +1,40 @@
 # Changelog
 
-## 0.11.0-next.5
+## 0.11.0
 
 ### highlights
 
+- added server-authoritative multiplayer as `@dylanebert/shallot/multiplayer`: explicit replication rules, client prediction and reconciliation, and interpolated remote players
+- added `serveRooms` to host many rooms of one game on one bun server, with quick join, private codes, resume, bots, a party leader and kicks
+- added `shallot publish --server fly` to deploy a multiplayer game's server beside its cloudflare or itch.io client
 - added `shallot share`: one temporary https link to a built multiplayer game and its server, to play it from another device
-- added `markTeleported` and `Teleported` in `/multiplayer`: clients show a moved entity at its new place at once instead of sliding it there
-- changed the multiplayer example's grab to hold a cube by a free joint at the grabbed point; fallen cubes and players return, and simulated latency starts at zero
-- changed `shallot publish --server fly` to give a new app a `shared-cpu-4x` machine with 1 gb, about $0.0122 per hour while running, and to keep the size of an existing one. see [MIGRATION.md](https://github.com/dylanebert/shallot/blob/v0.11.0-next.5/MIGRATION.md#fly-publish-keeps-the-machines-size)
-- removed `VignettePlugin` and `@dylanebert/shallot/vignette`, deprecated in favor of `EffectStackPlugin` and `@dylanebert/shallot/effect-stack`. see [MIGRATION.md](https://github.com/dylanebert/shallot/blob/v0.11.0-next.5/MIGRATION.md#effect-stack-replaces-vignette)
+- added two multiplayer examples: `multiplayer`, a room of cubes four players grab, throw and stack, and `rooms`, a party lobby
+- added `EntityPrepass` and `BaseColorPrepass`: per-pixel entity ids and unlit base color for effects to read
+- changed orbit turning to a share of the viewport height. see [MIGRATION.md](https://github.com/dylanebert/shallot/blob/v0.11.0/MIGRATION.md#orbit-turns-by-a-share-of-the-viewport)
+- removed `VignettePlugin` and `@dylanebert/shallot/vignette`; use `EffectStackPlugin`. see [MIGRATION.md](https://github.com/dylanebert/shallot/blob/v0.11.0/MIGRATION.md#effect-stack-replaces-vignette)
 
 ### changes
 
-- multiplayer servers use about 45% less cpu in the multiplayer example with four players; the bytes sent are unchanged
-- fixed a joining client drawing the scene misplaced, or sliding into place, at its first server state
-- fixed the multiplayer example stopping for a player who joins while a cube is held
-- fixed `world.restore()` dropping `RenderTransformHistory`, which prediction does on every confirmation; enrollment stays and its samples are cleared
-
-## 0.11.0-next.4
-
-### highlights
-
-- changed the multiplayer example to a room of cubes four players grab, throw, set down and stack
-- added `Camera.active`: 0 omits a camera from rendering and leaves its target untouched
-- added `PrepassOnly`: a standard camera holding it keeps its requested prepass and omits the opaque, background and blended draws of its main pass
-
-### changes
-
-- changed the rooms example to publish with `shallot publish --server fly`
-- added `join` to `createSession`'s session in `/multiplayer/testing`, connecting a client after startup; a World disposed outside `Peer.dispose` now fails `advance` and `dispose`
-- fixed multiplayer prediction turning a client's own local bodies kinematic and holding them at past poses during replay
-- fixed `CharacterPlugin` slowing on walkable slopes; horizontal speed now holds up, down and across their edges
-- fixed line- and page-mode wheel events moving a few pixels a notch
+- added seeded test sessions with simulated latency and loss in `/multiplayer/testing`, and session recording with headless replay
+- added network timing, traffic and recovery readings to the profiler
+- added `text(byteCapacity)` component fields, snapshotted and replicated like numeric fields
+- added `Camera.active` to pause a camera, and `PrepassOnly` to draw only its prepass
+- added `preFixed` and `postFixed` system groups, `World.jumpToTick` and `World.discardOverstep`
+- added `VisualCorrection` for render offsets that leave simulation unchanged, and `RenderTransformHistory` to read interpolated placements
+- added `PointerModifiers`, `PointerMotion`, `PointerWheel` and `TouchEvent` for event-time input. see [MIGRATION.md](https://github.com/dylanebert/shallot/blob/v0.11.0/MIGRATION.md#manually-built-input-and-time-values)
+- added orbit drag zoom, separate pan and zoom smoothing, and touch controls; `C` recenters by default in `Free` mode
+- added `registerDebugChord` for f3 shortcuts
+- changed hand-built `View` values and `PhaseRenderer.prepass` target layouts. see [MIGRATION.md](https://github.com/dylanebert/shallot/blob/v0.11.0/MIGRATION.md#renderer-bindings-and-prepass-targets)
+- changed the gltf example to load each model on selection
+- raised the minimum bun to 1.4.5 and the playwright peer to 1.65.1
+- fixed shadows and gltf poses after `world.restore()`
+- fixed blank scenes on safari when webgpu advertises timestamp queries but rejects them
+- fixed mouse, wheel and touch input lost or misrouted when buttons or contacts change between frames, and slow line-mode wheel scrolling
+- fixed `CharacterPlugin` slowing on walkable slopes
 - fixed canvas capture when an inactive camera shares the canvas
-
-## 0.11.0-next.3
-
-### highlights
-
-- added `BaseColorPrepass`: a camera holding it gets `view.baseColor`, a `BASE_COLOR_FORMAT` (`rgba8unorm-srgb`) prepass target holding each pixel's material base color before lighting, written by every draw that writes prepass depth, for `StandardMaterial` with its textures and for custom `MaterialPlugin` types
-- changed `PhaseRenderer.prepass` target layouts to place a base color target, when set, after normals and before entities, and a hand-built `View` to supply `baseColor`. see [MIGRATION.md](https://github.com/dylanebert/shallot/blob/v0.11.0-next.3/MIGRATION.md#renderer-bindings-and-prepass-targets)
-
-## 0.11.0-next.2
-
-### highlights
-
-- added `EntityPrepass`: a camera holding it gets `view.entities`, an `ENTITY_FORMAT` (`r32uint`) prepass target naming the entity drawn at each pixel
-- added `serveRooms` to host independent rooms of one game on one Bun server, with quick join, private codes, a public room listing, held-seat resume, bots, a party leader and kicks
-- changed `shallot publish --server fly` to keep server records on one persistent volume. see [MIGRATION.md](https://github.com/dylanebert/shallot/blob/v0.11.0-next.2/MIGRATION.md#fly-publish-requires-a-persistent-volume)
-
-### changes
-
-- added a rooms example: a party lobby with fixed seats, bots, private codes and resume
-- added `Game.onAuth` for game-authored admission; seats stay reserved while it runs, and its refusals reach the client verbatim
-- added `RoomBots`, `RoomModeration`, `RoomLeader`, `RoomBot`, `ThinClient`, `ClientId` and `PlayerId`, and `local(game, { rooms: true })` for rooms over local links without a socket
-- added `ServerSession.server.sendMessage` for one-off server messages to one client or all, delivered on its live stream
-- changed `ServerSession.server.disconnect` to take a `ClientId`. see [MIGRATION.md](https://github.com/dylanebert/shallot/blob/v0.11.0-next.2/MIGRATION.md#multiplayer)
-- added `text(byteCapacity)` component fields holding bounded UTF-8, snapshotted and replicated like numeric fields, with `encodeText`, `readText` and `writeText`; operations can carry text
-- changed `serveGame` and `serveRooms` to refuse malformed, oversized and excess client messages at the connection, and to close a seat 30 s behind in confirmed replication; clients send upstream at most once per tick
-- added Fly publish safeguards: a project lock against overlapping deploys, retries bounded to the original storage, checks that the Machine runs the release image and the rooms listing answers, and a report of excess resources with their cost
-- fixed `readRenderGlobalTransform` returning the latest fixed-tick placement for an entity without render history, instead of the interpolated placement the GPU draws; such an entity is enrolled on its first read
-- fixed Add-mode meshes' render history not being leased with the other blended modes
 - fixed stale attribute warnings after a mesh slot is reused
-- changed the glTF example to open on BrainStem and load each model on selection
-- raised the minimum Bun to 1.4.5 and the Playwright peer to 1.65.1
 
-## 0.11.0-next.1
-
-### highlights
-
-- added server-authoritative multiplayer with explicit replication rules, client prediction and reconciliation, and remote pose interpolation
-- added `shallot publish --server fly` to deploy a Bun WebSocket server alongside a Cloudflare or itch.io client
-- changed orbit turning to use a share of the viewport height; C recenters by default in `Free` mode when not flying. see [MIGRATION.md](https://github.com/dylanebert/shallot/blob/v0.11.0-next.1/MIGRATION.md#orbit-turns-by-a-share-of-the-viewport)
-
-### changes
-
-- added `Game`, `local`, `client`, `server`, `ClientOf` and `ServerSession` to compose local, client and server roles from one game description
-- added `Replicate`, `MultiplayerPlugin`, `ReplicationSender` and `ReplicationReceiver` for acknowledged delta replication, with `ReplicationRules`, `ReplicationSchema`, `ReplicatedRows`, `ReplicationMessageKind` and `ReplicationConfirmation`
-- added `IntentSender`, `IntentReceiver`, `IntentMessageKind`, `TickInput`, `InputRecord`, `OperationRecord`, `IntentRecord` and `AcceptedIntent` for tick-addressed inputs and operations
-- added `ClientPrediction`, `PredictionPlugin`, `PredictionTarget`, `PredictionMotion`, `FixedOutputs` and `contactOutputKey` for replay and reconciliation, and `ClientInterpolation`, `InterpolationPlugin` and `InterpolationTarget` for remote presentation
-- added `Connection`, `WebSocketConnection`, `ServerWebSocketConnection`, `serveWebSocket` and `serveGame` for binary WebSocket play
-- added `seededLink`, `LinkFaults`, `createSession`, `PeerProxy` and `StreamFaults` for seeded test sessions over simulated links or loopback sockets with directional faults
-- added `sessionRecording`, `replaySession`, `SessionRecording`, `RecordingCall` and `RecordingOptions` for session capture and headless replay
-- added network timing, traffic and recovery readings to the profiler, and loading-screen guidance for unanswered local and remote server connections
-- added a multiplayer example and local or remote modes to first-person; standardized example entry points, loading screens and project configs
-- added optional orbit mouse-drag zoom, press-latched modifier swapping for orbit and pan, independent pan and zoom smoothing, and controls for pinch scaling, touch resume and wheel input during drags
-- fixed mouse, wheel and touch navigation losing or misrouting motion when buttons or contacts change between frames; fixed injected presses not focusing the viewport and orbit drags on texture targets not turning
-- fixed blank scenes on Safari when WebGPU advertises timestamp queries but rejects writes or resolves; the profiler probes both paths before using GPU spans
-- added `registerDebugChord` for F3 shortcuts without toggling the profiler or forwarding the chord to game input
-- added presentation-only component recovery via `component(..., { presentation: true })` and `VisualCorrection` for render offsets that do not change fixed placement
-- added `RenderTransformHistory`, `RenderTransformHistoryPlugin`, `retainRenderTransformHistory` and `observeRenderTransformHistory` to enroll render-history readers, `composeRenderGlobalTransform` to read corrected placement, and `GlobalTransformHistoryStartSystem` and `PrepareGlobalTransformHistorySystem` for ordering render history
-- fixed steady glTF deformation cull-bound allocations and physics tick allocations after restore; `getAngularVelocity` accepts an optional caller-owned output
-- added `preFixed` and `postFixed` system groups, `World.jumpToTick`, `World.discardOverstep` and `Time.fixedTickRevision`; `preFixed` can restore and replay before paced ticks
-- added `PointerModifiers`, `PointerMotion`, `PointerWheel` and `TouchEvent` for event-time input; see [MIGRATION.md](https://github.com/dylanebert/shallot/blob/v0.11.0-next.1/MIGRATION.md#manually-built-input-and-time-values) for fixtures and adapters
-
-## 0.11.0-next.0
-
-### highlights
-
-- a rendered World restores cleanly: shadows and glTF poses follow `world.restore()`
-
-### changes
-
-- fixed directional, point and spot shadows going missing after `world.restore()` to a snapshot taken before their cameras were created, with a "combo view(s) missing" warning
-- fixed a glTF scene's morph weights and joint poses keeping their later values after `world.restore()`
-- `cameraView(world, eid)` from `@dylanebert/shallot/rendering` returns a camera's `View` while its entity is live
+to update a 0.10 app, run `bunx shallot migrate` or read [`MIGRATION.md`](https://github.com/dylanebert/shallot/blob/v0.11.0/MIGRATION.md).
 
 ## 0.10.5
 
