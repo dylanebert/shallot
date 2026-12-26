@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.11.0-next.5
+
+### highlights
+
+- added `shallot share`: one temporary https link to a built multiplayer game and its server, to play it from another device
+- added `markTeleported` and `Teleported` in `/multiplayer`: clients show a moved entity at its new place at once instead of sliding it there
+- changed the multiplayer example's grab to hold a cube by a free joint at the grabbed point; fallen cubes and players return, and simulated latency starts at zero
+- changed `shallot publish --server fly` to give a new app a `shared-cpu-4x` machine with 1 gb, about $0.0122 per hour while running, and to keep the size of an existing one. see [MIGRATION.md](https://github.com/dylanebert/shallot/blob/v0.11.0-next.5/MIGRATION.md#fly-publish-keeps-the-machines-size)
+- removed `VignettePlugin` and `@dylanebert/shallot/vignette`, deprecated in favor of `EffectStackPlugin` and `@dylanebert/shallot/effect-stack`. see [MIGRATION.md](https://github.com/dylanebert/shallot/blob/v0.11.0-next.5/MIGRATION.md#effect-stack-replaces-vignette)
+
+### changes
+
+- multiplayer servers use about 45% less cpu in the multiplayer example with four players; the bytes sent are unchanged
+- fixed a joining client drawing the scene misplaced, or sliding into place, at its first server state
+- fixed the multiplayer example stopping for a player who joins while a cube is held
+- fixed `world.restore()` dropping `RenderTransformHistory`, which prediction does on every confirmation; enrollment stays and its samples are cleared
+
 ## 0.11.0-next.4
 
 ### highlights
