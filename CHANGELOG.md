@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.11.1
+
+### highlights
+
+- multiplayer servers send about 40% less data, and about 70% less with the new `Game.sendInterval` at 2
+- added `maxRooms` and `maxPrivateRooms` to `serveRooms`, to limit the rooms a public server opens
+- various bugfixes
+
+### changes
+
+- added `sendInterval` to `Game`: the ticks between states sent to a client. the multiplayer example now sends 30 states a second
+- added `closeCode` to `Game.onLeave`: whether a player left, lost their connection or was removed
+- quick join on a server with no room left closes with `SERVER_FULL_CLOSE_CODE` (4004)
+- fixed toggling one camera's `Camera.active` rebuilding the other cameras' gpu bindings and restarting their fog history
+- changed new projects to run ci on linux only; add macos or windows in `.github/workflows/test.yml`
+- raised the minimum bun to 1.5.0
+- deploy a multiplayer game's page and server together: 0.11.0 and 0.11.1 cannot connect to each other
+
 ## 0.11.0
 
 ### highlights

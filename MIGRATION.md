@@ -26,6 +26,8 @@ A new Fly app now gets a `shared-cpu-4x` Machine with 1 GB, about $8.78 a month 
 
 `ServerSession.server.disconnect` takes a `ClientId`, not a connection entity id. Retain the `clientId` argument supplied to `Game.onJoin` rather than the entity id. To disconnect the seat in a synchronous server intent callback, read `server.peers.get(eid)?.clientId` while that entity still belongs to the requester.
 
+A 0.11.1 page and a 0.11.0 server cannot connect to each other, nor the reverse. Publish both together, and expect a page opened before the update to need a reload.
+
 ## Rendering
 
 ### A second camera and the first canvas
