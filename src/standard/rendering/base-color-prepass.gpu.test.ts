@@ -532,7 +532,7 @@ test("an antialiased camera's base color samples hold their own surface or nothi
             sample.every((v) => v === 0) ? "empty" : sample[3] === 1 ? "quad" : "alpha",
         ),
     );
-    expect(new Set(kinds.flat())).toEqual(new Set(["quad", "empty"]));
+    expect(new Set<string>(kinds.flat())).toEqual(new Set(["quad", "empty"]));
     // Samples at the quad's edges differ within one pixel.
     expect(kinds.filter((pixel) => new Set(pixel).size > 1).length).toBeGreaterThan(0);
     // Inside the image's left half every sample loads its linear rgb.
