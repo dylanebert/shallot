@@ -182,8 +182,10 @@ interface TextState {
         single: import("typegpu").TgpuRenderPipeline | null;
         multisample: import("typegpu").TgpuRenderPipeline | null;
     };
-    instances: Map<number, TextInstances>;
-    viewGroups: Map<number, { buffer: GPUBuffer; quant: object; group: GPUBindGroup }>;
+    /** By the view's ViewUniforms buffer, which it keeps while its slot changes. */
+    instances: Map<GPUBuffer, TextInstances>;
+    /** By the view's ViewUniforms buffer. */
+    viewGroups: Map<GPUBuffer, { quant: object; group: GPUBindGroup }>;
 }
 
 export const textStateKey = { create: createTextState };
@@ -455,18 +457,17 @@ function ensureTextViewGroup(world: World, view: View, state: TextState): GPUBin
     if (!mesh?.quant) return null;
     const viewBuffer = world.resource(RenderContext).viewBuffers[view.slot];
     if (!viewBuffer) return null;
-    let viewGroup = state.viewGroups.get(view.slot);
-    if (!viewGroup || viewGroup.buffer !== viewBuffer || viewGroup.quant !== mesh.quant) {
+    let viewGroup = state.viewGroups.get(viewBuffer);
+    if (!viewGroup || viewGroup.quant !== mesh.quant) {
         const group = world.gpu.root.createBindGroup(viewLayout, {
             view: viewBuffer,
             meshQuant: mesh.quant,
         });
         viewGroup = {
-            buffer: viewBuffer,
             quant: mesh.quant,
             group: world.gpu.root.unwrap(group),
         };
-        state.viewGroups.set(view.slot, viewGroup);
+        state.viewGroups.set(viewBuffer, viewGroup);
     }
     return viewGroup.group;
 }
@@ -543,7 +544,8 @@ function prepareText(
         key === "single" ? 1 : 4,
     );
     const capacity = Math.max(32, 2 ** Math.ceil(Math.log2(phase.length || 1)));
-    let instances = state.instances.get(view.slot);
+    const viewBuffer = world.resource(RenderContext).viewBuffers[view.slot]!;
+    let instances = state.instances.get(viewBuffer);
     if (!instances || instances.indices.length < state.cap) {
         const stale = instances?.buffer;
         instances = {
@@ -557,7 +559,7 @@ function prepareText(
             bindGroups: [],
             bindKeys: [],
         };
-        state.instances.set(view.slot, instances);
+        state.instances.set(viewBuffer, instances);
         if (stale) world.gpu.device.queue.onSubmittedWorkDone().then(() => stale.destroy());
     }
     if (instances.starts.length < phase.length) {
@@ -613,7 +615,7 @@ function drawText(
         state.lastViewGroup = null;
         state.lastFontGroup = null;
     }
-    const instances = state.instances.get(view.slot);
+    const instances = state.instances.get(world.resource(RenderContext).viewBuffers[view.slot]!);
     if (!instances) return;
     const fontGroup = ensureTextFontGroup(world, state, instances, phase.item(start).batch);
     if (!fontGroup) return;

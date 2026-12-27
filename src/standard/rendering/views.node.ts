@@ -138,6 +138,7 @@ describe.each([0, 1])("lit fogged outlined views, antialias %i", (antialias) => 
     let beforeGrowth: Awaited<ReturnType<typeof captureTexture>>;
     let grownFirst: Awaited<ReturnType<typeof captureTexture>>;
     let grownSecond: Awaited<ReturnType<typeof captureTexture>>;
+    let viewBuffer: GPUBuffer;
     let oldGroup: unknown;
     let entry: NonNullable<ReturnType<typeof getGroup>>;
     let drawName: string;
@@ -186,7 +187,8 @@ describe.each([0, 1])("lit fogged outlined views, antialias %i", (antialias) => 
         const draw = [...world.resource(Draws).values()][0]!;
         drawName = draw.name;
         entry = getGroup(world, draw.name)!;
-        oldGroup = entry.engineCache.get(0);
+        viewBuffer = world.resource(RenderContext).viewBuffers[0]!;
+        oldGroup = entry.engineCache.color.get(viewBuffer);
         expect(oldGroup).toBeDefined();
         let greenOutlinePixels = 0;
         for (let i = 0; i < beforeGrowth.rgba.length; i += 4) {
@@ -222,7 +224,7 @@ describe.each([0, 1])("lit fogged outlined views, antialias %i", (antialias) => 
         expect(Buffer.from(beforeGrowth.rgba).equals(Buffer.from(grownFirst.rgba))).toBe(true);
         const grownEntry = getGroup(world, drawName)!;
         expect(grownEntry).toBe(entry);
-        expect(grownEntry.engineCache.get(0)).not.toBe(oldGroup);
+        expect(grownEntry.engineCache.color.get(viewBuffer)).not.toBe(oldGroup);
         expect(await world.gpu.device.popErrorScope()).toBeNull();
 
         for (const eid of [first, second]) {
@@ -336,7 +338,7 @@ describe.each([0, 1])("lit fogged outlined views, antialias %i", (antialias) => 
     });
 });
 
-test("removing a camera releases its targets and shifts the remaining tone group with its slot", async () => {
+test("removing a camera releases its targets and keeps the remaining camera's tone settings after its slot shifts", async () => {
     let first!: number;
     let second!: number;
     const app = await withStandard((world) => {
@@ -470,7 +472,7 @@ test("adding a camera grows once; steady frames allocate and compile nothing", a
     }
 });
 
-test("adding a camera builds engine bind groups per mesh family and view slot, not per draw", async () => {
+test("adding a camera builds engine bind groups per mesh family and view, not per draw", async () => {
     const app = await withStandard();
     const world = app.world;
     const device = world.gpu.device!;
@@ -501,7 +503,7 @@ test("adding a camera builds engine bind groups per mesh family and view slot, n
         world.step(0);
         world.step(0);
         expect(world.resource(RenderContext).shadeCount).toBe(3);
-        // the built-in default mesh's family and these meshes' family, each once per view slot
+        // the built-in default mesh's family and these meshes' family, each once per view
         expect(engineGroups).toBeLessThanOrEqual(2 * 3);
     } finally {
         device.createBindGroup = createBindGroup;

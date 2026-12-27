@@ -160,7 +160,7 @@ export type BindResource =
 interface PipelineState {
     compiledMaterials: Map<string, CompiledMaterial>;
     materialGroups: Map<string, MaterialGroupEntry>;
-    engineCaches: WeakMap<GPUBuffer, Map<number, GPUBindGroup>>;
+    engineCaches: WeakMap<GPUBuffer, EngineGroups>;
     bgQuant: GPUBuffer | null;
     compiledBackgrounds: Map<AnyBackground, CompiledBackground>;
 }
@@ -240,7 +240,7 @@ export interface CompiledMaterial {
  * Slot-independent group-2 state, one entry per draw. Color uses the layout's 16-byte main stream;
  * opaque depth uses the distinct layout.depthVariant object and 8-byte position stream, while clipped
  * depth and a material vertex function need the main stream's normals and UVs. Atlas groups substitute re-gathered eids.
- * engineCache holds group-0 instances per view slot, shared by draws using the same quant buffer.
+ * engineCache holds group-0 instances per view, shared by draws using the same quant buffer.
  * Every atlas tile binds the camera the shadows are fit to; projection uses the tile viewProj.
  * The light's view is not exposed.
  */
@@ -261,7 +261,7 @@ export type MaterialGroupEntry = {
     cascade: GPUBindGroup | null;
     /** the surface's resolved instance-id source before the atlas swaps in its re-gathered list. */
     eids: GPUBuffer | null;
-    engineCache: Map<number, GPUBindGroup>;
+    engineCache: EngineGroups;
     resources: BindResource[];
     /** the layout's own binding names in `resources` order (after the four mesh streams), used to
      * compare live resource identities on each draw. */
@@ -298,30 +298,36 @@ export function setGroup(world: World, name: string, entry: MaterialGroupEntry):
     pipelineState(world).materialGroups.set(name, entry);
 }
 
+/** Engine group-0 instances by the ViewUniforms buffer they bind, which a view keeps across slots. */
+interface EngineGroups {
+    color: Map<GPUBuffer, GPUBindGroup>;
+    depth: Map<GPUBuffer, GPUBindGroup>;
+}
+
 /** the engine group-0 cache for one meshQuant buffer, shared by every draw over it. Held weakly per
  * world, so a churned quant buffer (a glTF import's) drops its groups with its last entry. */
-export function engineCache(world: World, quant: GPUBuffer): Map<number, GPUBindGroup> {
+export function engineCache(world: World, quant: GPUBuffer): EngineGroups {
     const caches = pipelineState(world).engineCaches;
     let cache = caches.get(quant);
     if (!cache) {
-        cache = new Map();
+        cache = { color: new Map(), depth: new Map() };
         caches.set(quant, cache);
     }
     return cache;
 }
 
-/** the engine group-0 bind group for a view slot against one meshQuant buffer — the shared live
+/** the engine group-0 bind group for the view at `slot` against one meshQuant buffer — the shared live
  * `engineLayout` instance a draw at that slot binds (frame / per-slot View / lighting /
  * light-cull outputs / materials / the dequant table), built lazily into `quant`'s
  * {@link engineCache}. */
-const engineCacheLights = new WeakMap<Map<number, GPUBindGroup>, GPUBuffer>();
+const engineCacheLights = new WeakMap<EngineGroups, GPUBuffer>();
 const engineCacheOcclusion = new WeakMap<GPUBindGroup, GPUTextureView>();
 const engineCacheDepth = new WeakMap<GPUBindGroup, GPUTextureView>();
 const engineCacheNormal = new WeakMap<GPUBindGroup, GPUTextureView>();
 
 export function engineGroup(
     world: World,
-    cache: Map<number, GPUBindGroup>,
+    cache: EngineGroups,
     slot: number,
     quant: GPUBuffer,
     depthPass = false,
@@ -330,16 +336,18 @@ export function engineGroup(
     const pointLights = _lightCull.lights;
     if (!pointLights) throw new Error("[render] engine group used before light-cull warm");
     if (engineCacheLights.get(cache) !== pointLights) {
-        cache.clear();
+        cache.color.clear();
+        cache.depth.clear();
         engineCacheLights.set(cache, pointLights);
     }
 
-    const occlusion = ssaoTexture(world, slot);
+    const occlusion = ssaoTexture(world, depthPass ? undefined : slot);
     const textures = world.resource(prepassTextures);
     const depth = (!depthPass && textures.depth[slot]) || textures.stubDepth!;
     const normal = (!depthPass && textures.normal[slot]) || textures.stubNormal!;
-    const key = depthPass ? -slot - 1 : slot;
-    const cached = cache.get(key);
+    const view = world.resource(RenderContext).viewBuffers[slot]!;
+    const groups = depthPass ? cache.depth : cache.color;
+    const cached = groups.get(view);
     if (
         cached &&
         engineCacheOcclusion.get(cached) === occlusion &&
@@ -350,8 +358,8 @@ export function engineGroup(
     const group = world.gpu.root.unwrap(
         world.gpu.root.createBindGroup(engineLayout, {
             frame: world.resource(Frame).buffer!,
-            view: world.resource(RenderContext).viewBuffers[slot],
-            lighting: viewLighting(world, slot),
+            view,
+            lighting: viewLighting(world, view),
             pointLights,
             meshQuant: quant,
             ambientOcclusion: occlusion,
@@ -362,7 +370,7 @@ export function engineGroup(
     engineCacheOcclusion.set(group, occlusion);
     engineCacheDepth.set(group, depth);
     engineCacheNormal.set(group, normal);
-    cache.set(key, group);
+    groups.set(view, group);
     return group;
 }
 
@@ -2245,8 +2253,8 @@ export interface CompiledBackground {
     // backdrop pick) and cached on the resolved resource identities; null for a binding-free background
     // (its empty layout never enters the pipeline layout, so no group is bound at 2)
     group2: { group: GPUBindGroup; resources: BindResource[] } | null;
-    // the background's engine group-0 instances per view slot: `bgQuant()`'s shared engineCache
-    engineCache: Map<number, GPUBindGroup>;
+    // the background's engine group-0 instances per view: `bgQuant()`'s shared engineCache
+    engineCache: EngineGroups;
 }
 
 /**

@@ -236,7 +236,7 @@ interface FogView {
     stackedInteriorPipeline: GPURenderPipeline | null;
     readGroups: GPUBindGroup[];
     depth: GPUTextureView;
-    slot: number;
+    viewBuffer: GPUBuffer;
     multisampled: boolean;
     bindGroup: GPUBindGroup;
     gridDepthGroup: GPUBindGroup;
@@ -451,6 +451,7 @@ const FogSystem: System = {
             const multisampled = world.storage(Camera).antialias.get(eid) !== 0;
             const format = view.framebufferFormat ?? _render.format;
             const lighting = world.resource(Lighting).buffer;
+            const viewBuffer = _render.viewBuffers[view.slot]!;
             let cam = _fogState.views.get(eid);
             if (
                 !cam ||
@@ -459,7 +460,7 @@ const FogSystem: System = {
                 cam.height !== view.height ||
                 cam.lighting !== lighting ||
                 cam.depth !== view.depth ||
-                cam.slot !== view.slot ||
+                cam.viewBuffer !== viewBuffer ||
                 cam.multisampled !== multisampled ||
                 cam.format !== format
             ) {
@@ -544,7 +545,7 @@ const FogSystem: System = {
                             historySampler,
                             surfaceSampler,
                             temporal,
-                            view: _render.viewBuffers[view.slot],
+                            view: viewBuffer,
                             fog: _fogState.fog.buffer!,
                         }),
                     ),
@@ -556,7 +557,7 @@ const FogSystem: System = {
                             output: feedbackViews[1 - parity],
                             lighting: feedbackViews[parity],
                             surface: surfaceViews[parity],
-                            view: _render.viewBuffers[view.slot],
+                            view: viewBuffer,
                             fog: _fogState.fog.buffer!,
                         }),
                     ),
@@ -568,7 +569,7 @@ const FogSystem: System = {
                             filtered: filteredView,
                             lighting: feedbackViews[1 - parity],
                             surface: surfaceViews[parity],
-                            view: _render.viewBuffers[view.slot],
+                            view: viewBuffer,
                             fog: _fogState.fog.buffer!,
                         }),
                     ),
@@ -589,7 +590,7 @@ const FogSystem: System = {
                             filtered: filteredView,
                             feedback,
                             gridSampler,
-                            view: _render.viewBuffers[view.slot],
+                            view: viewBuffer,
                             fog: _fogState.fog.buffer!,
                             lighting,
                         }),
@@ -613,12 +614,12 @@ const FogSystem: System = {
                         multisampled
                             ? world.gpu.root.createBindGroup(fogDepthLayoutMultisampled, {
                                   deepest: deepestView,
-                                  view: _render.viewBuffers[view.slot],
+                                  view: viewBuffer,
                                   depthTex: view.depth,
                               })
                             : world.gpu.root.createBindGroup(fogDepthLayout, {
                                   deepest: deepestView,
-                                  view: _render.viewBuffers[view.slot],
+                                  view: viewBuffer,
                                   depthTex: view.depth,
                               }),
                     ),
@@ -634,7 +635,7 @@ const FogSystem: System = {
                     stackedInteriorPipeline: null,
                     readGroups,
                     depth: view.depth,
-                    slot: view.slot,
+                    viewBuffer,
                     multisampled,
                     bindGroup: world.gpu.root.unwrap(group),
                     gridDepthGroup: world.gpu.root.unwrap(

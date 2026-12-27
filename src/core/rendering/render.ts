@@ -2,7 +2,8 @@ import type { World } from "../../engine";
 
 /**
  * World-owned renderer context. Record through World.frameEncoder; submission follows the draw group.
- * viewBuffers grows from one to MAX_VIEWS, one ViewUniforms buffer per presenting slot.
+ * viewBuffers grows from one to MAX_VIEWS and lists each presenting view's ViewUniforms buffer by this
+ * frame's slot. A view keeps its buffer while its slot changes, so bind groups cache by buffer, not slot.
  * viewCount is the active cull-slot count; shadeCount is its presenting prefix. Depth-only slots
  * [shadeCount, viewCount) have cull volumes and staging but no view buffer.
  * cullVolumes holds tagged six-plane frusta.

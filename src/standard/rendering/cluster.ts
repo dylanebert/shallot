@@ -67,8 +67,8 @@ interface ClusterGpuState {
     zSliceBound: { pipeline: GPUComputePipeline; group: GPUBindGroup } | null;
     allocationLocalPipe: GPUComputePipeline | null;
     allocationGlobalPipe: GPUComputePipeline | null;
-    allocationBound: GPUBindGroup | null;
-    allocationSlots: number;
+    /** By presenting count; emptied when the buffers grow. */
+    allocationBound: GPUBindGroup[];
     countPipe: GPURenderPipeline | null;
     countBound: GPUBindGroup | null;
     populatePipe: GPURenderPipeline | null;
@@ -126,8 +126,7 @@ function createClusterGpuState(): ClusterGpuState {
         zSliceBound: null,
         allocationLocalPipe: null,
         allocationGlobalPipe: null,
-        allocationBound: null,
-        allocationSlots: -1,
+        allocationBound: [],
         countPipe: null,
         countBound: null,
         populatePipe: null,
@@ -1344,7 +1343,7 @@ function bindLightCullGroups(world: World): void {
             ],
         }),
     };
-    state.allocationBound = null;
+    state.allocationBound.length = 0;
     state.countBound = device.createBindGroup({
         layout: state.countLayout,
         entries: [
@@ -1510,8 +1509,9 @@ export const CullLightsSystem: System = {
 // not the grown capacity; slots past it are never shaded.
 function bindAllocation(world: World, shadeCount: number): GPUBindGroup {
     const state = world.resource(clusterGpuKey);
-    if (state.allocationBound && state.allocationSlots === shadeCount) return state.allocationBound;
-    state.allocationBound = world.gpu.device.createBindGroup({
+    const cached = state.allocationBound[shadeCount];
+    if (cached) return cached;
+    const group = world.gpu.device.createBindGroup({
         layout: state.allocationLayout!,
         entries: [
             {
@@ -1521,8 +1521,8 @@ function bindAllocation(world: World, shadeCount: number): GPUBindGroup {
             { binding: 1, resource: { buffer: world.resource(LightCull).lights! } },
         ],
     });
-    state.allocationSlots = shadeCount;
-    return state.allocationBound;
+    state.allocationBound[shadeCount] = group;
+    return group;
 }
 
 function encodeLightRaster(
@@ -1594,7 +1594,7 @@ export async function warmLightCull(world: World): Promise<void> {
     _clusterGpu.compactBound = null;
     _clusterGpu.compactGeneration.fill(-1);
     _clusterGpu.zSliceBound = null;
-    _clusterGpu.allocationBound = null;
+    _clusterGpu.allocationBound.length = 0;
     _clusterGpu.countBound = null;
     _clusterGpu.populateBound = null;
 

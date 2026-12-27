@@ -235,21 +235,21 @@ test("warmed unchanged points frames create no bind groups", async () => {
         world.storage(Camera).antialias.set(camera, 0);
         world.step(0);
         expect(creations).toBe(0);
-        const render = world.resource(RenderContext);
-        const view = world.resource(Views).get(camera)!;
-        const original = render.viewBuffers[view.slot];
+        const { viewUniforms } = world.resource(renderFrameKey);
+        const index = world.resource(Views).get(camera)!.uniformIndex!;
+        const original = viewUniforms[index]!;
         const replacement = device.createBuffer({
             size: original.size,
             usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
         });
         try {
-            render.viewBuffers[view.slot] = replacement;
+            viewUniforms[index] = replacement;
             world.step(0);
             expect(creations).toBe(1);
             for (let frame = 0; frame < 10; frame++) world.step(0);
             expect(creations).toBe(1);
         } finally {
-            render.viewBuffers[view.slot] = original;
+            viewUniforms[index] = original;
             replacement.destroy();
         }
     } finally {

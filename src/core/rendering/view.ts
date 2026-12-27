@@ -12,7 +12,7 @@ import { releaseViewTargets } from "./targets";
 
 /**
  * Per-shading-slot uniform schema shared by GPU bindings and CPU staging offsets.
- * Each shading slot owns a separate static buffer in RenderContext.viewBuffers.
+ * Each presenting view keeps one buffer, which RenderContext.viewBuffers lists by this frame's slot.
  */
 export const ViewUniforms = d
     .struct({
@@ -54,12 +54,23 @@ export function presentingViewSlot(slot: number): number | undefined {
     return slot < MAX_VIEWS ? slot : undefined;
 }
 
+/** The view's index into per-view uniform pools, the lowest no attached view holds when first asked. */
+export function viewUniformIndex(world: World, view: View): number {
+    if (view.uniformIndex !== undefined) return view.uniformIndex;
+    const held = new Set<number | undefined>();
+    for (const other of world.resource(Views).values()) held.add(other.uniformIndex);
+    let index = 0;
+    while (held.has(index)) index++;
+    view.uniformIndex = index;
+    return index;
+}
+
 /** The warning BeginFrameSystem emits when it refuses a presenting camera past the limit. */
 export function presentingViewRefusal(eid: number): string {
     return `shallot: ${MAX_VIEWS} presenting-view cull limit reached; entity ${eid} skipped`;
 }
 
-/** Byte size of each shading slot's whole ViewUniforms buffer, and its spacing in RenderContext.viewStaging. */
+/** Byte size of each presenting view's whole ViewUniforms buffer, and its spacing in RenderContext.viewStaging. */
 export const VIEW_BYTES = d.sizeOf(ViewUniforms);
 
 /** Linear→sRGB (IEC 61966-2-1); presentation into a non-sRGB target must encode exactly once. */
@@ -139,6 +150,9 @@ export interface View {
     viewFromWorld?: Float32Array;
     /** Packed slot for this frame, or MAX_SLOTS when not selected. */
     slot: number;
+    /** @internal Index of this view's buffers in every per-view uniform pool, kept from its first
+     * presenting frame until it detaches, so a slot shift rebuilds no bind group. */
+    uniformIndex?: number;
     camera: EntityRef;
     /** @internal World-local identity of the canvas or texture this view shares; 0 or absent for a
      * depth-only or hand-built view, which shares nothing. */

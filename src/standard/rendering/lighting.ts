@@ -50,7 +50,8 @@ export interface Lighting {
 
 interface LightingResources {
     gpu: Lighting;
-    viewBuffers: GPUBuffer[];
+    /** By the view's ViewUniforms buffer. */
+    viewBuffers: Map<GPUBuffer, GPUBuffer>;
     directionalEids: Int32Array;
     colorEids: Int32Array;
     colorPacked: Float64Array;
@@ -68,7 +69,7 @@ function createLightingResources(): LightingResources {
     const backing = new ArrayBuffer(LIGHTING_UNIFORM_SIZE);
     return {
         gpu: { buffer: null!, staging: new Float32Array(backing) },
-        viewBuffers: [],
+        viewBuffers: new Map(),
         directionalEids: new Int32Array(MAX_DIRECTIONAL_LIGHTS).fill(-1),
         colorEids: new Int32Array(MAX_DIRECTIONAL_LIGHTS).fill(-1),
         colorPacked: new Float64Array(MAX_DIRECTIONAL_LIGHTS).fill(-1),
@@ -147,24 +148,27 @@ export function shadowDirectionalLight(world: World): number {
     return selected;
 }
 
-/** Per-view directional uniform; buffers retain their slot identity until world disposal. @internal */
-export function viewLighting(world: World, slot: number): GPUBuffer {
+/** Directional uniform of the view whose ViewUniforms buffer is `view`; retained until world disposal. @internal */
+export function viewLighting(world: World, view: GPUBuffer): GPUBuffer {
     const buffers = lightingResources(world).viewBuffers;
-    if (!buffers[slot]) {
-        buffers[slot] = world.gpu.device.createBuffer({
-            label: `shallot-view-lighting-${slot}`,
+    let buffer = buffers.get(view);
+    if (!buffer) {
+        buffer = world.gpu.device.createBuffer({
+            label: `shallot-view-lighting-${buffers.size}`,
             size: LIGHTING_UNIFORM_SIZE,
             usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
         });
-        world.own(buffers[slot]);
+        world.own(buffer);
+        buffers.set(view, buffer);
     }
-    return buffers[slot];
+    return buffer;
 }
 
 function writeViewLighting(this: World, view: View, eid: number): void {
-    if (view.slot >= this.resource(RenderContext).shadeCount) return;
+    const { shadeCount, viewBuffers } = this.resource(RenderContext);
+    if (view.slot >= shadeCount) return;
     const mask = renderLayers(this, eid);
-    packLighting(this, mask, viewLighting(this, view.slot), false);
+    packLighting(this, mask, viewLighting(this, viewBuffers[view.slot]!), false);
 }
 
 /** Read up to ten directionals per view, filtering layers before applying the cap. */

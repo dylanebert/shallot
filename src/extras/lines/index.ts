@@ -188,8 +188,9 @@ const lineRendererKey = {
     create: () => ({
         single: null as ReturnType<typeof createLinePipeline> | null,
         multisample: null as ReturnType<typeof createLinePipeline> | null,
-        viewGroups: new Map<number, { buffer: GPUBuffer; group: GPUBindGroup }>(),
-        instances: new Map<number, InstanceUpload>(),
+        // Both by the view's ViewUniforms buffer, which it keeps while its slot changes.
+        viewGroups: new Map<GPUBuffer, GPUBindGroup>(),
+        instances: new Map<GPUBuffer, InstanceUpload>(),
         segmentBuffer: null as object | null,
         segmentGroup: null as GPUBindGroup | null,
     }),
@@ -225,11 +226,11 @@ function prepareLines(
     const state = world.resource(lineRendererKey);
     const viewBuffer = world.resource(RenderContext).viewBuffers[view.slot];
     if (!viewBuffer) return;
-    if (state.viewGroups.get(view.slot)?.buffer !== viewBuffer) {
+    if (!state.viewGroups.has(viewBuffer)) {
         const group = world.gpu.root.unwrap(
             world.gpu.root.createBindGroup(viewLayout, { view: viewBuffer }),
         );
-        state.viewGroups.set(view.slot, { buffer: viewBuffer, group });
+        state.viewGroups.set(viewBuffer, group);
     }
     const lines = world.resource(Lines);
     if (lines.buffer && state.segmentBuffer !== lines.buffer) {
@@ -241,7 +242,7 @@ function prepareLines(
     if (!phase.length) return;
     const records = world.resource(retainedKey);
     const required = records.count + 1;
-    let instances = state.instances.get(view.slot);
+    let instances = state.instances.get(viewBuffer);
     if (!instances || instances.capacity < required) {
         const capacity = Math.max(64, 2 ** Math.ceil(Math.log2(required)));
         const stale = instances?.buffer;
@@ -260,7 +261,7 @@ function prepareLines(
             ints: new Uint32Array(staging),
             capacity,
         };
-        state.instances.set(view.slot, instances);
+        state.instances.set(viewBuffer, instances);
     }
     const table = globalTransformTable(world);
     const rows = table.eidToRowTyped;
@@ -313,8 +314,9 @@ function drawLines(
     _renderer: number,
 ): void {
     const state = world.resource(lineRendererKey);
-    const viewGroup = state.viewGroups.get(view.slot)?.group;
-    const instances = state.instances.get(view.slot);
+    const viewBuffer = world.resource(RenderContext).viewBuffers[view.slot]!;
+    const viewGroup = state.viewGroups.get(viewBuffer);
+    const instances = state.instances.get(viewBuffer);
     const batch = phase.item(start).batch;
     const asset = batch ? world.resource(gizmoAssets)[batch - 1] : undefined;
     const group = batch ? asset?.group : state.segmentGroup;

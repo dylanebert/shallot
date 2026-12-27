@@ -76,6 +76,7 @@ import {
     type View as ViewSlot,
     Views,
     ViewUniforms,
+    viewUniformIndex,
 } from "./view";
 import { applyVisualCorrections } from "./visual-correction";
 
@@ -300,7 +301,7 @@ function slotInputsChanged(
     return changed;
 }
 
-function ensureRenderSlotCapacity(world: World, requiredSlots: number, shadeCount: number): void {
+function ensureRenderSlotCapacity(world: World, requiredSlots: number): void {
     const render = world.resource(RenderContext);
     const frame = world.resource(renderFrameKey);
     const capacity = render.viewStaging.byteLength / (SLOT_FLOATS * Float32Array.BYTES_PER_ELEMENT);
@@ -314,16 +315,19 @@ function ensureRenderSlotCapacity(world: World, requiredSlots: number, shadeCoun
         frame.viewKeys = keys;
         bindSlotMatrices(world, nextCapacity);
     }
-    while (render.viewBuffers.length < shadeCount) {
-        const slot = render.viewBuffers.length;
-        render.viewBuffers.push(
+}
+
+function viewUniformBuffer(world: World, index: number): GPUBuffer {
+    const buffers = world.resource(renderFrameKey).viewUniforms;
+    while (buffers.length <= index)
+        buffers.push(
             world.gpu.device.createBuffer({
-                label: `shallot-view-${slot}`,
+                label: `shallot-view-${buffers.length}`,
                 size: VIEW_BYTES,
                 usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
             }),
         );
-    }
+    return buffers[index]!;
 }
 
 function targetBelow(
@@ -513,9 +517,12 @@ export const BeginFrameSystem: System = {
         _renderFrame.presentingViews.length = shadeCount;
         _render.shadeCount = shadeCount;
         const depthCount = Math.min(depthOnly, MAX_SLOTS - shadeCount);
-        ensureRenderSlotCapacity(world, shadeCount + depthCount, shadeCount);
-        for (let slot = 0; slot < shadeCount; slot++)
-            packView(world, presentingEids[slot]!, presentingViews[slot]!, true, slot);
+        ensureRenderSlotCapacity(world, shadeCount + depthCount);
+        for (let slot = 0; slot < shadeCount; slot++) {
+            const view = presentingViews[slot]!;
+            _render.viewBuffers[slot] = viewUniformBuffer(world, viewUniformIndex(world, view));
+            packView(world, presentingEids[slot]!, view, true, slot);
+        }
         for (let i = 0; i < depthCount; i++)
             packView(
                 world,
@@ -607,12 +614,13 @@ async function initRender(world: World): Promise<void> {
             usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
         });
 
-    for (const b of _render.viewBuffers) b.destroy();
-    _render.viewBuffers = Array.from({ length: INITIAL_VIEW_CAPACITY }, (_, slot) =>
-        uniform(`shallot-view-${slot}`, VIEW_BYTES),
+    for (const b of _renderFrame.viewUniforms) b.destroy();
+    _renderFrame.viewUniforms.length = 0;
+    _render.viewBuffers = Array.from({ length: INITIAL_VIEW_CAPACITY }, (_, index) =>
+        viewUniformBuffer(world, index),
     );
     _render.viewStaging = new Float32Array(INITIAL_VIEW_CAPACITY * SLOT_FLOATS);
-    // Fresh staging: each active slot repacks against its own buffer on its first frame.
+    // Fresh staging: each active slot repacks on its first frame.
     _renderFrame.viewKeys.fill(Number.NaN);
     bindSlotMatrices(world, INITIAL_VIEW_CAPACITY);
     world.resource(Frame).buffer = uniform("shallot-frame", FRAME_UNIFORM_SIZE);

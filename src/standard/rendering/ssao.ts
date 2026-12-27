@@ -116,7 +116,8 @@ export const ssaoState = {
         },
     }),
 };
-export function ssaoTexture(world: World, slot: number): GPUTextureView {
+/** The view's occlusion this frame, or white without it; depth passes, which read none, name no slot. */
+export function ssaoTexture(world: World, slot?: number): GPUTextureView {
     const state = world.resource(ssaoState);
     if (!state.white) {
         const texture = world.gpu.device.createTexture({
@@ -128,7 +129,7 @@ export function ssaoTexture(world: World, slot: number): GPUTextureView {
         world.gpu.device.queue.writeTexture({ texture }, new Float32Array([1]), {}, [1, 1]);
         state.white = texture.createView();
     }
-    return state.slots[slot] ?? state.white;
+    return (slot !== undefined && state.slots[slot]) || state.white;
 }
 function retire(world: World, camera: CameraAo) {
     for (const texture of camera.textures) world.retireGpuResource(texture);

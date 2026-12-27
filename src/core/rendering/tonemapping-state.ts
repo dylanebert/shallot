@@ -14,12 +14,12 @@ import {
     Camera,
     INITIAL_VIEW_CAPACITY,
     PresentationSystem,
-    RenderContext,
     RenderingPlugin,
     type View,
     Views,
 } from "./substrate";
 import { composite } from "./tonemapping";
+import { viewUniformIndex } from "./view";
 
 export { ColorGrading } from "./color-grading";
 export { TonemappingMethod } from "./tonemap";
@@ -88,7 +88,7 @@ const tonemappingState = () => {
         pipeline: null as GPURenderPipeline | null,
         displayPipeline: null as GPURenderPipeline | null,
         buffers: [] as GPUBuffer[],
-        groups: new WeakMap<View, { input: GPUTextureView; slot: number; group: GPUBindGroup }>(),
+        groups: new WeakMap<View, { input: GPUTextureView; index: number; group: GPUBindGroup }>(),
         targets: new Map<View, Targets>(),
         bytes,
         words: new Uint32Array(bytes.buffer),
@@ -100,11 +100,11 @@ const tonemappingState = () => {
 };
 export const tonemappingStateKey = { create: tonemappingState };
 
-function configBuffer(world: World, slot: number) {
+function configBuffer(world: World, index: number) {
     return world.gpu.root
         .createBuffer(GradingConfig)
         .$usage("uniform")
-        .$name(`tonemapping-config-${slot}`);
+        .$name(`tonemapping-config-${index}`);
 }
 
 function target(world: World, view: View, format: GPUTextureFormat): Target {
@@ -158,12 +158,6 @@ export const TonemappingSystem: System = {
         const state = world.resource(tonemappingStateKey);
         if (!state.built || !state.pipeline) return;
         const device = world.gpu.device;
-        const capacity = world.resource(RenderContext).shadeCount;
-        while (state.configs.length < capacity) {
-            const config = configBuffer(world, state.configs.length);
-            state.configs.push(config);
-            state.buffers.push(world.gpu.root.unwrap(config));
-        }
         const grading = world.storage(ColorGrading);
         const methods = world.storage(Tonemapping);
         const dither = world.storage(DebandDither);
@@ -201,17 +195,23 @@ export const TonemappingSystem: System = {
             state.words[5] = world.has(eid, Tonemapping) ? methods.method.get(eid) : 0;
             state.words[28] = world.has(eid, DebandDither) ? dither.enabled.get(eid) : 1;
             state.words[29] = view.sortedIndexForTarget ? 1 : 0;
-            device.queue.writeBuffer(state.buffers[view.slot], 0, b);
+            const index = viewUniformIndex(world, view);
+            while (state.configs.length <= index) {
+                const config = configBuffer(world, state.configs.length);
+                state.configs.push(config);
+                state.buffers.push(world.gpu.root.unwrap(config));
+            }
+            device.queue.writeBuffer(state.buffers[index], 0, b);
             let cached = state.groups.get(view);
-            if (!cached || cached.input !== input || cached.slot !== view.slot) {
+            if (!cached || cached.input !== input || cached.index !== index) {
                 cached = {
                     input,
-                    slot: view.slot,
+                    index,
                     group: device.createBindGroup({
                         layout: world.gpu.root.unwrap(state.built.layout),
                         entries: [
                             { binding: 0, resource: input },
-                            { binding: 1, resource: { buffer: state.buffers[view.slot] } },
+                            { binding: 1, resource: { buffer: state.buffers[index] } },
                             { binding: 2, resource: state.built.lut },
                             { binding: 3, resource: state.built.sampler },
                             { binding: 4, resource: state.built.agx },
@@ -254,8 +254,8 @@ export const TonemappingPlugin: Plugin = {
         for (const buffer of state.configs) buffer.destroy();
         state.configs.length = 0;
         state.groups = new WeakMap();
-        for (let slot = 0; slot < INITIAL_VIEW_CAPACITY; slot++)
-            state.configs.push(configBuffer(world, slot));
+        for (let index = 0; index < INITIAL_VIEW_CAPACITY; index++)
+            state.configs.push(configBuffer(world, index));
         state.buffers = state.configs.map((buffer) => world.gpu.root.unwrap(buffer));
         state.built = composite(world, navigator.gpu.getPreferredCanvasFormat());
         state.pipeline = world.gpu.root.unwrap(state.built.pipeline);
