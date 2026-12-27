@@ -365,17 +365,17 @@ test("declared widths round-trip signed integers, half floats, vectors and wire 
         sender.record(5);
         sender.flush();
         const image = link.b.receive()[0]!;
-        expect(image.length).toBe(113);
+        expect(image.length).toBe(77);
         link.a.send(image);
         receiver.flush();
         sender.flush();
         const local = receiver.entities.values().next().value!;
         expect(client.get(local, Values)).toEqual({ ...server.get(eid, Values)!, target: local });
-        expect(() => sender.record(7)).toThrow("consecutive");
+        expect(() => sender.record(5)).toThrow("increasing");
         sender.record(6);
         sender.flush();
         const frame = link.b.receive()[0]!;
-        expect(frame.length).toBe(24);
+        expect(frame.length).toBe(28);
         link.a.send(frame);
         receiver.flush();
         expect(receiver.confirmed).toBe(6);
@@ -456,11 +456,11 @@ test("an entity disclosed after the image arrives before it holds any disclosed 
 });
 
 test("unchanged frames have constant size at 1, 10 and 100 entities", () => {
-    expect([1, 10, 100].map((count) => frameSizes(count).unchanged)).toEqual([24, 24, 24]);
+    expect([1, 10, 100].map((count) => frameSizes(count).unchanged)).toEqual([28, 28, 28]);
 });
 
-test("one changed scalar adds only its entity, component, field index and value", () => {
+test("one changed scalar adds only its entity, component, lane bits and value", () => {
     const sizes = [1, 10, 100].map(frameSizes);
     expect(sizes.map((size) => size.scalar)).toEqual([48, 48, 48]);
-    expect(sizes.map((size) => size.scalar - size.unchanged)).toEqual([24, 24, 24]);
+    expect(sizes.map((size) => size.scalar - size.unchanged)).toEqual([20, 20, 20]);
 });

@@ -191,12 +191,13 @@ test("server messages bound the whole frame and the UTF-8 payload independently"
     expect(() => encodeServerMessage({ ...full, text: `${full.text}a` })).toThrow();
 });
 
+const previous = "previous frame before the baseline";
 for (const mode of ["all", "latest"] as const) {
     for (const defect of [
         "future baseline",
         "same-tick baseline",
-        "duplicate lanes",
-        "unordered lanes",
+        previous,
+        "a lane past the component",
     ] as const) {
         test(`${mode}: refuses ${defect} before queueing or applying`, () => {
             const world = new World();
@@ -206,47 +207,26 @@ for (const mode of ["all", "latest"] as const) {
                 ...b,
                 onError: (error) => errors.push(error),
             });
-            if (defect === "future baseline" || defect === "same-tick baseline") {
+            if (defect !== "a lane past the component") {
                 a.send(
                     words(
                         ReplicationMessageKind.Frame,
-                        5,
-                        1,
-                        defect === "future baseline" ? 2 : 1,
+                        6,
+                        3,
+                        { "future baseline": 4, "same-tick baseline": 3, [previous]: 2 }[defect],
                         0,
                         0x80000000,
+                        defect === previous ? 1 : 2,
                     ),
                 );
                 receiver.flush(mode);
                 const sender = new ReplicationSender(world, schema, [], 1, a);
-                sender.record(2);
+                sender.record(4);
                 sender.flush();
-            } else if (defect === "duplicate lanes") {
-                a.send(
-                    words(
-                        ReplicationMessageKind.Image,
-                        11,
-                        0,
-                        0,
-                        1,
-                        0x80000000,
-                        1,
-                        1,
-                        0,
-                        2,
-                        0,
-                        0,
-                        12,
-                        34,
-                    ),
-                );
             } else {
-                const bytes = new Uint8Array(54);
-                bytes.set(
-                    words(ReplicationMessageKind.Image, 11, 0, 0, 1, 0x80000000, 1, 1, 0, 2, 1, 0),
+                a.send(
+                    words(ReplicationMessageKind.Image, 10, 0, 0, 1, 0x80000000, 0, 1, 1, 0, 3, 12),
                 );
-                new DataView(bytes.buffer).setUint32(50, 34, true);
-                a.send(bytes);
             }
             for (let i = 0; i < 2; i++) expect(receiver.flush(mode)).toEqual([]);
             expect(receiver.confirmed).toBe(-1);
@@ -264,7 +244,7 @@ for (const mode of ["all", "latest"] as const) {
         const { a, b } = seededLink(1, faults);
         const applied: number[] = [];
         const receiver = new ReplicationReceiver(world, schema, b, (tick) => applied.push(tick));
-        a.send(words(ReplicationMessageKind.Frame, 5, 1, 0, 0, 0x80000000));
+        a.send(words(ReplicationMessageKind.Frame, 6, 1, 0, 0, 0x80000000, 0));
         receiver.flush(mode);
         const sender = new ReplicationSender(world, schema, [], 1, a);
         sender.record(2);
@@ -282,9 +262,9 @@ for (const mode of ["all", "latest"] as const) {
         const applied: number[] = [];
         const receiver = new ReplicationReceiver(world, schema, b, (tick) => applied.push(tick));
         const image = (tick: number) =>
-            words(ReplicationMessageKind.Image, 5, tick, tick, 0, 0x80000000);
+            words(ReplicationMessageKind.Image, 6, tick, tick, 0, 0x80000000, tick);
         const frame = (tick: number, base: number) =>
-            words(ReplicationMessageKind.Frame, 5, tick, base, 0, 0x80000000);
+            words(ReplicationMessageKind.Frame, 6, tick, base, 0, 0x80000000, tick - 1);
         a.send(image(2));
         receiver.flush(mode);
         a.send(frame(4, 3));
@@ -312,11 +292,12 @@ test("a delayed first image keeps the earliest delta window and lets overflow re
     const world = new World();
     const { a, b } = seededLink(1, faults);
     const receiver = new ReplicationReceiver(world, schema, b);
-    const frame = (tick: number) => words(ReplicationMessageKind.Frame, 5, tick, 0, 0, 0x80000000);
+    const frame = (tick: number) =>
+        words(ReplicationMessageKind.Frame, 6, tick, 0, 0, 0x80000000, tick - 1);
     for (let tick = 40; tick >= 1; tick--) a.send(frame(tick));
     receiver.flush("latest");
     expect(receiver.confirmed).toBe(-1);
-    a.send(words(ReplicationMessageKind.Image, 5, 0, 0, 0, 0x80000000));
+    a.send(words(ReplicationMessageKind.Image, 6, 0, 0, 0, 0x80000000, 0));
     receiver.flush("latest");
     expect(receiver.confirmed).toBe(32);
     for (let tick = 33; tick <= 40; tick++) a.send(frame(tick));
@@ -363,11 +344,11 @@ test("structural comparison preserves a float lane's NaN payload bits", () => {
         0,
         1,
         0x80000000,
+        0,
         1,
         1,
         0,
         1,
-        0,
         0x7fc12345,
     );
     const frame = decodeServerMessage(bytes, [[f32]])!;

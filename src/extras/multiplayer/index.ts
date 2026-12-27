@@ -113,6 +113,8 @@ interface Version {
 interface Packet extends Version {
     commandAge?: number;
     base: number;
+    /** Tick of the frame sent before this one; an image's own tick. */
+    previous: number;
     image: boolean;
     intents: readonly AcceptedIntent[];
 }
@@ -302,8 +304,11 @@ function capture(
     return changes;
 }
 
-// A membership record with this count removes its entity or component from the baseline.
+// An entity record with this component count removes the entity from the baseline.
 const Removed = 0xffffffff;
+// A component record is its schema index, then one bit per lane, set when the lane's value
+// follows. This bit on the index instead removes the component, and no lane bits follow.
+const RemovedComponent = 0x80000000;
 
 type Changes<T> = Map<number, Map<number, T[] | null> | null>;
 type WireFrame = Omit<Packet, "rows"> & { changes: Changes<ReplicatedValue> };
@@ -327,6 +332,7 @@ export function encodeFrame(packet: WireFrame | DecodedFrame, types: FieldType[]
         packet.image ? packet.tick : packet.base,
         packet.changes.size,
         packet.commandAge === undefined ? 0x80000000 : Math.round(packet.commandAge * 256),
+        packet.image ? packet.tick : packet.previous,
     ];
     const values: (number | Uint8Array)[] = [];
     const valueTypes: FieldType[] = [];
@@ -337,20 +343,20 @@ export function encodeFrame(packet: WireFrame | DecodedFrame, types: FieldType[]
         if (!row) continue;
         for (const [c, lanes] of row) {
             const fields = types[c]!;
-            words.push(c);
             if (lanes === null) {
                 if (packet.image) throw new Error("An image cannot remove a component");
-                words.push(Removed);
+                words.push(c + RemovedComponent);
                 continue;
             }
-            const countOffset = words.length;
-            words.push(0);
+            words.push(c);
+            const maskOffset = words.length;
+            for (let i = 0; i < fields.length; i += 32) words.push(0);
             let count = 0;
             for (let i = 0; i < lanes.length; i++) {
                 const lane = lanes[i];
                 if (lane === undefined) continue;
                 count++;
-                words.push(i);
+                words[maskOffset + (i >>> 5)]! |= 1 << (i & 31);
                 const field = fields[i]!;
                 valueTypes.push(field);
                 if (typeof lane === "string") {
@@ -368,7 +374,6 @@ export function encodeFrame(packet: WireFrame | DecodedFrame, types: FieldType[]
             }
             if (packet.image ? count !== fields.length : !count && fields.length)
                 throw new Error("Incomplete replication fields");
-            words[countOffset] = count;
         }
     }
     const intents = packet.intents.length
@@ -414,11 +419,12 @@ function decodeFrame(bytes: Uint8Array, types: FieldType[][]): DecodedFrame {
         base = word(),
         entities = word();
     const age = word();
+    const previous = word();
     const commandAge = age === 0x80000000 ? undefined : (age | 0) / 256;
     if (kind !== ReplicationMessageKind.Image && kind !== ReplicationMessageKind.Frame)
         throw new Error("Invalid replication packet");
-    if (kind === ReplicationMessageKind.Frame && base >= tick)
-        throw new Error("Replication baseline must precede its frame");
+    if (kind === ReplicationMessageKind.Frame && (base > previous || previous >= tick))
+        throw new Error("Replication baseline and previous frame must precede their frame");
     const updates: Changes<number> = new Map();
     for (let e = 0; e < entities; e++) {
         const id = word(),
@@ -429,19 +435,19 @@ function decodeFrame(bytes: Uint8Array, types: FieldType[][]): DecodedFrame {
         }
         const row = new Map<number, number[] | null>();
         for (let c = 0; c < components; c++) {
-            const index = word(),
-                changes = word();
+            const record = word();
+            const index = record & ~RemovedComponent;
             const componentTypes = types[index];
             if (componentTypes === undefined) throw new Error("Unknown replicated component");
-            if (changes === Removed) {
+            if (record >= RemovedComponent) {
                 row.set(index, null);
                 continue;
             }
-            const size = componentTypes.length;
             const values: number[] = [];
-            for (let f = 0; f < changes; f++) {
-                const lane = word();
-                if (lane >= size) throw new Error("Invalid replicated field");
+            let mask = 0;
+            for (let lane = 0; lane < componentTypes.length; lane++) {
+                if (lane % 32 === 0) mask = word();
+                if (!((mask >>> (lane & 31)) & 1)) continue;
                 const field = componentTypes[lane]!;
                 values[lane] = valueOffset;
                 if (field.byteCapacity === undefined) {
@@ -463,6 +469,7 @@ function decodeFrame(bytes: Uint8Array, types: FieldType[][]): DecodedFrame {
     return {
         tick,
         base,
+        previous,
         changes: updates,
         source: view,
         intents,
@@ -553,8 +560,9 @@ interface PendingFrame {
     held: boolean;
 }
 
-/** One recipient's acknowledged history. record starts at any nonnegative tick and refuses gaps
- * thereafter; recorded ticks are the retransmission clock. flush sends each new frame once and
+/** One recipient's acknowledged history. record starts at any nonnegative tick and may skip ticks
+ * thereafter; the receiver applies every recorded tick in order. The latest recorded tick is the
+ * default retransmission clock. flush sends each new frame once and
  * retries a frame the receiver has not reported holding once later frames are reported held
  * (fast retransmit) or after the retransmission timeout, which doubles after each timeout. The
  * timeout follows RFC 6298 from round trips of newly reported frames that were never retried
@@ -605,13 +613,8 @@ export class ReplicationSender {
      * commandAge is the server's smoothed tick minus newest received input tick, in fixed ticks;
      * encoded as signed 1/256 ticks in each frame header, including the initial image. */
     record(tick: number, intents: readonly AcceptedIntent[] = [], commandAge?: number) {
-        if (
-            !Number.isInteger(tick) ||
-            tick < 0 ||
-            tick >= 0xffffffff ||
-            (this._last >= 0 && tick !== this._last + 1)
-        )
-            throw new Error("Replication ticks must be consecutive nonnegative integers");
+        if (!Number.isInteger(tick) || tick < 0 || tick >= 0xffffffff || tick <= this._last)
+            throw new Error("Replication ticks must be increasing nonnegative integers");
         const image = this._last < 0;
         const base = image ? tick : (this._acknowledged?.tick ?? this._bases.keys().next().value!);
         const changes = capture(
@@ -633,6 +636,7 @@ export class ReplicationSender {
             intents: intents.filter((r) => r.kind === "operation" && r.tick <= tick),
             commandAge,
             base,
+            previous: this._last,
         };
         const bytes = encodeFrame({ ...packet, changes }, this._layout);
         this._pending.set(tick, {
@@ -648,7 +652,7 @@ export class ReplicationSender {
     }
     /** Sends new frames, retries timed-out ones and returns non-acknowledgement messages for
      * application routing. now is the retransmission clock in ticks, by default the latest
-     * recorded tick; a caller that keeps flushing after it stops recording passes its tick. */
+     * recorded tick; a caller that flushes on ticks it does not record passes its tick. */
     flush(now = this._last): Uint8Array[] {
         const unhandled: Uint8Array[] = [];
         for (const bytes of this.connection.receive()) {
@@ -750,7 +754,8 @@ export class ReplicationReceiver {
     readonly entities = new Map<number, number>();
     private _versions = new Map<number, ReplicatedRows>();
     private _pending = new Map<number, DecodedFrame>();
-    private readonly _discarded = new Set<number>();
+    /** The previous tick of each discarded frame, by its own tick. */
+    private readonly _discarded = new Map<number, number>();
     private _newest = -1;
     private _ackTick: number;
     private readonly _start: number;
@@ -910,7 +915,7 @@ export class ReplicationReceiver {
             if (frame.image) {
                 for (const old of this._pending.keys()) if (old < tick) this._pending.delete(old);
             }
-            for (const old of this._discarded) if (old <= tick) this._discarded.delete(old);
+            for (const old of this._discarded.keys()) if (old <= tick) this._discarded.delete(old);
             if (!latestOnly) this.confirm(tick, packet.rows);
         }
         if (latestOnly && latest) {
@@ -952,17 +957,25 @@ export class ReplicationReceiver {
         );
         return unhandled;
     }
+    /** The received tick whose frame was sent right after tick's. */
+    private _following(tick: number): number | undefined {
+        for (const [next, frame] of this._pending)
+            if (!frame.image && frame.previous === tick) return next;
+        for (const [next, previous] of this._discarded) if (previous === tick) return next;
+    }
     private _nextFrame(decoded: number): DecodedFrame | undefined {
-        let next = decoded + 1;
+        let last = decoded;
         if (decoded >= 0) {
             // Do not wait for an immutable delta that names a baseline already passed or discarded.
-            for (; ; next++) {
-                if (this._discarded.has(next)) continue;
+            for (let next = this._following(last); next !== undefined; ) {
                 const frame = this._pending.get(next);
-                if (!frame) break;
-                if (frame.image || this._versions.has(frame.base)) return frame;
-                this._pending.delete(next);
-                this._discarded.add(next);
+                if (frame) {
+                    if (this._versions.has(frame.base)) return frame;
+                    this._pending.delete(next);
+                    this._discarded.set(next, frame.previous);
+                }
+                last = next;
+                next = this._following(last);
             }
         }
         let image: DecodedFrame | undefined;
@@ -971,11 +984,11 @@ export class ReplicationReceiver {
                 if (!image || tick < image.tick) image = frame;
             } else if (
                 decoded >= 0 &&
-                ((frame.base < next && !this._versions.has(frame.base)) ||
+                ((frame.base <= last && !this._versions.has(frame.base)) ||
                     this._discarded.has(frame.base))
             ) {
                 this._pending.delete(tick);
-                this._discarded.add(tick);
+                this._discarded.set(tick, frame.previous);
             }
         }
         // A full image can establish a baseline across a gap. While it is in flight, keep

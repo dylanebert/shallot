@@ -87,6 +87,12 @@ export interface Game {
     maxClients: number;
     /** Milliseconds to hold a disconnected seat. Omit for immediate leave. */
     reconnectMs?: number;
+    /** Fixed ticks from one state sent to a client to the next, 1 by default. 2 sends 30 states a
+     * second and 3 sends 20, for about that share of the state bytes. Each tick past 1 can delay a
+     * correction to a prediction by a tick and an interpolated entity by about two: one waiting
+     * for the next state, one in the interpolation delay. A component that comes and goes
+     * between two states is never seen; carry an event as a count. */
+    sendInterval?: number;
     rules(world: World, connection: number): ReplicationRules;
     onCreate?(world: World): void;
     /** Room hosts call this before publishing a human seat, never on resume. The signal
@@ -186,11 +192,15 @@ class GameServer {
     readonly world: World;
     readonly game: Game;
     private readonly _diagnostics: DiagnosticsStore;
+    private readonly _sendInterval: number;
     constructor(world: World, game: Game) {
         this.world = world;
         this.game = game;
+        this._sendInterval = game.sendInterval ?? 1;
         if (!Number.isSafeInteger(game.maxClients) || game.maxClients < 1)
             throw new Error("maxClients must be a positive integer");
+        if (!Number.isSafeInteger(this._sendInterval) || this._sendInterval < 1)
+            throw new Error("sendInterval must be a positive integer");
         const diagnostics = world.resource(DiagnosticsStore);
         this._diagnostics = diagnostics;
         const unobserve = world.observeMembership(ClientOf, (eid, present) => {
@@ -354,7 +364,7 @@ class GameServer {
                 this.disconnect(peer.clientId);
                 continue;
             }
-            const messages = peer.sender.flush();
+            const messages = peer.sender.flush(tick);
             peer.intent.prune(peer.sender.acknowledged);
             peer.intent.receive(messages, tick, (record) =>
                 this.game.validateIntent(this.world, eid, record),
@@ -371,15 +381,14 @@ class GameServer {
     }
     /** @internal */
     send(): void {
+        const tick = this.world.time.fixedTick;
         for (const [eid, peer] of this.peers) {
             if (peer.held) continue;
             this.game.onSend?.(this.world, eid, peer.connection, peer.clientId, peer.playerId);
-            peer.sender.record(
-                this.world.time.fixedTick,
-                [...peer.intent.records.values()],
-                peer.intent.commandAge(this.world.time.fixedTick),
-            );
-            peer.sender.flush();
+            const commandAge = peer.intent.commandAge(tick);
+            if ((tick - peer.since) % this._sendInterval === 0)
+                peer.sender.record(tick, [...peer.intent.records.values()], commandAge);
+            peer.sender.flush(tick);
         }
     }
 }

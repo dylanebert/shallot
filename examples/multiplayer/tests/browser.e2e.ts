@@ -335,10 +335,11 @@ test("in-tab faults are live, the bot is visible, and the local client predicts 
     const start = await frames(page, 30);
     await expect(summary).toHaveText(/Simulated network\s+100ms/);
     expect(await page.evaluate(() => window.game.avatarPixels())).toBeGreaterThan(5);
-    const later = await frames(page, 30);
+    const later = await frames(page, 60);
     // Client prediction dilates its own ticks, never the server or transport clock.
-    expect(later.confirmed - start.confirmed).toBeGreaterThanOrEqual(29);
-    expect(later.confirmed - start.confirmed).toBeLessThanOrEqual(31);
+    // Confirmations advance a state, two ticks, at a time.
+    expect(later.confirmed - start.confirmed).toBeGreaterThanOrEqual(58);
+    expect(later.confirmed - start.confirmed).toBeLessThanOrEqual(62);
 
     await latency.evaluate((input: HTMLInputElement) => {
         input.value = "200";

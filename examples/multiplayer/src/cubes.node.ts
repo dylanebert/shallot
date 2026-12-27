@@ -57,7 +57,8 @@ const sessionWithFour = (observe?: (world: World) => void) =>
               }
             : fixture,
         {
-            seed: 10,
+            // Both presses of a simultaneous grab reach the server on one tick under this seed.
+            seed: 11,
             clients: 4,
             faults: { minDelay: 50, maxDelay: 50, loss: 0.02, duplication: 0 },
         },
@@ -346,7 +347,7 @@ test("a throw from the first seat hits the aimed cube's front face before anothe
         const input = client(session.clients[0]!);
         const start = startView(0);
         input.record([0, 0, start.yaw, start.pitch, 0, 0, 1, 0]);
-        await session.advance(55);
+        await session.advance(52);
         expect(world.get(held, HeldCube)!.seat).toBe(1);
         for (const peer of [session.server, ...session.clients])
             setTransform(peer.world, scene(peer.world).cubes[2]!, [-0.5, 0.9, 12], [0, 0, 0, 1]);
@@ -359,7 +360,7 @@ test("a throw from the first seat hits the aimed cube's front face before anothe
         const yaw = Math.atan2(-dx, -dz),
             pitch = Math.atan2(dy, Math.hypot(dx, dz));
         input.record([0, 0, yaw, pitch, 0, 0, 1, 0]);
-        await session.advance(55);
+        await session.advance(52);
         input.record([0, 0, yaw, pitch, 0, 0, 1, 1]);
         let first: { cube: number; normalZ: number } | undefined;
         for (let i = 0; i < 45 && !first; i++) {
