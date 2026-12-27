@@ -169,7 +169,7 @@ function tierFiles(projectDir: string): Record<string, boolean> {
     };
 }
 
-function setup(osList: string): string {
+function setup(): string {
     const version = JSON.parse(
         readFileSync(resolve(PACKAGE_ROOT, "package.json"), "utf8"),
     ).packageManager.split("@")[1];
@@ -177,7 +177,9 @@ function setup(osList: string): string {
     strategy:
       fail-fast: false
       matrix:
-        os: [${osList}]
+        # Add "macos-15" or "windows-latest" to test there too. On a private repository both, macOS most,
+        # use up GitHub's included minutes faster than Linux.
+        os: ["ubuntu-latest"]
     defaults:
       run:
         shell: bash
@@ -217,8 +219,7 @@ function windowsGpuSetup(): string {
 }
 
 function tierJob(tier: string, tiers: Record<string, boolean>, typecheck: boolean): string {
-    const osList = '"macos-15", "ubuntu-latest", "windows-latest"';
-    let job = `  ${tier}:\n${setup(osList)}`;
+    let job = `  ${tier}:\n${setup()}`;
     if (tier === "gpu" || tier === "node") {
         const nodeVersion = "26";
         job += mesaSetup();

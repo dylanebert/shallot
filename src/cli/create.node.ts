@@ -137,6 +137,10 @@ function assertProject(
         (match) => match[1],
     );
     expect(jobs).toEqual(expectedJobs(templateFiles));
+    // macOS and Windows would spend a private repository's included minutes unasked.
+    expect([...workflow.matchAll(/^ +os: (.*)$/gm)].map((match) => match[1])).toEqual(
+        jobs.map(() => '["ubuntu-latest"]'),
+    );
 
     const manifest = JSON.parse(readFileSync(join(destination, "package.json"), "utf8"));
     expect(manifest.name).toBe(basename(destination));
