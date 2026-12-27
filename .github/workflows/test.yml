@@ -68,6 +68,13 @@ jobs:
         with:
           path: examples/gltf/public/assets
           key: gltf-assets-${{ hashFiles('examples/gltf/assets.json') }}
+      # diagnostics/meshopt-records downloads these inside its tests, where GitHub's 503s failed them.
+      - uses: actions/cache@v5
+        with:
+          path: |
+            test-results/meshopt-assets
+            test-results/meshopt-oracle
+          key: meshopt-inputs-${{ hashFiles('crates/gltf/tests/meshopt/inputs.json') }}
       - name: sync glTF assets
         run: bun examples/gltf/sync.ts
       - name: Type check
@@ -248,6 +255,12 @@ jobs:
         with:
           path: examples/gltf/public/assets
           key: gltf-assets-${{ hashFiles('examples/gltf/assets.json') }}
+      - uses: actions/cache@v5
+        with:
+          path: |
+            test-results/meshopt-assets
+            test-results/meshopt-oracle
+          key: meshopt-inputs-${{ hashFiles('crates/gltf/tests/meshopt/inputs.json') }}
       - name: sync glTF assets
         run: bun examples/gltf/sync.ts
       # raw.githubusercontent.com answers 503 for minutes at a time, so tests read what an earlier run fetched.
