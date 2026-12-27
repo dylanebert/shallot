@@ -117,6 +117,32 @@ test("replay reproduces direct and nested final transport closes with their reas
     await expect(replaySession(game, "final-close", recording)).rejects.toThrow("got close");
 });
 
+test("replay gives onLeave the close code the transport reported", async () => {
+    const coded: Game = {
+        ...game,
+        onLeave(world, _eid, _id, _player, closeCode) {
+            for (const eid of world.query([Count]))
+                world.storage(Count).value.set(eid, closeCode ?? 0);
+        },
+    };
+    const options = { gameVersion: "close-code", write() {} };
+    const recorder = new SessionRecorder(coded, "server", options);
+    const app = await createServerApp(coded, recorder);
+    const link = seededLink(1, { minDelay: 0, maxDelay: 0, loss: 0, duplication: 0 });
+    try {
+        recorder.attachServer();
+        app.world.resource(ServerSession).server!.connect(link.a);
+        link.b.close(1006);
+        app.world.tick();
+        const [eid] = app.world.query([Count]);
+        expect(app.world.get(eid!, Count)!.value).toBe(1007); // Then this tick's increment.
+    } finally {
+        recorder.finish();
+        app.dispose();
+    }
+    await replaySession(coded, "close-code", JSON.parse(JSON.stringify(recorder.recording)));
+});
+
 for (const role of ["server", "client"] as const) {
     test(`${role} hashes ignore presentation rows but detect replicated changes`, async () => {
         const recorder = new SessionRecorder(game, role, { gameVersion: "counter-1", write() {} });

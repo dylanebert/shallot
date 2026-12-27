@@ -3,8 +3,9 @@ import { TIMEOUT } from "@dylanebert/shallot/testing";
 
 setDefaultTimeout(TIMEOUT.node);
 
-import { createApp } from "../../engine";
+import { createApp, type World } from "../../engine";
 import {
+    type ClientId,
     type Connection,
     type Game,
     MultiplayerPlugin,
@@ -13,7 +14,7 @@ import {
     server,
     WebSocketConnection,
 } from ".";
-import { serveGame } from "./bun";
+import { serveGame, serveRooms } from "./bun";
 
 const game: Game = {
     plugins: [],
@@ -100,6 +101,62 @@ for (const departure of ["disconnect", "destroy", "world", "app"] as const) {
             }).toEqual({ a: true, b: true, receivedA: 0, receivedB: 0 });
         } finally {
             if (!app.world.signal.aborted) app.dispose();
+        }
+    });
+}
+
+for (const reconnectMs of [undefined, 20]) {
+    test(`onLeave reports what ended each seat ${reconnectMs ? "once its hold expires" : "at once"}`, async () => {
+        const joined: { world: World; id: ClientId }[] = [];
+        const left = new Map<ClientId, number | undefined>();
+        const host = serveRooms(
+            {
+                ...game,
+                maxClients: 8,
+                reconnectMs,
+                onJoin(world, _eid, _connection, id) {
+                    joined.push({ world, id });
+                },
+                onLeave(_world, _eid, id, _player, closeCode) {
+                    left.set(id, closeCode);
+                },
+            },
+            { hostname: "127.0.0.1", port: 0 },
+        );
+        const until = async (ready: () => boolean) => {
+            const deadline = performance.now() + 2000;
+            while (!ready()) {
+                if (performance.now() > deadline) throw new Error("Room did not settle");
+                await Bun.sleep(1);
+            }
+        };
+        const join = async () => {
+            const socket = new WebSocket(`ws://127.0.0.1:${host.port}/?intent=joinOrCreate`);
+            const seat = joined.length;
+            await until(() => joined.length > seat);
+            return { socket, ...joined[seat]! };
+        };
+        try {
+            const stays = await join();
+            const leaves = await join();
+            const lost = await join();
+            const invalid = await join();
+            const removed = await join();
+            leaves.socket.close(4000);
+            (lost.socket as Bun.WebSocket).terminate();
+            invalid.socket.send("text");
+            removed.world.resource(ServerSession).server!.disconnect(removed.id, 4010, "idle");
+            await until(() => left.size === 4);
+            expect(Object.fromEntries(left)).toEqual({
+                [leaves.id]: 4000,
+                [lost.id]: 1006,
+                [invalid.id]: 1003,
+                [removed.id]: 4010,
+            });
+            host.stop();
+            expect(left.get(stays.id)).toBe(1001);
+        } finally {
+            host.stop();
         }
     });
 }

@@ -64,6 +64,26 @@ test("the last room slot is taken before startup and released on retirement", as
     }
 });
 
+test("in one tab, leaving and an expired drop reach onLeave with a socket's close codes", async () => {
+    const codes: unknown[] = [];
+    const { game } = fixture();
+    const host = await local(
+        { ...game, onLeave: (_world, _eid, _id, _player, closeCode) => codes.push(closeCode) },
+        { seed: 11, faults, rooms: true },
+    );
+    try {
+        const leaving = await host.join();
+        const dropped = await host.join();
+        leaving.leave();
+        dropped.cut();
+        expect(codes).toEqual([4000]);
+        host.pump(0.2);
+        expect(codes).toEqual([4000, 1006]);
+    } finally {
+        host.dispose();
+    }
+});
+
 test.each([0, 1])(
     "with maxPrivateRooms %i, quick join can use the remaining slot",
     async (maxPrivateRooms) => {

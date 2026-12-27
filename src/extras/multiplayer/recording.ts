@@ -344,6 +344,13 @@ export class SessionRecorder {
                 lastClosed = status();
                 return lastClosed;
             },
+            get closeCode() {
+                if (playback) {
+                    const parent = thisRecorder._stack.at(-1)!;
+                    if (parent.calls[parent.cursor]?.kind !== "closeCode") return undefined;
+                } else if (connection.closeCode === undefined) return undefined;
+                return thisRecorder.invoke("closeCode", [id], () => connection.closeCode, true);
+            },
             get close() {
                 const current = close;
                 return (code?: number, reason?: string) => {

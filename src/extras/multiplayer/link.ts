@@ -10,6 +10,8 @@ export interface Connection {
     readonly endpoint?: string;
     /** True once this transport cannot deliver again. Omitted by transports without status polling. */
     readonly closed?: boolean;
+    /** WebSocket close code, once closed with one. */
+    readonly closeCode?: number;
     /** Changes when a replacement stream starts, before any of its bytes are delivered. */
     readonly generation?: number;
     /** Idempotent, non-throwing release: close the transport, discard queued bytes and refuse
@@ -77,6 +79,7 @@ export function seededLink(seed: number, faults: LinkFaults) {
     const reliable = faults.minDelay === faults.maxDelay && !faults.loss && !faults.duplication;
     let now = 0;
     let closed = false;
+    let closeCode: number | undefined;
     const queues: { due: number; order: number; bytes: Uint8Array }[][] = [[], []];
     const counts = { sent: 0, dropped: 0, duplicated: 0 };
     const random = () => {
@@ -88,9 +91,13 @@ export function seededLink(seed: number, faults: LinkFaults) {
         get closed() {
             return closed;
         },
+        get closeCode() {
+            return closeCode;
+        },
         close(code?: number, reason?: string) {
             if (closed) return;
             closed = true;
+            closeCode = code;
             queues[0]!.length = 0;
             queues[1]!.length = 0;
             if (code !== undefined && isFinalClose(code)) {

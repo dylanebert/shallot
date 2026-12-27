@@ -111,7 +111,17 @@ export interface Game {
         clientId: ClientId,
         playerId?: PlayerId,
     ): void;
-    onLeave?(world: World, connection: number, clientId: ClientId, playerId?: PlayerId): void;
+    /** closeCode is the code given to disconnect, or else the seat's WebSocket close code: 4000 for
+     * a client that disposed its app, 1001 for a closed or reloaded page, 1006 for a lost
+     * connection. A held seat that expires reports the close that dropped it. Undefined for a bot
+     * or a disconnect without a code. */
+    onLeave?(
+        world: World,
+        connection: number,
+        clientId: ClientId,
+        playerId?: PlayerId,
+        closeCode?: number,
+    ): void;
     validateIntent(world: World, connection: number, record: IntentRecord): boolean;
     /** Borrows accepted operations and this tick's held input before gameplay.
      * Input keeps its requested tick, which may precede tick after loss or late arrival. */
@@ -302,7 +312,13 @@ class GameServer {
                 }
                 this.setLeader(successor);
             }
-            this.game.onLeave?.(this.world, eid, peer.clientId, peer.playerId);
+            this.game.onLeave?.(
+                this.world,
+                eid,
+                peer.clientId,
+                peer.playerId,
+                code ?? peer.connection.closeCode,
+            );
         } finally {
             try {
                 peer.connection.close(code, reason);
@@ -682,11 +698,8 @@ function localHost(game: Game, options: LocalOptions & RoomLimits, pinned?: App)
         const leave = () => {
             if (left) return;
             left = true;
-            try {
-                host.leave(current.endpoint, false);
-            } finally {
-                current.endpoint.close();
-            }
+            current.endpoint.close(LEAVE_CLOSE_CODE);
+            host.leave(current.endpoint, false);
         };
         const connection: Connection & { [transportClock]: () => number } = {
             [transportClock]: () => clock,
@@ -734,7 +747,7 @@ function localHost(game: Game, options: LocalOptions & RoomLimits, pinned?: App)
             cut() {
                 if (left || current.endpoint.closed) return;
                 cut = !!current.endpoint.credentials;
-                current.endpoint.close();
+                current.endpoint.close(1006);
                 host.leave(current.endpoint);
             },
             /** Starts a fresh stream on the same seat after cut() or a host close, or returns

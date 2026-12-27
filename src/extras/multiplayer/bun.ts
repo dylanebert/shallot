@@ -29,6 +29,7 @@ type SocketData = { url: URL } | ServerWebSocketConnection | undefined;
 export class ServerWebSocketConnection implements Connection {
     private _messages: Uint8Array[] = [];
     private _closed = false;
+    private _closeCode?: number;
     private _queued = 0;
     private _budget = IngressBurst;
     private _receipt = performance.now();
@@ -42,6 +43,10 @@ export class ServerWebSocketConnection implements Connection {
         return this._closed || this.socket.readyState !== 1;
     }
 
+    get closeCode(): number | undefined {
+        return this._closeCode;
+    }
+
     close(code?: number, reason?: string): void {
         this._end(code, reason);
     }
@@ -49,6 +54,7 @@ export class ServerWebSocketConnection implements Connection {
     private _end(code?: number, reason?: string): void {
         if (this._closed) return;
         this._closed = true;
+        this._closeCode = code;
         this._messages = [];
         this._queued = 0;
         this.socket.close(code, reason);
@@ -59,7 +65,7 @@ export class ServerWebSocketConnection implements Connection {
      * `disconnect` reports its close. */
     send(bytes: Uint8Array): void {
         if (this.closed) return;
-        if (this.socket.sendBinary(bytes) === 0) this.socket.close(1011, "Write failed");
+        if (this.socket.sendBinary(bytes) === 0) this._end(1011, "Write failed");
     }
 
     receive(): Uint8Array[] {
@@ -136,7 +142,7 @@ export function serveWebSocket(options: {
             },
             close(socket, code) {
                 if (!(socket.data instanceof ServerWebSocketConnection)) return;
-                socket.data.close();
+                socket.data.close(code);
                 options.disconnect(socket.data, code);
             },
         },

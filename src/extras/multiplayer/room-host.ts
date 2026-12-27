@@ -325,6 +325,9 @@ export function roomHost<
                 get closed() {
                     return this.stream.closed;
                 },
+                get closeCode() {
+                    return this.stream.closeCode;
+                },
                 close(code?: number, reason?: string) {
                     if (code !== undefined && isApplicationClose(code))
                         forgetGrant(this.stream, code, reason);
