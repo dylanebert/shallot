@@ -16,7 +16,7 @@ While iterating, run only the cheapest check that can catch the defect:
 - Full renderer or physics setup: use `*.node.ts`. For headless frame capture, see the package's `examples/materials/src/quantized.node.ts`
 - Only for behavior that requires the built page, such as input focus or canvas presentation, run `bunx playwright test <file>`. Playwright runs tests in Node, which cannot load the engine's TypeScript: import only `@dylanebert/shallot/testing` and types (`import type`), and read other engine values in the page
 
-Run any Bun test with `bun test ./<file>`. Before you finish, run `bun check` and `bun test` once; use `bun run typecheck` instead of `bun check` if the project defines it. `bun test` includes GPU tests but not `*.node.ts` or browser tests. See `.github/workflows/test.yml` for what CI runs.
+Run any Bun test with `bun test ./<file>`. Before you finish, run `bun check` once, and `bun test` once if the project has `*.test.ts` files, since it fails when it finds none; use `bun run typecheck` instead of `bun check` if the project defines it. `bun test` includes GPU tests but not `*.node.ts` or browser tests. See `.github/workflows/test.yml` for what CI runs.
 
 ## Publishing
 

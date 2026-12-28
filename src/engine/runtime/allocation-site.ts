@@ -113,6 +113,7 @@ export function popAcquisitionScope(device: GPUDevice): Promise<GPUError | null>
     return device.popErrorScope();
 }
 
+/** @internal */
 export function continueAcquisitionScope(
     scope: Promise<GPUError | null>,
     settle: (error: GPUError | null) => void,
@@ -196,7 +197,7 @@ export const gpuAllocationExpressions = [
     },
     {
         fn: drawInstances,
-        wrapperSite: "src/engine/runtime/allocation-site.ts:242:30",
+        wrapperSite: "src/engine/runtime/allocation-site.ts:243:30",
         parameters:
             "pass: GPURenderPassEncoder, vertexCount: number, instanceCount: number, firstInstance: number",
         returnType: "void",
@@ -213,7 +214,7 @@ export const gpuAllocationExpressions = [
     },
     {
         fn: continueAcquisitionScope,
-        wrapperSite: "src/engine/runtime/allocation-site.ts:116:41",
+        wrapperSite: "src/engine/runtime/allocation-site.ts:117:41",
         parameters:
             "scope: Promise<GPUError | null>, settle: (error: GPUError | null) => void, rejected: (reason: unknown) => Promise<void>",
         returnType: "void",

@@ -145,7 +145,7 @@ test("a new app gets the default Machine and prints its cost before deploying", 
     expect(config.vm).toEqual([{ size: "shared-cpu-4x", memory: "1024mb" }]);
     expect(printed).toContain("shared-cpu-4x with 1 GB, about $0.0122 per hour");
     expect(printed).toContain("$8.78/month if never idle");
-    expect(printed).toContain("up to about 550 KB/s");
+    expect(printed).toContain("about 100 KB/s, $0.007 per hour");
     expect(printed).not.toContain("kept at");
 });
 

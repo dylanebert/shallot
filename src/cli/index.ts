@@ -96,8 +96,8 @@ const commandUsage = {
   Store records under process.env.SHALLOT_DATA_DIR and save changes on SIGTERM.
   If deployment fails after app creation, keep shallot.publishServer in package.json
   and retry. The server link does not authorize replacing a client site.
-  Outbound data can cost more than the Machine: four busy players can receive up
-  to about 550 KB/s, $0.04 per hour at $0.02/GB.
+  Outbound data is billed too: a room of four players sharing a pile of cubes
+  received about 100 KB/s, $0.007 per hour at $0.02/GB.
   The size is then yours to change: publish updates a Machine of any shared or
   performance size and keeps it. Resizing restarts the Machine.
   Resize: "<flyctl>" scale vm <size> --app <app>

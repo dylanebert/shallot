@@ -54,7 +54,7 @@ function sharedMachineMonthlyCost({ cpus, memory_mb: memory }: SharedGuest): str
 export function flyMachineCost(): string {
     const { cpus, memory_mb: memory } = defaultGuest;
     return `Fly Machine: shared-cpu-${cpus}x with ${memory / 1024} GB, about $${defaultMachineUSDPerHour} per hour while running, ${sharedMachineMonthlyCost(defaultGuest)} if never idle. It stops when no one is connected.
-Outbound data can cost more than the Machine: four busy players can receive up to about 550 KB/s, $0.04 per hour at $0.02/GB.`;
+Outbound data is billed too: a room of four players sharing a pile of cubes received about 100 KB/s, $0.007 per hour at $0.02/GB.`;
 }
 
 function smallMachineNotice(cli: string, app: string, guest: MachineGuest): string | undefined {

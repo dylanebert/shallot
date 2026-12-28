@@ -253,7 +253,7 @@ test("generated agent rules equal the skill body without frontmatter", () => {
     const skill = readFileSync(join(ROOT, "src/cli/skill.md"), "utf8");
     const body = skill.split("\n---\n\n")[1];
     expect(body).toBeDefined();
-    expect(body).toContain("Before you finish, run `bun check` and `bun test` once;");
+    expect(body).toContain("`bun test` once if the project has `*.test.ts` files");
     expect(readFileSync(join(destination, "AGENTS.md"), "utf8")).toBe(body!);
 });
 
