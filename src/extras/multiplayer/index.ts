@@ -84,8 +84,9 @@ export const Replicate = component("Replicate", { rule: u32 });
  * Client paths use network/ and are removed when the transport closes; a replacement upstream
  * starts fresh histories and counters. Server paths use network/connections/<server-eid>/ and
  * disappear on leave. bytes_sent/bytes_received (B) and messages_sent/messages_received (counts) are
- * cumulative payload counters, including ping/pong, retries and received duplicates, excluding
- * transport framing. Derive rates from their timed histories, not from smoothed counter values.
+ * cumulative payload counters, including ping/pong, retries and received duplicates, before
+ * transport framing and compression. Derive rates from their timed histories, not from smoothed
+ * counter values.
  * round_trip (ms) is ping send-to-pong receipt minus the remote receipt-to-reply hold time;
  * transport receipt timestamps exclude local drain scheduling. Pings run every 100 ms when
  * polled, including idle and thin clients. No RTT sample exists until a matching pong arrives.

@@ -1,4 +1,5 @@
 import { expect, setDefaultTimeout, spyOn, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { createConnection, createServer, Server, type Socket } from "node:net";
 import { TIMEOUT } from "@dylanebert/shallot/testing";
@@ -200,7 +201,8 @@ for (const direction of ["upstream", "downstream"] as const) {
         try {
             const [source, target] = direction === "upstream" ? [client, server] : [server, client];
             proxy[direction].bandwidth = 2000;
-            const payload = Uint8Array.from({ length: 400 }, (_, i) => i % 251);
+            // Random bytes keep their size under WebSocket compression.
+            const payload = new Uint8Array(randomBytes(400));
             const start = performance.now();
             source.send(payload);
             expect(await receive(target, payload.length)).toEqual([...payload]);
@@ -236,7 +238,8 @@ test("reset_peer closes both peers, including a stalled direction", async () => 
 test("disposal releases stalled sockets with backpressured stream bytes still queued", async () => {
     const { session, client, server, proxy } = await traffic();
     proxy.upstream.stalled = proxy.downstream.stalled = true;
-    const payload = new Uint8Array(256 * 1024);
+    // Random bytes keep their size under WebSocket compression.
+    const payload = new Uint8Array(randomBytes(256 * 1024));
     client.send(payload);
     server.send(payload);
     await Bun.sleep(10);

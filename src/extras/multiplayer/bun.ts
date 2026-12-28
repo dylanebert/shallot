@@ -23,6 +23,10 @@ const IngressBurst = 500 * 7;
 // costs at most stale input ticks and ping samples, and a client the server stalled stays open.
 const MaxQueued = 64 * MAX_MESSAGE_BYTES;
 
+// Smaller messages, such as pings and frames in which nothing moved, save too few bytes to be worth
+// the server's time.
+const CompressBytes = 128;
+
 type SocketData = { url: URL } | ServerWebSocketConnection | undefined;
 
 /** A single accepted peer. close releases queued bytes as well as the socket. */
@@ -65,7 +69,8 @@ export class ServerWebSocketConnection implements Connection {
      * `disconnect` reports its close. */
     send(bytes: Uint8Array): void {
         if (this.closed) return;
-        if (this.socket.sendBinary(bytes) === 0) this._end(1011, "Write failed");
+        if (this.socket.sendBinary(bytes, bytes.length >= CompressBytes) === 0)
+            this._end(1011, "Write failed");
     }
 
     receive(): Uint8Array[] {
@@ -128,8 +133,10 @@ export function serveWebSocket(options: {
             );
         },
         websocket: {
-            // Bun refuses a longer frame with 1009 before buffering it.
+            // Bun refuses a longer frame with 1009 before buffering it, and drops the connection
+            // of a compressed one that would inflate past it.
             maxPayloadLength: MAX_MESSAGE_BYTES,
+            perMessageDeflate: true,
             open(socket) {
                 const data = socket.data;
                 const connection = new ServerWebSocketConnection(socket);

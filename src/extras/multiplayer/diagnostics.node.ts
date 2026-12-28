@@ -236,7 +236,9 @@ test("WebSocket diagnostic counters exactly match independent proxy payload coun
         disconnect() {},
     });
     const proxy = await createProxy(endpoint.port!, 1);
-    const socket = new WebSocket(`ws://127.0.0.1:${proxy.port}`);
+    // The counters exclude compression, which the proxy would count. The DOM's types lack Bun's option.
+    const options = { perMessageDeflate: false } as never;
+    const socket = new WebSocket(`ws://127.0.0.1:${proxy.port}`, options);
     try {
         await new Promise<void>((resolve, reject) => {
             socket.onopen = () => resolve();
