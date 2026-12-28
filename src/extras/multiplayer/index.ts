@@ -553,9 +553,10 @@ interface PendingFrame {
     sent: number;
     /** Tick of the first send. */
     first: number;
-    /** Ticks after sent before the next timeout retry; doubles per timeout. */
-    timeout: number;
-    retried: boolean;
+    /** Whether an acknowledgement could report this frame held at its latest send. */
+    reportable: boolean;
+    /** Current timeouts to wait before the next timeout retry; doubles per timeout. */
+    backoff: number;
     /** Reported held by the receiver; never retried again. */
     held: boolean;
 }
@@ -564,11 +565,15 @@ interface PendingFrame {
  * thereafter; the receiver applies every recorded tick in order. The latest recorded tick is the
  * default retransmission clock. flush sends each new frame once and
  * retries a frame the receiver has not reported holding once later frames are reported held
- * (fast retransmit) or after the retransmission timeout, which doubles after each timeout. The
- * timeout follows RFC 6298 from round trips of newly reported frames that were never retried
- * (Karn's rule), within the RTO bounds, so a reliable link resends almost nothing and a lossy
- * one still recovers. A pending frame retains only its bytes; an acknowledgement decodes them
- * against their base, as the receiver did, so the baseline is the receiver's state. */
+ * (fast retransmit) or after the retransmission timeout, which doubles after each timeout and
+ * starts over once the frame is within AckWindow ticks of the acknowledged one, where it can be
+ * reported. The timeout follows RFC 6298 within the RTO bounds, from round trips of newly
+ * reported frames that never timed out: Karn's algorithm (RFC 6298 section 3), except that a
+ * frame resent because the receiver reported it missing is a sample, since a client far behind
+ * may offer no other. So a reliable link whose round trip is steady and shorter than the initial
+ * timeout resends almost nothing, and a lossy one still recovers. A pending frame retains only
+ * its bytes; an acknowledgement decodes them against their base, as the receiver did, so the
+ * baseline is the receiver's state. */
 export class ReplicationSender {
     private _identities = new Map<EntityRef, number>();
     private _next = { value: 1 };
@@ -644,8 +649,8 @@ export class ReplicationSender {
             bytes,
             sent: -1,
             first: -1,
-            timeout: 0,
-            retried: false,
+            reportable: false,
+            backoff: 1,
             held: false,
         });
         this._last = tick;
@@ -667,6 +672,8 @@ export class ReplicationSender {
             const tick = view.getUint32(4, true);
             const held = view.getUint32(8, true);
             let sample: PendingFrame | undefined;
+            let oldest: PendingFrame | undefined;
+            let gap = held !== 0;
             for (const [frameTick, frame] of this._pending) {
                 const offset = frameTick - tick - 1;
                 if (
@@ -675,8 +682,16 @@ export class ReplicationSender {
                 )
                     continue;
                 frame.held = true;
-                if (!frame.retried) sample ??= frame;
+                oldest ??= frame;
+                if (frame.sent !== frame.first) gap = true;
+                // Past the window a frame waits to be reported, so only a send within it times
+                // the link. One resent on a report that it was missing counts, short if the
+                // original was only late; one resent on a timeout does not.
+                if (frame.reportable && frame.backoff === 1) sample ??= frame;
             }
+            // Without a resend or a reported gap, the oldest frame is a sample even from past
+            // the window; it can read long, by what an earlier unreported frame delayed it.
+            if (!gap) sample = oldest;
             if (sample) this._sample(now - sample.sent);
             const frame = this._pending.get(tick);
             if (!frame) continue;
@@ -696,21 +711,27 @@ export class ReplicationSender {
         // First sends of held frames, newest first. A frame is fast-resent once FastResend frames
         // first sent after its latest send are held, so it never fires on an in-order link that loses nothing.
         const later: number[] = [];
-        for (const frame of [...this._pending.values()].reverse()) {
+        // The last tick an acknowledgement can report held: the image until it is confirmed.
+        const last = this._acknowledged
+            ? this._acknowledged.tick + AckWindow
+            : this._pending.keys().next().value!;
+        for (const [tick, frame] of [...this._pending].reverse()) {
             if (frame.held) {
                 later.push(frame.first);
                 continue;
             }
-            if (frame.sent < 0) {
-                frame.timeout = this._rto;
-                frame.first = now;
-            } else if (now - frame.sent >= frame.timeout) {
-                frame.timeout = Math.min(frame.timeout * 2, RTO.ceiling);
-                frame.retried = true;
-            } else if (later.length >= FastResend && later[FastResend - 1]! > frame.sent) {
-                frame.retried = true;
-            } else continue;
+            const reportable = tick <= last;
+            // Timeouts past the window are no evidence of loss, so they do not slow the resends
+            // that decide when a client far behind catches up.
+            const backoff = reportable && !frame.reportable ? 1 : frame.backoff;
+            if (frame.sent < 0) frame.first = now;
+            else if (now - frame.sent >= Math.min(this._rto * backoff, RTO.ceiling))
+                frame.backoff = backoff * 2;
+            else if (later.length >= FastResend && later[FastResend - 1]! > frame.sent)
+                frame.backoff = backoff;
+            else continue;
             frame.sent = now;
+            frame.reportable = reportable;
             this.connection.send(frame.bytes);
         }
         networkDiagnostics(this.world, this.connection)?.record(

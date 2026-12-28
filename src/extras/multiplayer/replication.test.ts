@@ -421,6 +421,119 @@ test("a held client answers a repeated frame, so a lost acknowledgement cannot s
     }
 });
 
+test("a lost frame past the acknowledgement window is resent though nothing follows it", () => {
+    // Each gap leaves the next recorded tick beyond the 32 an acknowledgement reports held.
+    for (const gap of [33, 40, 200]) {
+        let sends = 1;
+        const sparse = heldLink(
+            1,
+            (kind, tick) =>
+                kind === ReplicationMessageKind.Frame && tick === gap && sends > 0 && !!sends--,
+        );
+        try {
+            for (let tick = 0; tick < gap + 150; tick++) {
+                sparse.step(tick, tick === 0 || tick === gap);
+                sparse.client.tick();
+            }
+            expect(sends).toBe(0);
+            expect(sparse.sender.acknowledged).toBe(gap);
+        } finally {
+            sparse.dispose();
+        }
+    }
+});
+
+test("a client that falls behind the acknowledgement window on a lossy link catches up", () => {
+    // The image's first send is lost, so the client starts a second behind; then a tenth of the
+    // messages are lost each way.
+    const behind = Array.from({ length: 10 }, (_, seed) => {
+        const server = new World(),
+            client = new World();
+        try {
+            const eid = server.create();
+            server.add(eid, Replicate);
+            server.add(eid, Position);
+            const link = seededLink(seed, { minDelay: 3, maxDelay: 3, loss: 0.1, duplication: 0 });
+            let images = 0;
+            const lossy = {
+                close: link.a.close,
+                send(bytes: Uint8Array) {
+                    const tick = new DataView(bytes.buffer, bytes.byteOffset).getUint32(8, true);
+                    if (tick > 0 || images++) link.a.send(bytes);
+                },
+                receive: () => link.a.receive(),
+            };
+            const sender = new ReplicationSender(
+                server,
+                schema,
+                [new Map([[1, schema]])],
+                1,
+                lossy,
+            );
+            const receiver = new ReplicationReceiver(client, schema, link.b);
+            for (let tick = 0; tick < 600; tick++) {
+                link.advance(tick);
+                server.storage(Position).count.set(eid, tick);
+                sender.record(tick);
+                sender.flush();
+                receiver.flush();
+                client.tick();
+            }
+            return 599 - receiver.confirmed;
+        } finally {
+            server.dispose();
+            client.dispose();
+        }
+    });
+    for (const ticks of behind) expect(ticks).toBeLessThan(100);
+});
+
+test("a frame that timed out past the window is resent as soon as it can be reported", () => {
+    // Until tick 300 frame 10 is lost, which keeps the window short of frame 60, lost too.
+    let now = 0;
+    const far = heldLink(
+        3,
+        (kind, tick) =>
+            kind === ReplicationMessageKind.Frame && (tick === 10 || tick === 60) && now < 300,
+    );
+    try {
+        let moved = 0;
+        for (; far.receiver.confirmed < 60 && now < 900; now++) {
+            far.step(now);
+            far.client.tick();
+            if (!moved && far.receiver.confirmed === 59) moved = now;
+        }
+        expect(moved).toBeGreaterThan(300);
+        // One round trip of 6 ticks, not what is left of the timeout it doubled to.
+        expect(now - 1 - moved).toBeLessThan(15);
+    } finally {
+        far.dispose();
+    }
+});
+
+test("a resend the client asked for times the link when no first send could", () => {
+    // The image's first send is lost, so every frame up to the window was sent before it could be
+    // reported. Frame 40 loses its first three sends, which leaves it only the timeout.
+    let images = 1;
+    let sends = 3;
+    const late = heldLink(3, (kind, tick) => {
+        if (kind === ReplicationMessageKind.Image) return images > 0 && !!images--;
+        return tick === 40 && sends > 0 && !!sends--;
+    });
+    try {
+        let now = 0;
+        for (; late.receiver.confirmed < 40 && now < 400; now++) {
+            late.step(now);
+            late.client.tick();
+        }
+        expect(sends).toBe(0);
+        // Its third send is at tick 75; the initial timeout alone would wait 60 more.
+        expect(now).toBeLessThan(120);
+    } finally {
+        late.dispose();
+    }
+});
+
 test("input before the image cannot acknowledge an unconfirmed tick", () => {
     const server = new World(),
         client = new World();
