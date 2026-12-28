@@ -826,8 +826,9 @@ export class ReplicationReceiver {
      * after applying the contiguous state already validated in this drain. If game code throws
      * during a world write (such as a membership observer), the connection closes once. The
      * world remains as the ECS operation left it; resuming on a new connection re-bases on an image.
-     * Acknowledges once per fixed tick of its World, or, while that World has not ticked, once
-     * per drain that received a replication packet; never per call. */
+     * Acknowledges once per fixed tick of its World. Between ticks it acknowledges a drain that
+     * received a replication packet only if the World has not ticked yet, a frame is missing, or
+     * the packet repeated a confirmed frame; never a drain that received none. */
     flush(confirmations: "all" | "latest" = "all"): Uint8Array[] {
         if (serverConnectionFailed(this.connection)) return [];
         const generation = this.connection.generation;
@@ -850,6 +851,7 @@ export class ReplicationReceiver {
         let failure: Error | undefined;
         const preceding: ReplicationConfirmation[] = [];
         let arrived = false;
+        let repeated = false;
         for (const bytes of this.connection.receive()) {
             let frame: DecodedFrame | ServerMessage | undefined;
             try {
@@ -868,7 +870,10 @@ export class ReplicationReceiver {
             }
             arrived = true;
             this._newest = Math.max(this._newest, frame.tick);
-            if (frame.tick <= this.confirmed) continue;
+            if (frame.tick <= this.confirmed) {
+                repeated = true;
+                continue;
+            }
             if (frame.image) {
                 this._discarded.delete(frame.tick);
                 this._pending.set(frame.tick, frame);
@@ -940,9 +945,16 @@ export class ReplicationReceiver {
             });
         // A ticking World acknowledges once per fixed tick, even with nothing new, which
         // repairs a lost acknowledgement while the server is idle; one that never ticks
-        // acknowledges each drain that received replication.
+        // acknowledges each drain that received replication. A World whose tick is held, as
+        // prediction holds it at its bound, also acknowledges a drain that left a frame missing,
+        // as RFC 5681 section 4.2 does, so the server resends it, and one that repeated a
+        // confirmed frame, as TCP does, since the server repeats what it has no report of.
         const tick = this.world.time.fixedTick;
-        if (this.confirmed >= 0 && (tick !== this._ackTick || (arrived && tick === this._start))) {
+        if (
+            this.confirmed >= 0 &&
+            (tick !== this._ackTick ||
+                (arrived && (tick === this._start || repeated || this._pending.size > 0)))
+        ) {
             this._ackTick = tick;
             let held = 0;
             for (const tick of this._pending.keys()) {

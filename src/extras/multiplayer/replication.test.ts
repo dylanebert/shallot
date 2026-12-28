@@ -3,6 +3,7 @@ import { component, entity, f16, f32, i32, u8, u16, u32, vec3, World } from "../
 import {
     Replicate,
     type ReplicatedRows,
+    ReplicationMessageKind,
     ReplicationReceiver,
     ReplicationSender,
     seededLink,
@@ -298,6 +299,125 @@ test("a frame lost twice is resent once later frames are reported held, not afte
     } finally {
         server.dispose();
         client.dispose();
+    }
+});
+
+/** One changing scalar over a link that delays and never loses, except what drop refuses. */
+function heldLink(delay: number, drop: (kind: number, tick: number) => boolean) {
+    const server = new World(),
+        client = new World();
+    const eid = server.create();
+    server.add(eid, Replicate);
+    server.add(eid, Position);
+    const link = seededLink(1, { minDelay: delay, maxDelay: delay, loss: 0, duplication: 0 });
+    let acknowledgements = 0;
+    const end = (transport: typeof link.a, tickOffset: number) => ({
+        close: transport.close,
+        send(bytes: Uint8Array) {
+            const view = new DataView(bytes.buffer, bytes.byteOffset);
+            const kind = view.getUint32(0, true);
+            if (kind === ReplicationMessageKind.Acknowledgement) acknowledgements++;
+            if (!drop(kind, view.getUint32(tickOffset, true))) transport.send(bytes);
+        },
+        receive: () => transport.receive(),
+    });
+    const sender = new ReplicationSender(
+        server,
+        schema,
+        [new Map([[1, schema]])],
+        1,
+        end(link.a, 8),
+    );
+    const receiver = new ReplicationReceiver(client, schema, end(link.b, 4));
+    return {
+        client,
+        sender,
+        receiver,
+        get acknowledgements() {
+            return acknowledgements;
+        },
+        /** One server tick; the client drains but does not tick. */
+        step(tick: number, record = true) {
+            link.advance(tick);
+            server.storage(Position).count.set(eid, tick);
+            if (record) sender.record(tick);
+            sender.flush(tick);
+            receiver.flush();
+        },
+        dispose() {
+            server.dispose();
+            client.dispose();
+        },
+    };
+}
+
+test("a client whose tick is held reports a missing frame, only when a drain brings one", () => {
+    // Prediction holds its World's tick at its bound; frame 100 is what would release it.
+    let losses = 3;
+    const held = heldLink(6, (kind, tick) => {
+        return kind === ReplicationMessageKind.Frame && tick === 100 && losses-- > 0;
+    });
+    try {
+        let recovered = -1;
+        for (let tick = 0; recovered < 0 && tick < 300; tick++) {
+            const before = held.acknowledgements;
+            held.step(tick);
+            // The link delivers one new frame a tick, so one drain brings frames and the rest none.
+            for (let i = 0; i < 3; i++) held.receiver.flush();
+            expect(held.acknowledgements - before).toBeLessThanOrEqual(1);
+            if (held.receiver.confirmed >= 100) recovered = tick;
+            if (held.client.time.fixedTick < 99) held.client.tick();
+        }
+        // Each loss costs about one 12-tick round trip once reported, against timeouts of 13, 26
+        // and 52 ticks when the client is silent.
+        expect(recovered).toBeLessThan(160);
+    } finally {
+        held.dispose();
+    }
+});
+
+test("a clean link draws one acknowledgement a tick from a client that ticks, and none while its tick is held until the server repeats itself", () => {
+    const clean = heldLink(6, () => false);
+    try {
+        // The image arrives at tick 6, and its first confirmation comes before the client ticks.
+        for (let tick = 0; tick < 100; tick++) {
+            clean.step(tick);
+            clean.client.tick();
+        }
+        expect(clean.acknowledgements).toBe(94);
+        clean.step(100);
+        expect(clean.acknowledgements).toBe(95);
+        // Shorter than the retransmission timeout, past which the server repeats itself.
+        for (let tick = 101; tick < 106; tick++) clean.step(tick);
+        expect(clean.acknowledgements).toBe(95);
+        expect(clean.receiver.confirmed).toBe(99);
+    } finally {
+        clean.dispose();
+    }
+});
+
+test("a held client answers a repeated frame, so a lost acknowledgement cannot strand the next", () => {
+    let acknowledgements = 1;
+    let sends = 1;
+    const held = heldLink(1, (kind, tick) => {
+        if (kind === ReplicationMessageKind.Acknowledgement)
+            return tick === 32 && acknowledgements > 0 && !!acknowledgements--;
+        return tick === 33 && sends > 0 && !!sends--;
+    });
+    try {
+        for (let tick = 0; tick < 400; tick++) {
+            held.step(tick, tick <= 33);
+            // The client's first tick acknowledges the image; it is then held until frame 32,
+            // and the one tick after that sends the acknowledgement that is lost.
+            const { fixedTick } = held.client.time;
+            if (fixedTick < 1 || (fixedTick < 2 && held.receiver.confirmed === 32))
+                held.client.tick();
+        }
+        expect([acknowledgements, sends]).toEqual([0, 0]);
+        expect(held.receiver.confirmed).toBe(33);
+        expect(held.sender.acknowledged).toBe(33);
+    } finally {
+        held.dispose();
     }
 });
 
