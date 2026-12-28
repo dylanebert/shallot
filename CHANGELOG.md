@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.11.2
+
+### highlights
+
+- multiplayer servers send about 35% less data, with websocket messages of 128 bytes or more now compressed
+- faster physics in large scenes: the `physics` example's large world takes 15 ms a frame instead of 23 on an m4 max
+- fixed 15 of the 30 templates creating projects that failed their own ci
+- various bugfixes
+
+### changes
+
+- 0.11.2 and 0.11.1 pages and servers can connect to each other
+- fixed clients falling far behind, sometimes for good, when a simulated link loses messages
+- fixed a multiplayer game without `reconnectMs` throwing `WebSocket is not open` after its connection closes
+- fixed session recordings that could not be replayed after the server closed the connection
+- fixed changing a body's type, enabling it or changing its collision filter slowing down with the size of the world
+- fixed a gpu lost while loading being reported as a plugin or pipeline failure
+- changed the messages a simulated link loses for a given seed: a test that relies on one may need a new seed
+- removed `shallot migrate` and `MIGRATION.md`; upgrade steps are now in these notes. to upgrade from 0.10, see the [0.11 guide](https://github.com/dylanebert/shallot/blob/v0.11.1/MIGRATION.md)
+
+games need no changes to update from 0.11.1. to fix `bun run typecheck` in a project with svelte components, add `typescript` `^6.0.3` to its dev dependencies and a `src/vite-env.d.ts` containing `/// <reference types="vite/client" />`
+
 ## 0.11.1
 
 ### highlights
