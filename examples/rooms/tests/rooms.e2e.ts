@@ -104,23 +104,18 @@ async function expectEntryRoute(page: Page) {
             const png = await page.screenshot({
                 clip: { x: width / 2, y: height / 2, width: 16, height: height / 2 },
             });
-            return page.evaluate(
-                async (bytes) => {
-                    const bitmap = await createImageBitmap(
-                        new Blob([Uint8Array.from(bytes)], { type: "image/png" }),
-                    );
-                    const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext(
-                        "2d",
-                    )!;
-                    context.drawImage(bitmap, 0, 0);
-                    const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height);
-                    const colors = new Set<number>();
-                    for (let i = 0; i < data.length; i += 4)
-                        colors.add((data[i]! << 16) | (data[i + 1]! << 8) | data[i + 2]!);
-                    return colors.size;
-                },
-                [...png],
-            );
+            return page.evaluate(async (encoded) => {
+                const bitmap = await createImageBitmap(
+                    await (await fetch(`data:image/png;base64,${encoded}`)).blob(),
+                );
+                const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
+                context.drawImage(bitmap, 0, 0);
+                const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height);
+                const colors = new Set<number>();
+                for (let i = 0; i < data.length; i += 4)
+                    colors.add((data[i]! << 16) | (data[i + 1]! << 8) | data[i + 2]!);
+                return colors.size;
+            }, png.toString("base64"));
         })
         .toBeGreaterThan(2);
 }
@@ -129,34 +124,31 @@ type Bounds = { left: number; right: number; bottom: number; width: number; heig
 
 async function botBounds(page: Page): Promise<Bounds> {
     const png = await page.screenshot({ scale: "css" });
-    return page.evaluate(
-        async (bytes) => {
-            const bitmap = await createImageBitmap(
-                new Blob([Uint8Array.from(bytes)], { type: "image/png" }),
-            );
-            const { width, height } = bitmap;
-            const context = new OffscreenCanvas(width, height).getContext("2d")!;
-            context.drawImage(bitmap, 0, 0);
-            const { data } = context.getImageData(0, 0, width, height);
-            let left = width,
-                right = -1,
-                bottom = -1;
-            for (let y = 0; y < height; y++)
-                for (let x = 0; x < width; x++) {
-                    const i = 4 * (y * width + x);
-                    const r = data[i]!,
-                        g = data[i + 1]!,
-                        b = data[i + 2]!;
-                    if (g > r + 20 && b > r + 20) {
-                        left = Math.min(left, x);
-                        right = Math.max(right, x);
-                        bottom = y;
-                    }
+    return page.evaluate(async (encoded) => {
+        const bitmap = await createImageBitmap(
+            await (await fetch(`data:image/png;base64,${encoded}`)).blob(),
+        );
+        const { width, height } = bitmap;
+        const context = new OffscreenCanvas(width, height).getContext("2d")!;
+        context.drawImage(bitmap, 0, 0);
+        const { data } = context.getImageData(0, 0, width, height);
+        let left = width,
+            right = -1,
+            bottom = -1;
+        for (let y = 0; y < height; y++)
+            for (let x = 0; x < width; x++) {
+                const i = 4 * (y * width + x);
+                const r = data[i]!,
+                    g = data[i + 1]!,
+                    b = data[i + 2]!;
+                if (g > r + 20 && b > r + 20) {
+                    left = Math.min(left, x);
+                    right = Math.max(right, x);
+                    bottom = y;
                 }
-            return { left, right, bottom, width, height };
-        },
-        [...png],
-    );
+            }
+        return { left, right, bottom, width, height };
+    }, png.toString("base64"));
 }
 
 /** A thin bot walks from its spawn and leaves a phone view within a few held frames, so this runs one frame
