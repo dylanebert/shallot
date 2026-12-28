@@ -49,17 +49,14 @@ test("bare shallot presents the project map, loop, commands, targets and help co
         `
   shallot — tools for a Shallot project
 
-  Shallot is a library: Vite runs your project and Bun tests it.
-
-  Your loop
-    bun run dev                  run the Vite project
-    bun test                     run cheap and GPU tests
-    bun test ./<file>            run a Node or oracle file by path
-    bunx playwright test         run browser tests
+  In your project
+    bun run dev                  start Vite
+    bun test ./<file>            check state or GPU output, including *.node.ts
+    bun test                     run *.test.ts, including *.gpu.test.ts
+    bunx playwright test <file>  check page startup, focus or canvas presentation
 
   Commands
     create <name>                create a project from minimal or an example
-    migrate                      print the 0.10.x migration guide
     publish [options]            build, publish and verify a public web game
     share [dir]                  share a built multiplayer game for device testing
     dev --target <platform>      develop a desktop app
@@ -109,7 +106,6 @@ test("help precedes argument validation and stops at the Vite argument separator
             [["help"], undefined],
             [["dev", "--target"], "dev"],
             [["build", "--target="], "build"],
-            [["migrate", "extra"], "migrate"],
             [["create", "--template"], "create"],
             [["create", "a", "b"], "create"],
         ] as const) {
@@ -136,26 +132,6 @@ test("shallot --skill prints the project skill and bare usage names it", async (
     const usage = await cli();
     expect(usage.code).toBe(0);
     expect(usage.stdout).toContain("--skill");
-});
-
-test("shallot migrate prints the 0.10.x migration guide and refuses arguments", async () => {
-    const result = await cli("migrate");
-    expect(result.code).toBe(0);
-    expect(result.stderr).toBe("");
-    expect(result.stdout).toBe(
-        readFileSync(new URL("../../MIGRATION.md", import.meta.url), "utf8").trimEnd(),
-    );
-
-    const help = await cli("migrate", "--help");
-    expect(help.code).toBe(0);
-    expect(help.stdout).toContain("0.10.x migration guide");
-    expect(help.stdout).toContain("It changes no files.");
-
-    expectError(/^migrate takes no arguments$/);
-    expectError(/^See `shallot --help`/);
-    const refused = await cli("migrate", "src");
-    expect(refused.code).toBe(1);
-    expect(refused.stdout).toBe("");
 });
 
 test("leading flags never become a project command and unknown top-level input fails", async () => {
@@ -287,16 +263,14 @@ test("shallot create --help presents the outer-folder project command and templa
         `
   shallot create <name> [--template <example>]
 
-  Create a project in the outer folder. The default template is minimal.
+  From the parent folder
+    bun create shallot my-game
 
-  Outer folder, without Shallot installed
-    bun create shallot <name> [--template <example>]
-
-  Inside a project where Shallot is installed
-    bunx shallot create <name> [--template <example>]
+  From an existing project, using its installed version
+    bunx shallot create ../my-game --template minimal
 
   Options
-    --template <example>  Copy an installed example
+    --template <example>  Copy an installed example (default: minimal)
     -h, --help            Show this help`.trim(),
     );
     expect(result.stdout).toMatch(/\n {2}Templates\n {4}[a-z][a-z0-9-]* — [^\n]+\n/);
@@ -306,7 +280,7 @@ test("shallot create --help presents the outer-folder project command and templa
 
 test("help aliases top-level and every command help", async () => {
     expect(await cli("help")).toEqual(await cli("--help"));
-    for (const command of ["dev", "build", "preview", "create", "migrate"]) {
+    for (const command of ["dev", "build", "preview", "create"]) {
         expect(await cli("help", command)).toEqual(await cli(command, "--help"));
     }
     expectError(/^unknown command: missing$/);

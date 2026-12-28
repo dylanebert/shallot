@@ -83,7 +83,6 @@ test("the npm package contains only declared files and required consumers", asyn
             (f) =>
                 f.endsWith(".md") &&
                 f !== "README.md" &&
-                f !== "MIGRATION.md" &&
                 f !== "src/cli/skill.md" &&
                 !f.startsWith("examples/"),
         ],
@@ -178,7 +177,6 @@ test("the npm package contains only declared files and required consumers", asyn
         "src/extras/text/Inter-OFL.txt",
         "dist/cli/shallot.js",
         "src/cli/skill.md",
-        "MIGRATION.md",
         "src/project/assets.js",
         "src/project/testing.js",
         "src/project/vite.js",

@@ -406,9 +406,7 @@ Examples are the outer loop: a user's problem exposes a missing mechanism, and t
 
 ### Migration and changelog
 
-- `MIGRATION.md` covers the current series from its `.0` release to the latest patch; for 0.10.x that is `v0.10.0`. The next minor replaces the guide
-- A change requiring migration edits its `MIGRATION.md` entry in the same commit. Layered changes edit the existing entry, so the guide gives the whole path from the series' `.0` release, excluding anything that release never shipped
-- Measurements, design reasons, progress and test internals belong in commit history and this guide, not migration entries
+- If upgrading requires an app change, describe it in the commit message. At release, include the steps in the release notes, starting from the last published version
 - `CHANGELOG.md` holds one entry per published release, written at release by its author from the commits since the last tag, for users of that release. An entry is a human pass, concise and formulaic so judging it is quick: lowercase lines of what was added, fixed, changed or removed, with no editorializing or narration. Unreleased work gets no per-commit entries
 
 ### Plugin packages

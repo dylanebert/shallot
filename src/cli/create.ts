@@ -22,16 +22,14 @@ plugin(shallot({ root: import.meta.dir }));
 const CREATE_USAGE = `
   shallot create <name> [--template <example>]
 
-  Create a project in the outer folder. The default template is minimal.
+  From the parent folder
+    bun create shallot my-game
 
-  Outer folder, without Shallot installed
-    bun create shallot <name> [--template <example>]
-
-  Inside a project where Shallot is installed
-    bunx shallot create <name> [--template <example>]
+  From an existing project, using its installed version
+    bunx shallot create ../my-game --template minimal
 
   Options
-    --template <example>  Copy an installed example
+    --template <example>  Copy an installed example (default: minimal)
     -h, --help            Show this help
 `;
 
@@ -296,8 +294,6 @@ ${jobs}`;
 function projectReadme(name: string): string {
     return `# ${name}
 
-a shallot game.
-
 \`\`\`bash
 # run the game
 bun install
@@ -307,6 +303,10 @@ bun run dev
 bun run build
 bun run preview
 \`\`\`
+
+## tests
+
+Run \`bun test ./<file>\` for state or headless GPU checks. Use \`bunx playwright test <file>\` only for behavior that needs the built page, such as startup or input focus. See [AGENTS.md](AGENTS.md#testing) for test selection.
 
 ## hosting
 

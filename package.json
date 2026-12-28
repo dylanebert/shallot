@@ -68,7 +68,6 @@
         "src",
         "bin",
         "tsconfig.base.json",
-        "MIGRATION.md",
         "LICENSE-BOX3D",
         "crates/audio/pkg",
         "crates/mikktspace/licenses",

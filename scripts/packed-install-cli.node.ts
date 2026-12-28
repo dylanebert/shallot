@@ -119,7 +119,6 @@ test("packing rebuilds the installed bin for a hand-written Node project and Bun
         expect(readdirSync(join(cliProject, "node_modules"))).toEqual(installed);
         expect(run("node", ["--version"])).toContain(packageVersion);
         expect(run("node", ["--skill"])).toContain("shallot");
-        run("node", ["migrate"]);
         expect(run("node", ["share", "--help"])).toContain("shallot share [dir]");
         expect(run("node", ["share"], false)).toContain("needs a multiplayer server.ts");
         run("node", ["create", join(scratch, "node-created")]);

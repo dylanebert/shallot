@@ -15,17 +15,14 @@ const desktopStatus = `
 const usage = `
   shallot — tools for a Shallot project
 
-  Shallot is a library: Vite runs your project and Bun tests it.
-
-  Your loop
-    bun run dev                  run the Vite project
-    bun test                     run cheap and GPU tests
-    bun test ./<file>            run a Node or oracle file by path
-    bunx playwright test         run browser tests
+  In your project
+    bun run dev                  start Vite
+    bun test ./<file>            check state or GPU output, including *.node.ts
+    bun test                     run *.test.ts, including *.gpu.test.ts
+    bunx playwright test <file>  check page startup, focus or canvas presentation
 
   Commands
     create <name>                create a project from minimal or an example
-    migrate                      print the 0.10.x migration guide
     publish [options]            build, publish and verify a public web game
     share [dir]                  share a built multiplayer game for device testing
     dev --target <platform>      develop a desktop app
@@ -96,6 +93,9 @@ const commandUsage = {
   Machine: about $0.0122 per hour while running, $8.78/month if never idle. It
   auto-stops with no minimum running; shared IPv4 only. A 1 GB volume costs
   $0.15/month even while stopped.
+  Store records under process.env.SHALLOT_DATA_DIR and save changes on SIGTERM.
+  If deployment fails after app creation, keep shallot.publishServer in package.json
+  and retry. The server link does not authorize replacing a client site.
   Outbound data can cost more than the Machine: four busy players can receive up
   to about 550 KB/s, $0.04 per hour at $0.02/GB.
   The size is then yours to change: publish updates a Machine of any shared or
@@ -221,14 +221,6 @@ ${desktopStatus}
 ${desktopStatus}
   Native targets use the requirements documented by 'shallot build --help'.
 `,
-    migrate: `
-  shallot migrate
-
-  Print the 0.10.x migration guide. It changes no files.
-
-  Shallot options
-    -h, --help   Show this help
-`,
 } as const;
 
 export type CliArgs =
@@ -237,7 +229,6 @@ export type CliArgs =
     | { kind: "publish"; target?: string; server?: string }
     | { kind: "skill" }
     | { kind: "version" }
-    | { kind: "migrate" }
     | { kind: "command-help"; command: keyof typeof commandUsage }
     | { kind: "unknown"; verb: string }
     | { kind: "usage"; exitCode: 0 | 1 }
@@ -299,10 +290,6 @@ export function parseCliArgs(raw: string[]): CliArgs {
             parsed[key] = value;
         }
         return parsed;
-    }
-    if (verb === "migrate") {
-        if (raw.length === 1) return { kind: "migrate" };
-        throw new Error("migrate takes no arguments");
     }
     if (verb === "share") {
         if (raw.length > 2 || raw[1]?.startsWith("-"))
@@ -396,10 +383,6 @@ export async function main(
         console.log(
             readFileSync(new URL("../../src/cli/skill.md", import.meta.url), "utf8").trimEnd(),
         );
-        exit(0);
-    }
-    if (parsed.kind === "migrate") {
-        console.log(readFileSync(new URL("../../MIGRATION.md", import.meta.url), "utf8").trimEnd());
         exit(0);
     }
     if (parsed.kind === "create") {
