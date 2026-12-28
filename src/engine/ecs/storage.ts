@@ -115,21 +115,22 @@ export class WorldField<T extends FieldType = FieldType> {
             if (dirty[word] !== 0) column.latest = column.ticks[word] = column.clock.tick;
     }
 
-    ensure(capacity: number): void {
+    ensure(capacity: number): number {
         const column = this.#column;
         const oldCapacity = column.array.length / this.type.lanes;
-        if (capacity <= oldCapacity) return;
+        if (capacity <= oldCapacity) return oldCapacity;
         let next = Math.max(16, oldCapacity);
         while (next < capacity) next *= 2;
         const array = new this.type.ctor(next * this.type.lanes);
         array.set(column.array);
-        column.array = array;
         const dirty = new Uint32Array((next + 31) >>> 5);
         dirty.set(column.dirty);
-        column.dirty = dirty;
         const ticks = new Float64Array(dirty.length);
         ticks.set(column.ticks);
+        column.array = array;
+        column.dirty = dirty;
         column.ticks = ticks;
+        return next;
     }
 
     /** Publish an eid after writing its current raw column; retained arrays do not follow growth. */
@@ -461,6 +462,20 @@ export class WorldField<T extends FieldType = FieldType> {
         column.dirty[eid >>> 5] |= 1 << (eid & 31);
         column.latest = column.ticks[eid >>> 5] = column.clock.tick;
     }
+}
+
+/** A lower bound shared by these columns, which grow independently and never shrink. */
+export interface ComponentColumns {
+    readonly fields: ReadonlyMap<string, WorldField>;
+    guaranteedCapacity: number;
+}
+
+export function ensureComponentCapacity(columns: ComponentColumns, capacity: number): void {
+    if (capacity <= columns.guaranteedCapacity) return;
+    let guaranteedCapacity = Infinity;
+    for (const field of columns.fields.values())
+        guaranteedCapacity = Math.min(guaranteedCapacity, field.ensure(capacity));
+    columns.guaranteedCapacity = guaranteedCapacity;
 }
 
 function identity(value: number): number {

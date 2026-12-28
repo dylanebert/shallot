@@ -30,7 +30,13 @@ export type { WorldSnapshot } from "./snapshot";
 import { Queries } from "./query";
 import { ComponentRegistry } from "./registry";
 import { Scheduler, type System, Time } from "./scheduler";
-import { type ChangeClock, type ComponentStorage, WorldField } from "./storage";
+import {
+    type ChangeClock,
+    type ComponentColumns,
+    type ComponentStorage,
+    ensureComponentCapacity,
+    WorldField,
+} from "./storage";
 import { GpuTable, type GpuTableOptions } from "./table";
 
 const INITIAL_CAPACITY = 16;
@@ -131,11 +137,10 @@ export class World {
     private _destroyDepth = 0;
     private _storage = new Map<
         number,
-        {
+        ComponentColumns & {
             schema: Component;
             presentation: boolean;
             schemas: WeakSet<Component>;
-            fields: Map<string, WorldField>;
             storage: Record<string, unknown>;
         }
     >();
@@ -604,7 +609,7 @@ export class World {
     /** current component schemas and their world-owned field columns. @internal */
     storageEntries(): IterableIterator<{
         schema: Component;
-        fields: Map<string, WorldField>;
+        fields: ReadonlyMap<string, WorldField>;
     }> {
         return this._storage.values();
     }
@@ -662,6 +667,7 @@ export class World {
             presentation: isPresentation(component),
             schemas: new WeakSet([component]),
             fields: columns,
+            guaranteedCapacity: INITIAL_CAPACITY,
             storage,
         });
         return storage as ComponentStorage<T>;
@@ -938,19 +944,19 @@ export class World {
     ): void {
         const storage = this.storage(component);
         const id = idOf(component as Component);
-        const fields = this._storage.get(id)!.fields;
+        const entry = this._storage.get(id)!;
         if (!this._components.add(eid, component)) {
-            for (const field of fields.values()) field.clear(eid);
+            for (const field of entry.fields.values()) field.clear(eid);
             if (!write?.(component)) {
                 this.registry.applyDefaults(this, component, eid, values);
                 if (values) writeValues(storage, eid, values);
             }
             return;
         }
-        for (const field of fields.values()) field.ensure(eid + 1);
         const tables = this._tablesByComponent.get(id);
         let attached = 0;
         try {
+            ensureComponentCapacity(entry, eid + 1);
             if (tables) {
                 for (const table of tables) {
                     table.attachComponent(eid, component as Component);
@@ -983,7 +989,7 @@ export class World {
             if (tables)
                 for (const table of tables) table.detachComponent(eid, component as Component);
             this._queries.onComponentChanged(id, eid, this._components);
-            for (const field of fields.values()) field.clear(eid);
+            for (const field of entry.fields.values()) field.clear(eid);
             throw error;
         }
         this.notifyMembership(component as Component, eid, true);
