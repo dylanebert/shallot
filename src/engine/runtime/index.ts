@@ -16,6 +16,7 @@ export {
     drawInstances,
     endComputePass,
     endRenderPass,
+    executeRenderBundles,
     finishFrameEncoder,
     popAcquisitionScope,
     setComputeBindGroup,
@@ -69,6 +70,7 @@ export {
     type TextureProbeOptions,
 } from "./probe";
 export { ReadbackPool, type ReadbackStamp } from "./readback";
+export { isReplayQualified } from "./replay-provider";
 
 export { reportStartup } from "./startup";
 export { resizeViewport, type Viewport, Viewports } from "./viewport";

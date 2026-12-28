@@ -10,7 +10,7 @@ import {
 } from "../../engine/runtime";
 import { boundPipeline } from "./bound";
 import type { BundleDraw, PassBundle } from "./bundle";
-import { bundleChanged, bundleDraw, newPassBundle, recordBundle, replayBundle } from "./bundle";
+import { bundleDraw, newPassBundle, replayPass } from "./bundle";
 import { engineLayout } from "./engine";
 import type { Recorded } from "./forward";
 import { engineGroup } from "./pipelines";
@@ -873,10 +873,8 @@ export function renderPointShadows(
         step.indirect = args;
         step.offset = i * SHADOW_ARG_STRIDE;
     }
-    if (bundleChanged(_atlasState.pointBundle, _atlasState.pointProgram, D))
-        recordBundle(world, _atlasState.pointBundle, _atlasState.pointProgram, D);
     const pass = beginRenderPass(encoder, _atlasState.pointShadowPass);
-    replayBundle(pass, _atlasState.pointBundle);
+    replayPass(world, pass, _atlasState.pointBundle, _atlasState.pointProgram, D);
     endRenderPass(pass);
     world.gpu.indirect?.("standard:pointshadow", D);
     commitPointCastersOnSubmit(world);
@@ -1074,10 +1072,8 @@ export function renderCascades(
             bundle = newPassBundle();
             _atlasState.cascadeBundles[b] = bundle;
         }
-        if (bundleChanged(bundle, _atlasState.cascadeProgram, D))
-            recordBundle(world, bundle, _atlasState.cascadeProgram, D);
         const pass = beginRenderPass(encoder, _atlasState.cascadeShadowPass);
-        replayBundle(pass, bundle);
+        replayPass(world, pass, bundle, _atlasState.cascadeProgram, D, 1);
         endRenderPass(pass);
         totalDraws += D;
     }

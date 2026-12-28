@@ -58,7 +58,7 @@ export function dispatchWorkgroups2(pass: GPUComputePassEncoder, x: number, y: n
 }
 
 export function setIndexBuffer(
-    pass: GPURenderPassEncoder,
+    pass: Pick<GPURenderPassEncoder, "setIndexBuffer">,
     buffer: GPUBuffer,
     format: GPUIndexFormat,
 ): void {
@@ -78,26 +78,29 @@ export function setViewport(
 }
 
 export function drawIndexedIndirect(
-    pass: GPURenderPassEncoder,
+    pass: Pick<GPURenderPassEncoder, "drawIndexedIndirect">,
     buffer: GPUBuffer,
     offset: number,
 ): void {
     pass.drawIndexedIndirect(buffer, offset);
 }
 
-export function setRenderPipeline(pass: GPURenderPassEncoder, pipeline: GPURenderPipeline): void {
+export function setRenderPipeline(
+    pass: Pick<GPURenderPassEncoder, "setPipeline">,
+    pipeline: GPURenderPipeline,
+): void {
     pass.setPipeline(pipeline);
 }
 
 export function setRenderBindGroup(
-    pass: GPURenderPassEncoder,
+    pass: Pick<GPURenderPassEncoder, "setBindGroup">,
     index: number,
     group: GPUBindGroup,
 ): void {
     pass.setBindGroup(index, group);
 }
 
-export function draw(pass: GPURenderPassEncoder, vertexCount: number): void {
+export function draw(pass: Pick<GPURenderPassEncoder, "draw">, vertexCount: number): void {
     pass.draw(vertexCount);
 }
 
@@ -181,7 +184,7 @@ export const gpuAllocationExpressions = [
     },
     {
         fn: endRenderPass,
-        wrapperSite: "src/engine/runtime/allocation-site.ts:104:30",
+        wrapperSite: "src/engine/runtime/allocation-site.ts:107:30",
         parameters: "pass: GPURenderPassEncoder",
         returnType: "void",
         returns: false,
@@ -189,7 +192,7 @@ export const gpuAllocationExpressions = [
     },
     {
         fn: endComputePass,
-        wrapperSite: "src/engine/runtime/allocation-site.ts:108:31",
+        wrapperSite: "src/engine/runtime/allocation-site.ts:111:31",
         parameters: "pass: GPUComputePassEncoder",
         returnType: "void",
         returns: false,
@@ -197,7 +200,7 @@ export const gpuAllocationExpressions = [
     },
     {
         fn: drawInstances,
-        wrapperSite: "src/engine/runtime/allocation-site.ts:243:30",
+        wrapperSite: "src/engine/runtime/allocation-site.ts:254:30",
         parameters:
             "pass: GPURenderPassEncoder, vertexCount: number, instanceCount: number, firstInstance: number",
         returnType: "void",
@@ -206,7 +209,7 @@ export const gpuAllocationExpressions = [
     },
     {
         fn: popAcquisitionScope,
-        wrapperSite: "src/engine/runtime/allocation-site.ts:112:36",
+        wrapperSite: "src/engine/runtime/allocation-site.ts:115:36",
         parameters: "device: GPUDevice",
         returnType: "Promise<GPUError | null>",
         returns: true,
@@ -214,7 +217,7 @@ export const gpuAllocationExpressions = [
     },
     {
         fn: continueAcquisitionScope,
-        wrapperSite: "src/engine/runtime/allocation-site.ts:117:41",
+        wrapperSite: "src/engine/runtime/allocation-site.ts:120:41",
         parameters:
             "scope: Promise<GPUError | null>, settle: (error: GPUError | null) => void, rejected: (reason: unknown) => Promise<void>",
         returnType: "void",
@@ -238,6 +241,14 @@ export function dispatchWorkgroups3(
     z: number,
 ): void {
     pass.dispatchWorkgroups(x, y, z);
+}
+
+/** @internal Render-bundle execution allocation site. */
+export function executeRenderBundles(
+    pass: GPURenderPassEncoder,
+    bundles: readonly GPURenderBundle[],
+): void {
+    pass.executeBundles(bundles);
 }
 
 export function drawInstances(

@@ -31,6 +31,7 @@ export {
 } from "./image";
 export {
     CorePipelinePlugin,
+    isExclusivePhaseRecord,
     MainPassSystem,
     type PhaseRenderer,
     PrepassSystem,

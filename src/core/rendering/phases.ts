@@ -1,6 +1,7 @@
 import type { Plugin, Resource, System, World } from "../../engine";
 import { beginRenderPass, endRenderPass } from "../../engine/runtime";
 import { Camera, computeViewFromWorld } from "./camera";
+import { renderFrameKey } from "./frame-state";
 import { BeginFrameSystem, OverlaySystem, RenderingPlugin } from "./substrate";
 import {
     BaseColorPrepass,
@@ -322,6 +323,54 @@ export interface PhaseRenderer {
 }
 export const RenderPhases = { create: (): PhaseRenderer[] => [] };
 
+type OpaqueRecord = NonNullable<PhaseRenderer["opaque"]>;
+type OpaquePhase = "prepass" | "opaque";
+
+/** @internal Checks the hook core dispatched, even if a wrapper later restores the registry. */
+export function isExclusivePhaseRecord(
+    world: World,
+    pass: GPURenderPassEncoder,
+    phase: OpaquePhase,
+    record: OpaqueRecord,
+): boolean {
+    const active = world.resource(renderFrameKey).exclusivePhase;
+    return active.pass === pass && active.phase === phase && active.record === record;
+}
+
+function recordOpaquePhase(
+    world: World,
+    eid: number,
+    view: View,
+    pass: GPURenderPassEncoder,
+    renderers: PhaseRenderer[],
+    phase: OpaquePhase,
+): void {
+    const sole = renderers.length === 1;
+    for (let i = 0; i < renderers.length; i++) {
+        const renderer = renderers[i];
+        const record = renderer[phase];
+        if (!record) continue;
+        if (!sole || i !== 0 || renderers.length !== 1) {
+            record.call(renderer, world, eid, view, pass);
+            continue;
+        }
+        const active = world.resource(renderFrameKey).exclusivePhase;
+        const previousPass = active.pass;
+        const previousRecord = active.record;
+        const previousPhase = active.phase;
+        active.pass = pass;
+        active.record = record;
+        active.phase = phase;
+        try {
+            record.call(renderer, world, eid, view, pass);
+        } finally {
+            active.pass = previousPass;
+            active.record = previousRecord;
+            active.phase = previousPhase;
+        }
+    }
+}
+
 function recordDepthPrepass(this: World, view: View, eid: number): void {
     if (!view.framebuffer) return;
     const encoder = this.frameEncoder()!;
@@ -364,7 +413,7 @@ function recordDepthPrepass(this: World, view: View, eid: number): void {
         prepassDescriptor(this, eid, view, normals, baseColor, entities),
     );
     const renderers = this.resource(RenderPhases);
-    for (let i = 0; i < renderers.length; i++) renderers[i].prepass?.(this, eid, view, pass);
+    recordOpaquePhase(this, eid, view, pass, renderers, "prepass");
     endRenderPass(pass);
 }
 
@@ -403,7 +452,7 @@ function recordMainPass(this: World, view: View, eid: number): void {
         encoder,
         colorPassDescriptor(this, eid, targets, view.framebuffer, !view.sortedIndexForTarget),
     );
-    for (let i = 0; i < renderers.length; i++) renderers[i].opaque?.(this, eid, view, pass);
+    recordOpaquePhase(this, eid, view, pass, renderers, "opaque");
     for (let i = 0; i < renderers.length; i++) renderers[i].afterOpaque?.(this, eid, view, pass);
     let index = 0;
     started = phase.measureTimings ? performance.now() : 0;

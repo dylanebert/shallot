@@ -5,6 +5,7 @@ import { type AdapterInfoFacts, type AdapterVerdict, classifyAdapter } from "./a
 import { continueSubmissionFence, submissionFence } from "./allocation-site";
 import { captureGpuLog } from "./log";
 import { now } from "./platform";
+import { qualifiedReplayContexts, qualifiesReplay } from "./replay-provider";
 
 /**
  * thrown when WebGPU is unavailable or a device can't meet a required feature or limit. `missing` names
@@ -1293,7 +1294,10 @@ export async function requestGPU(
     captureGpuLog();
     checkTgsl();
     if (device !== undefined) checkRequirements(device.features, device.limits, requirements);
-    const acquired = device === undefined ? await acquireDevice(requirements) : { device, adapter };
+    const acquired =
+        device === undefined
+            ? await acquireDevice(requirements)
+            : { device, adapter, qualifiedReplay: false };
     const d = rawDevice(acquired.device);
     const verdict = stampAdapter(acquired.adapter);
     if (
@@ -1585,6 +1589,7 @@ export async function requestGPU(
     };
 
     owner?.prepare?.(compute);
+    if (acquired.qualifiedReplay) qualifiedReplayContexts.add(compute);
     return compute;
 }
 
@@ -1655,7 +1660,7 @@ function mergeLimits(requirements: readonly NamedGpuRequirements[]): Record<stri
 
 async function acquireDevice(
     requirements: readonly NamedGpuRequirements[],
-): Promise<{ device: GPUDevice; adapter: GPUAdapter }> {
+): Promise<{ device: GPUDevice; adapter: GPUAdapter; qualifiedReplay: boolean }> {
     const gpu = typeof navigator === "undefined" ? undefined : navigator.gpu;
     const runtime = gpuRuntimeName();
     if (!gpu) {
@@ -1668,6 +1673,7 @@ async function acquireDevice(
         );
     }
 
+    const qualifiedReplay = qualifiesReplay(gpu);
     let adapter: GPUAdapter | null;
     try {
         adapter = await gpu.requestAdapter();
@@ -1717,5 +1723,5 @@ async function acquireDevice(
         );
     }
 
-    return { device, adapter };
+    return { device, adapter, qualifiedReplay };
 }

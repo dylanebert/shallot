@@ -1,5 +1,6 @@
 import type { System, World } from "../../engine";
 import { encodeFrameCapture } from "./capture";
+import type { PhaseRenderer } from "./phases";
 import { encodeUpscaling } from "./upscaling";
 import { INITIAL_VIEW_CAPACITY, type View, Views } from "./view";
 
@@ -8,6 +9,11 @@ export const VIEW_KEY_FLOATS = 29;
 export const renderFrameKey = {
     create: () => ({
         camWorld: new Float32Array(16),
+        exclusivePhase: {
+            pass: null as GPURenderPassEncoder | null,
+            record: null as NonNullable<PhaseRenderer["opaque"]> | null,
+            phase: null as "prepass" | "opaque" | null,
+        },
         depthOnlyEids: [] as number[],
         depthOnlyViews: [] as import("./view").View[],
         presentingEids: [] as number[],

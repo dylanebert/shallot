@@ -1,4 +1,5 @@
 import { loadDawn } from "./dawn-host";
+import { installedDawn } from "./replay-provider";
 
 let gpu: GPU | undefined;
 
@@ -11,5 +12,6 @@ export async function setupGlobals(): Promise<void> {
     );
     Object.assign(globalThis, globals);
     gpu ??= create([]);
+    installedDawn.add(gpu);
     Object.defineProperty(navigator, "gpu", { configurable: true, value: gpu });
 }

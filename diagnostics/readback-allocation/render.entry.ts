@@ -17,6 +17,7 @@ import {
     drawIndexedIndirect,
     endComputePass,
     endRenderPass,
+    executeRenderBundles,
     gpuAllocationExpressions,
     setComputeBindGroup,
     setComputePipeline,
@@ -25,6 +26,7 @@ import {
     setRenderPipeline,
     setViewport,
 } from "../../src/engine/runtime/allocation-site";
+import { installedDawn } from "../../src/engine/runtime/replay-provider";
 
 
 export let controlSink: object;
@@ -41,6 +43,8 @@ export default async function create(input = "", device?: GPUDevice) {
             dispose: () => app.dispose(),
         };
     }
+    // The sampler installs its own Dawn instance before loading this subject.
+    if (input === "background" && device === undefined) installedDawn.add(navigator.gpu);
     const resizeObserver = Object.getOwnPropertyDescriptor(globalThis, "ResizeObserver");
     globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
     const initialize = async (world: World) => {
@@ -163,6 +167,7 @@ export default async function create(input = "", device?: GPUDevice) {
             world.gpu.sync,
             endComputePass,
             endRenderPass,
+            executeRenderBundles,
             setComputePipeline,
             setComputeBindGroup,
             dispatchWorkgroups,

@@ -1,9 +1,12 @@
 import type { TgpuBindGroupLayout, TgpuRenderPipeline } from "typegpu";
 import { isBuffer } from "typegpu";
+import { DEPTH_FORMAT } from "../../core/rendering";
 import type { World } from "../../engine";
 import {
     draw,
     drawIndexedIndirect,
+    executeRenderBundles,
+    isReplayQualified,
     setIndexBuffer,
     setRenderBindGroup,
     setRenderPipeline,
@@ -11,11 +14,8 @@ import {
 import { rethrowMaterialError } from "./material-type";
 import type { Draw } from "./registry";
 
-// A pass program is recorded once as the raw commands TypeGPU emits for it and replayed into the pass each
-// frame, re-recorded only when a draw or resource identity changes. It is not a GPURenderBundle: WebKit
-// replays a bundle holding an indirect draw into fresh Metal indirect command buffers on every
-// executeBundles (https://bugs.webkit.org/show_bug.cgi?id=320490), which on macOS 26.7 held back each such
-// pass's completion about 16 ms and capped a 120 Hz display at 60 fps.
+// Both replay strategies consume the same raw commands emitted by TypeGPU. Unknown providers
+// stay direct: WebKit may rebuild indirect commands on every executeBundles (bug 320490).
 
 export interface BundleDraw {
     pipeline: TgpuRenderPipeline<never> | null;
@@ -47,11 +47,23 @@ export interface PassBundle {
     /** recorded pass commands: one opcode each, with two operand slots per opcode */
     ops: number[];
     operands: unknown[];
+    sampleCount: number | undefined;
+    colorFormat: GPUTextureFormat | undefined;
+    bundles: GPURenderBundle[];
 }
 
 /** an empty pass record; its program grows with the draw count and never shrinks */
 export function newPassBundle(): PassBundle {
-    return { recorded: false, program: [], count: 0, ops: [], operands: [] };
+    return {
+        recorded: false,
+        program: [],
+        count: 0,
+        ops: [],
+        operands: [],
+        sampleCount: undefined,
+        colorFormat: undefined,
+        bundles: [],
+    };
 }
 
 /** the draw record at `i`, appended at the high-water mark and rewritten in place below it */
@@ -74,11 +86,7 @@ export function bundleDraw(program: BundleDraw[], i: number): BundleDraw {
     return entry;
 }
 
-export function bundleChanged(
-    pass: PassBundle,
-    next: readonly BundleDraw[],
-    count: number,
-): boolean {
+function bundleChanged(pass: PassBundle, next: readonly BundleDraw[], count: number): boolean {
     if (!pass.recorded || pass.count !== count) return true;
     for (let i = 0; i < count; i++) {
         const a = pass.program[i];
@@ -139,7 +147,7 @@ function recorder(pass: PassBundle) {
  * record `next` into `pass` as the commands TypeGPU emits for it, and keep the program it was recorded
  * from. Called only at a transition {@link bundleChanged} reports.
  */
-export function recordBundle(
+function recordBundle(
     world: World,
     pass: PassBundle,
     next: readonly BundleDraw[],
@@ -184,8 +192,47 @@ export function recordBundle(
     pass.recorded = true;
 }
 
-/** replay the recorded commands into `encoder`; a pass never recorded encodes nothing */
-export function replayBundle(encoder: GPURenderPassEncoder, pass: PassBundle): void {
+/** Only passes with writable DEPTH_FORMAT depth, no stencil, and zero or one color attachment
+ * supply a sample count. Omitting it keeps the pass direct. Viewport and scissor stay on the pass. */
+export function replayPass(
+    world: World,
+    encoder: GPURenderPassEncoder,
+    pass: PassBundle,
+    program: readonly BundleDraw[],
+    count: number,
+    sampleCount?: number,
+    colorFormat?: GPUTextureFormat,
+): void {
+    if (sampleCount === undefined || !count || !isReplayQualified(world.gpu)) {
+        sampleCount = undefined;
+        colorFormat = undefined;
+    }
+    const changed = bundleChanged(pass, program, count);
+    if (changed || pass.sampleCount !== sampleCount || pass.colorFormat !== colorFormat) {
+        pass.bundles.length = 0;
+        pass.sampleCount = sampleCount;
+        pass.colorFormat = colorFormat;
+        if (changed) recordBundle(world, pass, program, count);
+    } else if (sampleCount !== undefined) {
+        if (!pass.bundles.length) {
+            const bundle = world.gpu.device.createRenderBundleEncoder({
+                sampleCount,
+                colorFormats: colorFormat === undefined ? [] : [colorFormat],
+                depthStencilFormat: DEPTH_FORMAT,
+            });
+            emitProgram(bundle, pass);
+            pass.bundles[0] = bundle.finish();
+        }
+        executeRenderBundles(encoder, pass.bundles);
+        return;
+    }
+    emitProgram(encoder, pass);
+}
+
+function emitProgram(
+    encoder: GPURenderPassEncoder | GPURenderBundleEncoder,
+    pass: PassBundle,
+): void {
     const { ops, operands } = pass;
     for (let i = 0; i < ops.length; i++) {
         const a = operands[2 * i];

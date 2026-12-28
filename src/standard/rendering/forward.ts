@@ -23,14 +23,17 @@ import {
     imageSampler,
     imageTexture,
     initialStackedViews,
+    isExclusivePhaseRecord,
     MainPassSystem,
     NormalPrepassRequests,
+    type PhaseRenderer,
     PrepareViewsSystem,
     PrepassSystem,
     RenderContext,
     RenderPhases,
     readRenderGlobalTransform,
     renderLayers,
+    SAMPLE_COUNT,
     type TransparentPhase,
     Views,
 } from "../../core/rendering";
@@ -56,7 +59,7 @@ import {
 } from "./atlas";
 import { boundPipeline } from "./bound";
 import type { BundleDraw, PassBundle } from "./bundle";
-import { bundleChanged, bundleDraw, newPassBundle, recordBundle, replayBundle } from "./bundle";
+import { bundleDraw, newPassBundle, replayPass } from "./bundle";
 import {
     CullLightsSystem,
     initializeClusterState,
@@ -732,6 +735,12 @@ function resolveDraw(world: World, draw: Draw, capacity: number, meshCount: numb
     if (!item.r.g.producer && pair < state.framePairCount) state.frameDrawPairs[pair] = item;
 }
 
+type CanReplayPhase = (
+    world: World,
+    pass: GPURenderPassEncoder,
+    phase: "prepass" | "opaque",
+) => boolean;
+
 /** Records opaque, masked and alpha-to-coverage materials into core's shared depth prepass.
  * Blended modes write no depth; an empty draw list still clears the depth target. */
 function renderPrepass(
@@ -741,10 +750,12 @@ function renderPrepass(
     items: FrameDraw[],
     count: number,
     pass: GPURenderPassEncoder,
+    canReplay: CanReplayPhase,
 ): void {
     const _standardRendererState = world.resource(standardRendererStateKey);
 
     if (!view.framebuffer) return;
+    const exclusive = canReplay(world, pass, "prepass");
     const antialias = world.storage(Camera).antialias.get(eid) !== 0;
     if (!antialias) {
         for (let i = 0; i < count; i++) {
@@ -788,9 +799,18 @@ function renderPrepass(
         bundle = newPassBundle();
         _standardRendererState.prepassBundles.set(eid, bundle);
     }
-    if (bundleChanged(bundle, _standardRendererState.prepassProgram, draws))
-        recordBundle(world, bundle, _standardRendererState.prepassProgram, draws);
-    replayBundle(pass, bundle);
+    replayPass(
+        world,
+        pass,
+        bundle,
+        _standardRendererState.prepassProgram,
+        draws,
+        !outputs && exclusive && canReplay(world, pass, "prepass")
+            ? antialias
+                ? SAMPLE_COUNT
+                : 1
+            : undefined,
+    );
     world.gpu.indirect?.("standard:prepass", draws);
 }
 
@@ -871,12 +891,14 @@ function renderColor(
     items: FrameDraw[],
     count: number,
     encoded: GPURenderPassEncoder,
-    bg: Background | null = null,
+    canReplay: CanReplayPhase,
 ): void {
     const _render = world.resource(RenderContext);
     const _standardRendererState = world.resource(standardRendererStateKey);
 
     if (!view.framebuffer) return;
+    const exclusive = canReplay(world, encoded, "opaque");
+    const bg = backdrop(world, eid);
     // per-camera AA: 4× MSAA when `Camera.antialias` is on (the Camera component default), else
     // single-sample. `world.storage(Camera).antialias.set(eid, 0)` flips it live
     const aa = world.storage(Camera).antialias.get(eid) !== 0;
@@ -937,9 +959,19 @@ function renderColor(
         pass = newPassBundle();
         _standardRendererState.colorBundles.set(bundleKey, pass);
     }
-    if (bundleChanged(pass, _standardRendererState.colorProgram, draws))
-        recordBundle(world, pass, _standardRendererState.colorProgram, draws);
-    replayBundle(encoded, pass);
+    replayPass(
+        world,
+        encoded,
+        pass,
+        _standardRendererState.colorProgram,
+        draws,
+        indirect > 0 && exclusive && canReplay(world, encoded, "opaque")
+            ? aa
+                ? SAMPLE_COUNT
+                : 1
+            : undefined,
+        _render.format,
+    );
 
     // tally this camera's opaque indirect draws so the profiler derives the injected validation floor;
     // the honest count is post the `if (pipe)` skip, and excludes the backdrop's
@@ -1487,29 +1519,48 @@ export const StandardRenderingPlugin: Plugin = {
         world.resource(prepassTextures).requested = (world, eid) =>
             recordsMainPass(world, eid) &&
             (requests(world, eid, "depth") || requests(world, eid, "normal"));
-        world.resource(RenderPhases).push({
+        const renderer: PhaseRenderer = {
             prepass(world, eid, view, pass) {
                 if (!world.has(eid, StandardRenderer)) return;
                 const state = world.resource(standardRendererStateKey);
-                renderPrepass(world, eid, view, state.frameDraws, state.frameCount, pass);
-            },
-            opaque(world, eid, view, pass) {
-                if (!recordsMainPass(world, eid)) return;
-                const state = world.resource(standardRendererStateKey);
-                renderColor(
+                renderPrepass(
                     world,
                     eid,
                     view,
                     state.frameDraws,
                     state.frameCount,
                     pass,
-                    backdrop(world, eid),
+                    canReplay,
                 );
+            },
+            opaque(world, eid, view, pass) {
+                if (!recordsMainPass(world, eid)) return;
+                const state = world.resource(standardRendererStateKey);
+                renderColor(world, eid, view, state.frameDraws, state.frameCount, pass, canReplay);
             },
             transparent: queueTransparent,
             prepareTransparent,
             drawTransparent,
-        });
+        };
+        const { prepass, opaque } = renderer;
+        const renderers = world.resource(RenderPhases);
+        // executeBundles clears pass bindings. Check the hooks again after building the
+        // program: user code, such as background bindings, can change them during recording.
+        const canReplay: CanReplayPhase = (world, pass, phase) => {
+            if (renderers.length !== 1 || renderers[0] !== renderer) return false;
+            if (
+                phase === "opaque" &&
+                (renderer.afterOpaque || renderer.drawTransparent !== drawTransparent)
+            )
+                return false;
+            const original = phase === "opaque" ? opaque : prepass;
+            return (
+                !!original &&
+                renderer[phase] === original &&
+                isExclusivePhaseRecord(world, pass, phase, original)
+            );
+        };
+        renderers.push(renderer);
         initializeClusterState(world);
         initializeLightingState(world);
         initializeIndirectLightSources(world);

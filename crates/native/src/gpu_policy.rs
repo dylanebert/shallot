@@ -89,8 +89,12 @@ mod cef_context {
                 if let Some(context) = context {
                     let mut value = None;
                     let mut exception = None;
+                    let script = format!(
+                        "{}Object.defineProperty(globalThis, '__shallotCefGpu', {{ value: globalThis.navigator?.gpu }});",
+                        super::initialization_script()
+                    );
                     assert_ne!(context.eval(
-                        Some(&CefString::from(super::initialization_script())),
+                        Some(&CefString::from(script.as_str())),
                         None, 0, Some(&mut value), Some(&mut exception),
                     ), 0, "failed to publish native GPU policy");
                 }
