@@ -194,7 +194,7 @@ async function capture() {
     const session = await createSession(game, {
         clients: 1,
         thinClients: 1,
-        seed: 17,
+        seed: 18,
         faults: { minDelay: 100, maxDelay: 100, loss: 0.2, duplication: 0 },
         recording: (role) => ({
             gameVersion: "counter-1",

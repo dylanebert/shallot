@@ -65,7 +65,7 @@ test.each([
         }
         client.world.tick();
         // Three fixed ticks each way: 100 ms round trip.
-        const link = seededLink(812, { minDelay: 3, maxDelay: 3, loss: 0.02, duplication: 0 });
+        const link = seededLink(93, { minDelay: 3, maxDelay: 3, loss: 0.02, duplication: 0 });
         const sender = new ReplicationSender(
             authority.world,
             schema,

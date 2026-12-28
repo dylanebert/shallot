@@ -64,6 +64,18 @@ export interface LinkFaults {
     duplication: number;
 }
 
+/** @internal Uniform draws in [0, 1) from Tommy Ettinger's mulberry32. A linear congruential
+ * generator modulo 2^32 does not serve: at strides of a large power of two its draws nearly form an
+ * arithmetic progression, so several losses in a row come far too often or never. */
+export function seededRandom(seed: number): () => number {
+    return () => {
+        seed = (seed + 0x6d2b79f5) | 0;
+        let t = Math.imul(seed ^ (seed >>> 15), seed | 1);
+        t = (t + Math.imul(t ^ (t >>> 7), t | 61)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 0x100000000;
+    };
+}
+
 /** Seeded byte transport. Constant delay with no loss or duplication is FIFO.
  * advance sets a transport clock, never ticks a World. */
 export function seededLink(seed: number, faults: LinkFaults) {
@@ -82,10 +94,7 @@ export function seededLink(seed: number, faults: LinkFaults) {
     let closeCode: number | undefined;
     const queues: { due: number; order: number; bytes: Uint8Array }[][] = [[], []];
     const counts = { sent: 0, dropped: 0, duplicated: 0 };
-    const random = () => {
-        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-        return seed / 0x100000000;
-    };
+    const random = seededRandom(seed);
     const ends: Connection[] = [0, 1].map((side) => ({
         [transportClock]: () => now,
         get closed() {
