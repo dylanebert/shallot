@@ -1,6 +1,7 @@
 import type { StorageFlag, TgpuBuffer } from "typegpu";
 import * as d from "typegpu/data";
 import type { World } from "../../engine";
+import { retire } from "../../engine/runtime";
 import { packColor } from "../../engine/utils";
 import { SEGMENT_BYTES, SEGMENT_FLOATS, Segment } from "./pipeline";
 
@@ -389,7 +390,7 @@ export function flushSegments(world: World, device: GPUDevice): void {
             .$usage("storage")
             .$name("shallot-line-segments");
         resources.buffer = buffer;
-        device.queue.onSubmittedWorkDone().then(() => stale.destroy());
+        retire(device, stale);
     }
     const buffer = resources.buffer;
     if (resources.count > 0)

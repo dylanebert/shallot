@@ -621,7 +621,11 @@ interface DeviceFailure {
     stopped: boolean;
     first?: GpuError;
     error: Promise<GpuError>;
+    rejected: (reason: unknown) => Promise<void>;
 }
+/** How long after a first failure its device's verdict can change, and a loss can trail the
+ * rejections it causes. */
+const VERDICT_MS = 250;
 const _observedDevices = new WeakMap<GPUDevice, DeviceFailure>();
 const _lostDevices = new WeakSet<GPUDevice>();
 const _rawDevices = new WeakMap<GPUDevice, GPUDevice>();
@@ -736,6 +740,20 @@ export function observedDeviceError(device: GPUDevice): Promise<GpuError> | unde
     return _observedDevices.get(rawDevice(device))?.error;
 }
 
+/** The rejection handler for a device promise nobody awaits. A lost device rejects every promise it
+ * still owes and its observer reports the loss, so those are dropped; any other reason is rethrown,
+ * unhandled. The handler is one function per device. @internal */
+export function deviceRejected(device: GPUDevice): (reason: unknown) => Promise<void> {
+    // Canvas acquisition asks every frame, and calling observeDevice allocates its closure context.
+    return (_observedDevices.get(rawDevice(device)) ?? observeDevice(device)).rejected;
+}
+
+/** Destroy a replaced resource once the work submitted so far, which may read it, completes.
+ * @internal */
+export function retire(device: GPUDevice, stale: { destroy(): void }): void {
+    device.queue.onSubmittedWorkDone().then(() => stale.destroy(), deviceRejected(device));
+}
+
 /** Observe once per native device. Stop immediately; select a verdict 250 ms after the first failure.
  * Queue fences do not order error delivery across host task sources. This fixed window covers the
  * recorded Firefox cascade (out-of-memory at +2 ms, loss at +143 ms), not all possible delivery delays.
@@ -750,6 +768,14 @@ export function observeDevice(device: GPUDevice): DeviceFailure {
         error: new Promise((yes) => {
             resolve = yes;
         }),
+        async rejected(reason) {
+            if (!_lostDevices.has(device))
+                await Promise.race([
+                    device.lost,
+                    new Promise((resolve) => setTimeout(resolve, VERDICT_MS)),
+                ]);
+            if (!_lostDevices.has(device)) throw reason;
+        },
     };
     _observedDevices.set(device, state);
     let candidate: GpuError | undefined;
@@ -770,7 +796,7 @@ export function observeDevice(device: GPUDevice): DeviceFailure {
         if (state.stopped) return;
         state.stopped = true;
         state.first = error;
-        setTimeout(finish, 250);
+        setTimeout(finish, VERDICT_MS);
     };
     void device.lost?.then((info) => {
         _lostDevices.add(device);

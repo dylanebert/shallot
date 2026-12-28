@@ -32,6 +32,7 @@ import {
     u32,
     type World,
 } from "../../engine";
+import { retire } from "../../engine/runtime";
 import { packColor } from "../../engine/utils";
 import {
     createGlyphAtlas,
@@ -387,7 +388,7 @@ function updateLabels(world: World): void {
             .createBuffer(d.arrayOf(Glyph, state.cap))
             .$usage("storage")
             .$name("shallot-text-glyphs");
-        device.queue.onSubmittedWorkDone().then(() => stale.destroy());
+        retire(device, stale);
         dirtyStart = 0;
         dirtyEnd = state.count;
     }
@@ -560,7 +561,7 @@ function prepareText(
             bindKeys: [],
         };
         state.instances.set(viewBuffer, instances);
-        if (stale) world.gpu.device.queue.onSubmittedWorkDone().then(() => stale.destroy());
+        if (stale) retire(world.gpu.device, stale);
     }
     if (instances.starts.length < phase.length) {
         instances.starts = new Uint32Array(capacity);

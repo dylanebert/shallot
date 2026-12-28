@@ -4,10 +4,12 @@ import { HANDOFF_MARK, UI_MOUNT_MEASURE, userTimingMark, userTimingSpan } from "
 import { type Component, type System, World } from "../ecs";
 import {
     type AdapterVerdict,
+    deviceFailure,
     deviceLost,
     type GpuRequirements,
     now,
     observeDevice,
+    observedDeviceError,
     PLUGIN_HOOK_MEASURE_PREFIX,
     precompileAll,
     Runtime,
@@ -407,7 +409,13 @@ async function buildNow(config: AppConfig, beforeHandoff?: (world: World) => voi
                 }
             },
         };
-    } catch (e) {
+    } catch (cause) {
+        // A lost device fails whatever the build was awaiting; its observer names the loss.
+        const device = world?.gpuIfAvailable?.device;
+        const e =
+            device && deviceLost(device) && deviceFailure(device)
+                ? await observedDeviceError(device)
+                : cause;
         // Report cleanup failures without masking the build error or skipping remaining cleanup.
         for (let i = initialized.length - 1; i >= 0; i--) {
             try {

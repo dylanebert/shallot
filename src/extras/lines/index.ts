@@ -17,7 +17,7 @@ import {
 import { GlobalTransform } from "../../core/transform";
 import type { Plugin, System, World } from "../../engine";
 import { component, f32, precompile } from "../../engine";
-import { drawInstances, setRenderBindGroup, setRenderPipeline } from "../../engine/runtime";
+import { drawInstances, retire, setRenderBindGroup, setRenderPipeline } from "../../engine/runtime";
 import {
     createLinePipeline,
     instanceLayout,
@@ -115,7 +115,7 @@ function uploadAssets(world: World): void {
             world.gpu.root.unwrap(upload.buffer).size < source.count * SEGMENT_BYTES
         ) {
             const stale = upload.buffer;
-            if (stale) world.gpu.device.queue.onSubmittedWorkDone().then(() => stale.destroy());
+            if (stale) retire(world.gpu.device, stale);
             upload.buffer = world.gpu.root
                 .createBuffer(d.arrayOf(Segment, source.capacity))
                 .$usage("storage");
@@ -246,7 +246,7 @@ function prepareLines(
     if (!instances || instances.capacity < required) {
         const capacity = Math.max(64, 2 ** Math.ceil(Math.log2(required)));
         const stale = instances?.buffer;
-        if (stale) world.gpu.device.queue.onSubmittedWorkDone().then(() => stale.destroy());
+        if (stale) retire(world.gpu.device, stale);
         const buffer = world.gpu.root
             .createBuffer(d.arrayOf(LineInstance, capacity))
             .$usage("storage");

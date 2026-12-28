@@ -1,5 +1,6 @@
 import type { Plugin, System, World } from "../../engine";
 import { Diagnostic, DiagnosticsStore, mountOverlay } from "../../engine";
+import { deviceRejected } from "../../engine/runtime";
 import { cpuTotal } from "./cpu";
 import { EmptyFrames } from "./empty";
 import { formatBytes, msFmt } from "./format";
@@ -184,6 +185,8 @@ class DiagnosticsRecorder {
 
         if (device.features.has("timestamp-query")) {
             this.ready = this.enableTimestamps(device, capacity);
+            // initialize awaits it, but a loss can reject it before then.
+            this.ready.catch(deviceRejected(device));
         }
     }
 

@@ -3,7 +3,12 @@ import * as d from "typegpu/data";
 import * as std from "typegpu/std";
 import type { EntityRef, World } from "../../engine";
 import { resizeViewport, Viewports } from "../../engine";
-import { continueAcquisitionScope, popAcquisitionScope, rawDevice } from "../../engine/runtime";
+import {
+    continueAcquisitionScope,
+    deviceRejected,
+    popAcquisitionScope,
+    rawDevice,
+} from "../../engine/runtime";
 import { Camera, CameraViewport, Resolution } from "./camera";
 import { type CameraRect, cameraRect } from "./camera-viewport";
 import { CULL_VOLUME_FLOATS } from "./frustum";
@@ -461,7 +466,7 @@ export function acquireCanvasTexture(world: World, view: View): GPUTexture | und
     try {
         texture = context.getCurrentTexture();
     } finally {
-        continueAcquisitionScope(popAcquisitionScope(device), state.settle);
+        continueAcquisitionScope(popAcquisitionScope(device), state.settle, deviceRejected(device));
     }
     // WebKit returns an empty invalid texture on a surface acquisition failure. Do not
     // use it while the acquisition's validation scope settles: that would cause cascaded errors.
