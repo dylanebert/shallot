@@ -11,7 +11,6 @@ import {
     referenceError,
     spawnRecedingPlane,
     TONES,
-    trilinearReference,
     uploadDiagnosticImages,
 } from "./receding-plane.fixture";
 
@@ -51,15 +50,13 @@ const subjects = gpuApps(import.meta.path, [
     },
 ]);
 
-// What this covers: default and repeat samplers draw no detail boundary and
-// match independent hardware filtering or exact CPU trilinear filtering, respectively, from the near
-// rows through lod 4.5; an all-nearest sampler steps and draws only texels of its chain. The nearest
-// readback does not establish which level was selected.
+// The measured central half of each row stays away from texture edges, so default and repeat
+// share one hardware reference. The nearest readback checks texels, not which level was selected.
 
 // Observed on Apple M4 Max (Metal), 320x180: one selected level steps 230-270 per level of detail
 // within a row or two; filtering between levels stays below 75.
 const STEP = 150;
-// Maximum row-contrast error against each path's reference, lod -1..4.5.
+// Maximum row-contrast error against independent hardware filtering, lod -1..4.5.
 const REFERENCE = 1.5;
 
 type Scene = {
@@ -72,23 +69,19 @@ let hardwareReference: Awaited<ReturnType<typeof hardwarePlaneReference>>;
 beforeAll(async () => {
     const { world } = subjects()[0];
     await capturePlane(world, plane, ids.hardware);
-    trilinearReference(320, 180);
     hardwareReference = await hardwarePlaneReference(world, images, 320, 180);
     scene = { world, plane };
 });
 
 test("a receding plane minifies as trilinear filtering, without a detail boundary; explicit nearest draws nearest texels", async () => {
     const { world, plane } = scene;
-    const paths: Record<string, { slope: number; error: number; lod?: number }> = {};
+    const paths: Record<string, { slope: number; error: number; row: number; lod?: number }> = {};
     for (const path of ["hardware", "repeat"] as const) {
         const [capture] = await capturePlane(world, plane, ids[path]);
-        const { error, lod } = referenceError(
-            capture,
-            -1,
-            4.5,
-            path === "hardware" ? hardwareReference : undefined,
-        );
-        paths[path] = { slope: detailBoundary(capture, 0, 4.5).slope, error, lod };
+        paths[path] = {
+            slope: detailBoundary(capture, 0, 4.5).slope,
+            ...referenceError(capture, hardwareReference, -1, 4.5),
+        };
     }
     const report = JSON.stringify(paths);
     for (const path of Object.values(paths)) {
