@@ -17,6 +17,19 @@ function shader(first: boolean): string {
         code
     );
 }
+// EffectPass has separate input and output. Compare its opaque NATURAL composite
+// in shader arithmetic, not the rounding of fixed-function destination blending.
+const composite = `
+@group(0) @binding(3) var original: texture_2d<f32>;
+
+@fragment
+fn composite(@location(0) uv: vec2f, @builtin(position) position: vec4f) -> @location(0) vec4f {
+    let scene = textureLoad(original, vec2i(position.xy), 0);
+    let bloom = sample_input_3x3_tent(uv);
+    const intensity = 0.15f;
+    return vec4f(scene.rgb * (1.0 - intensity) + bloom * intensity, scene.a);
+}`;
+
 export async function bevyPipelines(world: World) {
     const device = world.gpu.device;
     const layout = device.createBindGroupLayout({
@@ -24,11 +37,12 @@ export async function bevyPipelines(world: World) {
             { binding: 0, visibility: GPUShaderStage.FRAGMENT, texture: {} },
             { binding: 1, visibility: GPUShaderStage.FRAGMENT, sampler: {} },
             { binding: 2, visibility: GPUShaderStage.FRAGMENT, buffer: { type: "uniform" } },
+            { binding: 3, visibility: GPUShaderStage.FRAGMENT, texture: {} },
         ],
     });
     const pipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [layout] });
     const make = (first: boolean, entryPoint: string, blend?: GPUBlendState) => {
-        const module = device.createShaderModule({ code: shader(first) });
+        const module = device.createShaderModule({ code: shader(first) + composite });
         return device.createRenderPipelineAsync({
             label: `bevy-bloom-${entryPoint}`,
             layout: pipelineLayout,
@@ -40,6 +54,7 @@ export async function bevyPipelines(world: World) {
         layout,
         first: await make(true, "downsample_first"),
         down: await make(false, "downsample"),
+        composite: await make(false, "composite"),
         up: await make(false, "upsample", {
             color: { srcFactor: "constant", dstFactor: "one-minus-constant", operation: "add" },
             alpha: { srcFactor: "zero", dstFactor: "one", operation: "add" },
@@ -74,6 +89,7 @@ export async function renderBevy(
         new Float32Array([0, 0, 0, 25000, 0, 0, 1, 1, 1, 1, input.width / input.height, 0]),
     );
     const sampler = device.createSampler({ minFilter: "linear", magFilter: "linear" });
+    const original = input.createView();
     const group = (view: GPUTextureView) =>
         device.createBindGroup({
             layout: pipelines.layout,
@@ -81,6 +97,7 @@ export async function renderBevy(
                 { binding: 0, resource: view },
                 { binding: 1, resource: sampler },
                 { binding: 2, resource: { buffer } },
+                { binding: 3, resource: original },
             ],
         });
     const encoder = device.createCommandEncoder();
@@ -104,7 +121,7 @@ export async function renderBevy(
     for (let mip = 0; mip < count; mip++)
         render(
             mip === 0 ? pipelines.first : pipelines.down,
-            mip === 0 ? input.createView() : views[mip - 1]!,
+            mip === 0 ? original : views[mip - 1]!,
             views[mip]!,
         );
     for (let mip = count - 1; mip > 0; mip--) {
@@ -112,11 +129,7 @@ export async function renderBevy(
         const factor = 0.15 + (1 - (1 - mip / 7) ** (1 / (1 - 0.95))) * 0.7 * (1 - 0.15);
         render(pipelines.up, views[mip]!, views[mip - 1]!, factor);
     }
-    encoder.copyTextureToTexture({ texture: input }, { texture: output }, [
-        input.width,
-        input.height,
-    ]);
-    render(pipelines.up, views[0]!, output.createView(), 0.15);
+    render(pipelines.composite, views[0]!, output.createView());
     device.queue.submit([encoder.finish()]);
     await device.queue.onSubmittedWorkDone();
     texture.destroy();

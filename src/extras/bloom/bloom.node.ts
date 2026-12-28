@@ -66,7 +66,12 @@ const bits = async (world: World, t: GPUTexture) =>
     new Uint16Array((await probeTexture(world, t)).bytes as ArrayBuffer);
 async function initialize(world: World) {
     reference = await bevyPipelines(world);
-    precompile(world, "bevy-bloom", () => [reference.first, reference.down, reference.up]);
+    precompile(world, "bevy-bloom", () => [
+        reference.first,
+        reference.down,
+        reference.up,
+        reference.composite,
+    ]);
     input = texture(world);
     output = texture(world);
     referenceOutput = texture(world);
@@ -93,7 +98,7 @@ async function initialize(world: World) {
     world.add(eid, Bloom);
 }
 
-test("NATURAL chain matches vendored Bevy driven by bloom/mod.rs within one half-float step", async () => {
+test("opaque NATURAL matches the vendored Bevy pyramid and shader composite within one half-float step", async () => {
     const world = subjects()[0].world;
     await renderBevy(world, reference, input, referenceOutput);
     world.step(0);
