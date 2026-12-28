@@ -125,8 +125,7 @@ function expectSettledPixels(actual: Uint8ClampedArray, reference: Uint8ClampedA
     expect(largestDelta).toBeLessThanOrEqual(1);
 }
 
-// Fog history blends at 6/7 in half floats, so a reset view stops changing once (6/7)^n falls under about
-// 3.5 half-float steps, after 41 frames; 48 rounds up to whole 16-frame jitter cycles.
+// Three whole 16-frame jitter cycles attenuate the initial fog history by (6/7)^48.
 const SETTLE = 48;
 
 describe.each([0, 1])("lit fogged outlined views, antialias %i", (antialias) => {
@@ -135,7 +134,7 @@ describe.each([0, 1])("lit fogged outlined views, antialias %i", (antialias) => 
     let second: number;
     let fog: number;
     let points: number[];
-    let beforeGrowth: Awaited<ReturnType<typeof captureTexture>>;
+    let withoutGrowth: Awaited<ReturnType<typeof captureTexture>>;
     let grownFirst: Awaited<ReturnType<typeof captureTexture>>;
     let grownSecond: Awaited<ReturnType<typeof captureTexture>>;
     let viewBuffer: GPUBuffer;
@@ -151,7 +150,7 @@ describe.each([0, 1])("lit fogged outlined views, antialias %i", (antialias) => 
         return [...rgba.subarray(at, at + 3)];
     };
     beforeAll(async () => {
-        app = await withVisualRendering((world) => {
+        const initialize = (world: World) => {
             first = renderedCamera(world, antialias, true, -3);
             fog = world.create();
             world.add(fog, Fog, { density: 0.3 });
@@ -179,11 +178,19 @@ describe.each([0, 1])("lit fogged outlined views, antialias %i", (antialias) => 
                 return point;
             });
             second = renderedCamera(world, antialias, false, 3);
-        });
+        };
+        // Equal jitter phases can still have different fog histories. Match the frame count too.
+        const control = await withVisualRendering(initialize);
+        try {
+            for (let i = 0; i < 2 * SETTLE; i++) control.world.step(0);
+            withoutGrowth = await captureTexture(control.world, first);
+        } finally {
+            await disposeGpuApps([control]);
+        }
+        app = await withVisualRendering(initialize);
         const world = app.world;
-        // Compare the same jitter phase after fog's temporal average has settled.
         for (let i = 0; i < SETTLE; i++) world.step(0);
-        beforeGrowth = await captureTexture(world, first);
+        const beforeGrowth = await captureTexture(world, first);
         const draw = [...world.resource(Draws).values()][0]!;
         drawName = draw.name;
         entry = getGroup(world, draw.name)!;
@@ -221,7 +228,7 @@ describe.each([0, 1])("lit fogged outlined views, antialias %i", (antialias) => 
         world.gpu.device.pushErrorScope("validation");
         await grow();
         expect(Buffer.from(grownFirst.rgba).equals(Buffer.from(grownSecond.rgba))).toBe(false);
-        expect(Buffer.from(beforeGrowth.rgba).equals(Buffer.from(grownFirst.rgba))).toBe(true);
+        expect(Buffer.from(withoutGrowth.rgba).equals(Buffer.from(grownFirst.rgba))).toBe(true);
         const grownEntry = getGroup(world, drawName)!;
         expect(grownEntry).toBe(entry);
         expect(grownEntry.engineCache.color.get(viewBuffer)).not.toBe(oldGroup);
