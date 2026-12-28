@@ -105,6 +105,21 @@ export function packedInstall(args: string[], cwd: string, label: string): strin
         metadata,
         `sha512-${createHash("sha512").update(bytes).digest("base64")}`,
     ];
+    // The checkout can hold a project's range only under an alias, as it holds TypeScript 6. Without this Bun
+    // resolves the range afresh, which needs a registry manifest a clean cache does not hold.
+    for (const [name, range] of Object.entries<string>({
+        ...manifest.dependencies,
+        ...manifest.devDependencies,
+    })) {
+        const parsed = tryParseRange(range);
+        const held = (entry: unknown[] | undefined) => {
+            const id = String(entry?.[0]);
+            return id.startsWith(`${name}@`) && satisfies(id.slice(name.length + 1), parsed!);
+        };
+        if (parsed === null || held(lock.packages[name])) continue;
+        const pinned = Object.values(lock.packages).find(held);
+        if (pinned) lock.packages[name] = pinned;
+    }
     const lockPath = join(cwd, "bun.lock");
     writeFileSync(lockPath, `${JSON.stringify(lock, null, 2)}\n`);
     // Bun prunes and re-hoists the checkout graph for this smaller workspace before it can be frozen.
