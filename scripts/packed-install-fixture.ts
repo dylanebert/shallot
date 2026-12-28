@@ -163,8 +163,6 @@ export function createExample(name: string): void {
     const createdManifest = structuredClone(manifest);
     const packedRange = `file:${normalizePath(relative(project, tarball))}`;
     manifest.dependencies["@dylanebert/shallot"] = packedRange;
-    // Svelte checking resolves its supported TypeScript online in the manual oracle.
-    delete manifest.devDependencies["svelte-check"];
     writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 4)}\n`);
     writeFileSync(join(project, "no-preload.toml"), "[test]\n");
     // The gltf build fetches its picker's models from GitHub; the repo's synced copies keep the network out.

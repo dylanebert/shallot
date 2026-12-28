@@ -16,12 +16,22 @@ import {
     StandardRenderingPlugin,
     sphere,
     Transform,
+    type World,
 } from "@dylanebert/shallot";
 import { Orbit, OrbitPlugin } from "@dylanebert/shallot/extras";
+import { type Global, type Section, settings } from "./settings";
 
 export const Scene: Resource<{ camera: number; subjects: number[] }> = {
     create: () => ({ camera: -1, subjects: [] }),
 };
+
+export function setSetting(world: World, index: number, value: number): void {
+    const control = settings[index];
+    const camera = world.resource(Scene).camera;
+    const storage = world.storage(ColorGrading);
+    if (control.axis) storage[control.field as Section][control.axis].set(camera, value);
+    else storage[control.field as Global].set(camera, value);
+}
 
 export const ScenePlugin: Plugin = {
     name: "ColorGradingScene",

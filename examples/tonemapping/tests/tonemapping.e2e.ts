@@ -1,7 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { holdFrames, pipelineWarnings } from "@dylanebert/shallot/testing";
 import { expect, type Page, test } from "playwright/test";
-import { methods } from "../src/settings";
 import { bodyHasFocus, gameKeyMovesCamera, pointerControl } from "./pointer";
 
 test.use(pipelineWarnings);
@@ -28,7 +27,7 @@ test("panel controls retain orbit and the pattern stays framed while orbiting", 
     await gameKeyMovesCamera(page);
     await pointerControl(page, page.locator("summary"));
     await gameKeyMovesCamera(page);
-    for (const [name, value] of methods) {
+    for (const [name, value] of await tonemappingMethods(page)) {
         await page.locator("#method").focus();
         await page.locator("#method").selectOption(String(value));
         await bodyHasFocus(page);
@@ -48,6 +47,15 @@ test("panel controls retain orbit and the pattern stays framed while orbiting", 
     expect(await difference(page, before, await capture(page))).toBeLessThan(0.01);
     await page.locator("#scene").selectOption("basic");
 });
+
+/** Every method the engine names, read in the page. */
+async function tonemappingMethods(page: Page): Promise<[string, number][]> {
+    const methods = await page.evaluate(
+        () => (window as unknown as { tonemappingMethods: [string, number][] }).tonemappingMethods,
+    );
+    expect(methods.length).toBeGreaterThan(1);
+    return methods;
+}
 
 type CaptureWindow = Window & { captureScene: () => Promise<number[]>; captures: number[][] };
 async function capture(page: Page): Promise<number> {
@@ -85,7 +93,7 @@ test("each picker writes its camera field and scene", async ({ page }) => {
     const initial = await fields();
     expect(initial.method).toBe(Number(await page.locator("#method").inputValue()));
     expect(initial).toMatchObject({ pattern: false, subjects: 12 });
-    for (const [name, value] of methods) {
+    for (const [name, value] of await tonemappingMethods(page)) {
         await page.locator("#method").selectOption(String(value));
         expect((await fields()).method, name).toBe(value);
     }

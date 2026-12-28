@@ -18,6 +18,7 @@ import {
     type World,
 } from "@dylanebert/shallot";
 import { Orbit, OrbitPlugin } from "@dylanebert/shallot/extras";
+import { settings } from "./settings";
 
 export const Scene: Resource<{ camera: number; cubes: number[]; sphere: number }> = {
     create: () => ({ camera: -1, cubes: [], sphere: -1 }),
@@ -27,6 +28,17 @@ export function setOcclusion(world: World, enabled: boolean): void {
     const camera = world.resource(Scene).camera;
     if (enabled) world.add(camera, ScreenSpaceAmbientOcclusion);
     else world.remove(camera, ScreenSpaceAmbientOcclusion);
+}
+
+export function setSetting(world: World, index: number, value: number): void {
+    world
+        .storage(ScreenSpaceAmbientOcclusion)
+        [settings[index].field].set(world.resource(Scene).camera, value);
+}
+export function setQuality(world: World, quality: number): void {
+    world
+        .storage(ScreenSpaceAmbientOcclusion)
+        .qualityLevel.set(world.resource(Scene).camera, quality);
 }
 
 export const ScenePlugin: Plugin = {

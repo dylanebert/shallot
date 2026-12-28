@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><head><link rel="stylesheet" href="../src/touch.css"><meta charset="UTF-8"/><title>Particles, stepped</title><link rel="icon" type="image/svg+xml" href="/icon.svg"/><style>body{margin:0;background:#191816}canvas{display:block}</style></head><body><canvas width="1280" height="720"></canvas>
 <script type="module">
 import { createApp, Camera, DirectionalLight, StandardRenderer, GlobalTransform, pressKey, releaseKey } from '@dylanebert/shallot';
-import { attachTexture, detachView, captureTexture, captureFrame } from '@dylanebert/shallot/rendering';
+import { attachTexture, detachView, captureTexture, captureFrame, RenderingPlugin } from '@dylanebert/shallot/rendering';
 import { DiagnosticsStore } from '@dylanebert/shallot';
 import { DirectionalLightShadowMap } from '@dylanebert/shallot/standard/rendering';
 import { showProfiler } from '@dylanebert/shallot/extras';
@@ -33,6 +33,7 @@ async function render() {
 window.particles={
  adapter:world.gpu.adapter,
  requests,
+ preferredFeatures:RenderingPlugin.gpu?.preferredFeatures??[],
  async evidence() {
   const on=(await render()).rgba;
   motes.visible=false;

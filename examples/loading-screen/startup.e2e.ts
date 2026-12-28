@@ -39,7 +39,7 @@ test("dragging passive title-card chrome selects no page text", async ({ page })
     const release = await holdEntry(page);
     try {
         const label = page.locator("[data-shallot-bootstrap] h1");
-        await expect(label).toHaveText("loading-screen");
+        await expect(label).toHaveText(await page.title());
         const box = (await label.boundingBox())!;
         await page.mouse.move(box.x + 1, box.y + box.height / 2);
         await page.mouse.down();
@@ -191,7 +191,7 @@ test("the game title bootstrap hands off without a jump to its own progress trac
         await route.fulfill({
             response,
             body: (await response.text()).replace(
-                "<title>loading-screen</title>",
+                /<title>.*?<\/title>/,
                 "<title>Copied game</title>",
             ),
         });

@@ -124,7 +124,13 @@ export function packageManifest(
     }
     // Bun's typecheck reads no Svelte component; svelte-check is the project's `typecheck`.
     const typecheck = hasComponents(templateDir);
-    if (typecheck) devDependencies["svelte-check"] = engine.devDependencies["svelte-check"];
+    if (typecheck) {
+        devDependencies["svelte-check"] = engine.devDependencies["svelte-check"];
+        // svelte-check reads components under TypeScript 7 only through a content mapper, which Bun's
+        // typecheck refuses, so the project takes the TypeScript 6 the engine's source is checked with.
+        const typescript6 = engine.devDependencies["typescript-6"].split("@").at(-1);
+        devDependencies.typescript = `^${typescript6}`;
+    }
 
     return `${JSON.stringify(
         {
@@ -405,6 +411,9 @@ export function runCreate(args: string[], e: Env = env()): number {
         ),
     );
     write("package.json", packageManifest(destination, templateDir, e.packageRoot));
+    // TypeScript 6 checks side-effect imports, such as a component's stylesheet, which Vite's types declare.
+    if (hasComponents(destination))
+        write("src/vite-env.d.ts", '/// <reference types="vite/client" />\n');
     write(".gitignore", PROJECT_GITIGNORE);
     write("bunfig.toml", '[test]\npreload = ["./tests/preload.ts"]\n');
     write("tests/preload.ts", PROJECT_PRELOAD);

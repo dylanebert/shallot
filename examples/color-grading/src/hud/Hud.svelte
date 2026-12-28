@@ -1,7 +1,8 @@
 <script lang="ts">
     import type { World } from "@dylanebert/shallot";
     import "./controls.css";
-    import { settings, setSetting } from "../settings";
+    import { setSetting } from "../scene";
+    import { settings } from "../settings";
     let { world }: { world: World } = $props();
     let values = $state(settings.map(control => control.value));
 </script>

@@ -1,8 +1,8 @@
 <script lang="ts">
     import type { World } from "@dylanebert/shallot";
     import "./controls.css";
-    import { setOcclusion } from "../scene";
-    import { settings, setSetting, setQuality } from "../settings";
+    import { setOcclusion, setQuality, setSetting } from "../scene";
+    import { settings } from "../settings";
     let { world }: { world: World } = $props();
     let enabled = $state(true);
     let values = $state(settings.map(control => Number(control.value)));

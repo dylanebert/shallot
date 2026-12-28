@@ -1,5 +1,4 @@
 import { mkdirSync, writeFileSync } from "node:fs";
-import { RenderingPlugin } from "@dylanebert/shallot/rendering";
 import { pipelineWarnings } from "@dylanebert/shallot/testing";
 import { expect, type Page, test } from "playwright/test";
 
@@ -19,6 +18,7 @@ declare global {
                 requiredFeatures?: string[];
                 adapterFeatures: string[];
             }[];
+            preferredFeatures: readonly string[];
             evidence(): Promise<Evidence>;
             walk(count?: number): { before: number; after: number };
             profiler(): void;
@@ -72,6 +72,7 @@ test.describe("one composed view", () => {
     let evidence: Evidence;
     let walk: { before: number; after: number };
     let requests: Window["particles"]["requests"];
+    let preferredFeatures: readonly string[];
     const frames: Awaited<ReturnType<typeof capture>>[] = [];
     const errors: string[] = [];
     test.beforeAll(async ({ browser }) => {
@@ -89,6 +90,7 @@ test.describe("one composed view", () => {
             await page.evaluate(() => window.particles.adapter),
         );
         requests = await page.evaluate(() => window.particles.requests);
+        preferredFeatures = await page.evaluate(() => window.particles.preferredFeatures);
         console.log("particles device requests", requests);
         frames.push(await capture(page));
         evidence = await page.evaluate(() => window.particles.evidence());
@@ -116,7 +118,7 @@ test.describe("one composed view", () => {
             [
                 "indirect-first-instance",
                 // The features RenderingPlugin prefers that this adapter offers.
-                ...(RenderingPlugin.gpu?.preferredFeatures ?? []).filter((feature) =>
+                ...preferredFeatures.filter((feature) =>
                     requests[0].adapterFeatures.includes(feature),
                 ),
                 "timestamp-query",

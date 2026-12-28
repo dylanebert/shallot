@@ -16,6 +16,7 @@ import {
 } from "@dylanebert/shallot";
 import { Bloom, BloomPlugin } from "@dylanebert/shallot/bloom";
 import { Orbit, OrbitPlugin } from "@dylanebert/shallot/extras";
+import { settings } from "./settings";
 
 export const Scene: Resource<{ camera: number; spheres: number[] }> = {
     create: () => ({ camera: -1, spheres: [] }),
@@ -25,6 +26,18 @@ export function setBloom(world: World, enabled: boolean): void {
     const camera = world.resource(Scene).camera;
     if (enabled) world.add(camera, Bloom);
     else world.remove(camera, Bloom);
+}
+
+export function setSetting(world: World, index: number, value: number): void {
+    const storage = world.storage(Bloom);
+    const camera = world.resource(Scene).camera;
+    const field = settings[index].field;
+    if (field === "scale") storage.scale.x.set(camera, value);
+    else storage[field].set(camera, value);
+}
+
+export function setMode(world: World, mode: number): void {
+    world.storage(Bloom).compositeMode.set(world.resource(Scene).camera, mode);
 }
 
 function makeScene(world: World): void {

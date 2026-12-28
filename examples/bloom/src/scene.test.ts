@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { World } from "@dylanebert/shallot";
 import { Bloom } from "@dylanebert/shallot/bloom";
-import { Scene, setBloom } from "./scene";
-import { setMode, setSetting, settings } from "./settings";
+import { Scene, setBloom, setMode, setSetting } from "./scene";
+import { settings } from "./settings";
 
 function scene(): World {
     const world = new World();

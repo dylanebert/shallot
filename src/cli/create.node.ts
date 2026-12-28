@@ -21,6 +21,7 @@ import { runCreate } from "./create";
 const ROOT = resolve(import.meta.dir, "../..");
 const SCRATCH = mkdtempSync(join(tmpdir(), "shallot-create-"));
 const ENGINE = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
+const TYPESCRIPT_6 = ENGINE.devDependencies["typescript-6"].replace("npm:typescript@", "^");
 const WRITTEN_FILES = [
     ".gitignore",
     ".github/workflows/test.yml",
@@ -207,6 +208,9 @@ function assertProject(
     expect(manifest.devDependencies["svelte-check"], `${template}: svelte-check`).toBe(
         hasComponents ? ENGINE.devDependencies["svelte-check"] : undefined,
     );
+    expect(manifest.devDependencies.typescript, `${template}: typescript`).toBe(
+        hasComponents ? TYPESCRIPT_6 : undefined,
+    );
     expect(manifest.devDependencies.typegpu, `${template}: typegpu`).toBe(
         /(?:from\s*|import\s*(?:\(\s*)?|require\s*\(\s*)["']typegpu(?:\/[^"']*)?["']/.test(source)
             ? ENGINE.peerDependencies.typegpu
@@ -342,6 +346,10 @@ test("create declares each package a template imports, Svelte components include
     expect(manifest.devDependencies.unimported).toBeUndefined();
     expect(manifest.scripts.typecheck).toBe("svelte-check");
     expect(manifest.devDependencies["svelte-check"]).toBe("^4.0.0");
+    expect(manifest.devDependencies.typescript).toBe(TYPESCRIPT_6);
+    expect(readFileSync(join(destination, "src/vite-env.d.ts"), "utf8")).toBe(
+        '/// <reference types="vite/client" />\n',
+    );
     const workflow = readFileSync(join(destination, ".github/workflows/test.yml"), "utf8");
     const cheap = workflow.slice(workflow.indexOf("  cheap:"));
     expect(cheap).toContain(

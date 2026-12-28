@@ -1,6 +1,8 @@
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type Capture, RenderingPlugin } from "@dylanebert/shallot/rendering";
+import type { Capture } from "@dylanebert/shallot/rendering";
 import { pipelineWarnings } from "@dylanebert/shallot/testing";
 import { expect, type Page, test } from "playwright/test";
 
@@ -51,6 +53,16 @@ async function captureCanvasFrame(page: Page): Promise<Frame> {
         } as Frame;
     });
 }
+/** The features the installed engine prefers. Playwright runs in Node, which cannot load its TypeScript. */
+function preferredFeatures(): string[] {
+    const source =
+        'import { RenderingPlugin } from "@dylanebert/shallot/rendering";' +
+        "console.log(JSON.stringify(RenderingPlugin.gpu?.preferredFeatures ?? []));";
+    return JSON.parse(
+        execFileSync("bun", ["-e", source], { cwd: import.meta.dirname, encoding: "utf8" }),
+    );
+}
+
 test.use(pipelineWarnings);
 
 test("the first frame has no late-pipeline warning", async ({ page }) => {
@@ -100,7 +112,8 @@ test("the preview serves its isolated page and presents its first frame", async 
     expect(response?.headers()["cross-origin-opener-policy"]).toBe("same-origin");
     expect(response?.headers()["cross-origin-embedder-policy"]).toBe("require-corp");
     expect(await page.evaluate(() => crossOriginIsolated)).toBe(true);
-    expect(await page.title()).toBe("first-person");
+    const entry = readFileSync(new URL("index.html", import.meta.url), "utf8");
+    expect(await page.title()).toBe(/<title>(.*?)<\/title>/.exec(entry)![1]!);
     expect(await page.locator('meta[name="description"]').getAttribute("content")).toContain(
         "first-person ascent",
     );
@@ -120,9 +133,7 @@ test("the preview serves its isolated page and presents its first frame", async 
     console.info(`First-person browser device: ${JSON.stringify(device)}`);
     const floorFeatures = [
         "indirect-first-instance",
-        ...(RenderingPlugin.gpu?.preferredFeatures ?? []).filter((feature) =>
-            device.adapterFeatures.includes(feature),
-        ),
+        ...preferredFeatures().filter((feature) => device.adapterFeatures.includes(feature)),
         ...(device.timestampsAvailable ? ["timestamp-query"] : []),
     ].sort();
     expect(device.requestedFeatures).toEqual(floorFeatures);

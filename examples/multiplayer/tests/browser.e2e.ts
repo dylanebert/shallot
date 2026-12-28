@@ -208,7 +208,8 @@ test("the page entry starts its in-tab game and shared bootstrap", async ({ page
     const held = await holdFrames(page, "[aria-label='Network simulator']");
     const response = await page.goto("/");
     expect(response?.status()).toBe(200);
-    expect(await page.title()).toBe("multiplayer");
+    const entry = await readFile(new URL("../index.html", import.meta.url), "utf8");
+    expect(await page.title()).toBe(/<title>(.*?)<\/title>/.exec(entry)![1]!);
     await expect(page.locator("[data-shallot-bootstrap], [data-shallot-loading]")).toHaveCount(0);
     await expect(page.locator("details[aria-label='Network simulator']")).toBeVisible();
     await held.run(15);

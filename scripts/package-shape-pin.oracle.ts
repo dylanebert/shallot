@@ -111,38 +111,3 @@ for (const subject of ["pin", "overlay", "restore"] as const) {
             });
     });
 }
-
-test(
-    "a stranger's hud copy type-checks its Svelte components with online peer resolution",
-    () => {
-        const scratch = realpathSync.native(mkdtempSync(join(tmpdir(), "shallot-hud-pin-")));
-        try {
-            packCheckout(["--filename", join(scratch, "packed.tgz")]);
-            const project = join(scratch, "hud");
-            run(
-                [
-                    "bun",
-                    "run",
-                    join(ROOT, "bin/shallot.ts"),
-                    "create",
-                    project,
-                    "--template",
-                    "hud",
-                ],
-                ROOT,
-                "creating hud copy",
-            );
-            const path = join(project, "package.json");
-            const manifest = JSON.parse(readFileSync(path, "utf8"));
-            manifest.dependencies["@dylanebert/shallot"] = "file:../packed.tgz";
-            writeFileSync(path, JSON.stringify(manifest));
-            run(["bun", "install"], project, "installing stranger hud copy online");
-            expect(
-                run(["bun", "run", "typecheck"], project, "typechecking stranger hud copy"),
-            ).toContain("svelte-check found 0 errors");
-        } finally {
-            removeTestDirectory(scratch);
-        }
-    },
-    TIMEOUT.startup,
-);

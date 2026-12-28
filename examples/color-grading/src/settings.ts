@@ -1,8 +1,5 @@
-import { ColorGrading, type World } from "@dylanebert/shallot";
-import { Scene } from "./scene";
-
-type Global = "exposure" | "temperature" | "tint" | "hue";
-type Section = "saturation" | "contrast" | "gamma" | "gain" | "lift";
+export type Global = "exposure" | "temperature" | "tint" | "hue";
+export type Section = "saturation" | "contrast" | "gamma" | "gain" | "lift";
 type Control = {
     group: string;
     label: string;
@@ -34,11 +31,4 @@ for (const [group, axis] of [
             value: field === "lift" ? 0 : 1,
         });
     }
-}
-export function setSetting(world: World, index: number, value: number): void {
-    const control = settings[index];
-    const camera = world.resource(Scene).camera;
-    const storage = world.storage(ColorGrading);
-    if (control.axis) storage[control.field as Section][control.axis].set(camera, value);
-    else storage[control.field as Global].set(camera, value);
 }

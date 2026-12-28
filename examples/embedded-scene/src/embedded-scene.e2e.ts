@@ -1,6 +1,6 @@
+import { execFileSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { RenderingPlugin } from "@dylanebert/shallot/rendering";
 import { expect, expectStartupAlert, type Page, releasing, test } from "../tests/browser-fixture";
 
 const CAPTURE_ENTRY = resolve(
@@ -43,6 +43,16 @@ declare global {
 }
 
 const overlaySelector = "#frame > [data-shallot-loading]";
+
+/** The features the installed engine prefers. Playwright runs in Node, which cannot load its TypeScript. */
+function preferredFeatures(): string[] {
+    const source =
+        'import { RenderingPlugin } from "@dylanebert/shallot/rendering";' +
+        "console.log(JSON.stringify(RenderingPlugin.gpu?.preferredFeatures ?? []));";
+    return JSON.parse(
+        execFileSync("bun", ["-e", source], { cwd: import.meta.dirname, encoding: "utf8" }),
+    );
+}
 
 async function openPage(page: Page): Promise<void> {
     await page.goto("/");
@@ -763,7 +773,7 @@ test("embedded-scene progress stays in its owned frame and reaches the bar; its 
             // The floor, plus the features RenderingPlugin prefers that this adapter offers.
             const floorFeatures = [
                 "indirect-first-instance",
-                ...(RenderingPlugin.gpu?.preferredFeatures ?? []).filter((feature) =>
+                ...preferredFeatures().filter((feature) =>
                     held.device?.adapterFeatures.includes(feature),
                 ),
             ].sort();

@@ -18,6 +18,7 @@
             import { flushSync } from "svelte";
             import { hud } from "../src/hud";
             import { Scene, ScenePlugin } from "../src/scene";
+            import { methods } from "../src/settings";
 
             const canvas = document.querySelector("canvas");
             canvas.width = innerWidth;
@@ -32,6 +33,7 @@
                 app.world.step(1 / 60);
                 return app.world.storage(Orbit).yaw.get(app.world.resource(Scene).camera);
             };
+            window.tonemappingMethods = methods;
             window.tonemappingFields = () => {
                 const { camera, subjects, pattern } = app.world.resource(Scene);
                 return {

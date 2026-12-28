@@ -186,8 +186,13 @@ for (const name of examples) {
         });
 
         test(`${name} type-checks in its copy`, () => {
-            const { project } = example(name);
-            run(["bun", "check"], project, `bun check ${name}`);
+            const { project, manifest } = example(name);
+            // The command its generated workflow runs.
+            if (manifest.scripts.typecheck)
+                expect(run(["bun", "run", "typecheck"], project, `typecheck ${name}`)).toContain(
+                    "svelte-check found 0 errors",
+                );
+            else run(["bun", "check"], project, `bun check ${name}`);
         });
 
         test(`${name} builds in its copy`, () => {
@@ -200,6 +205,16 @@ for (const name of examples) {
                 "(pass) the Bun preload transforms engine TGSL and keeps it callable on the CPU",
             );
             expect(testOutput).toContain("0 fail");
+        });
+
+        // Node, unlike Bun, refuses the installed engine's TypeScript, so a suite that imports it lists nothing.
+        test(`${name} loads its browser tests in Node`, () => {
+            const listed = run(
+                ["bun", "x", "playwright", "test", "--list"],
+                example(name).project,
+                `playwright test --list ${name}`,
+            );
+            expect(listed).toMatch(/Total: [1-9]\d* tests? in/);
         });
 
         const nodeSubjects = projectFiles(join(ROOT, "examples", name))
