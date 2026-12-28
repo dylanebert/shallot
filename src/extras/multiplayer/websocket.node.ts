@@ -4,15 +4,20 @@ import { createInterface } from "node:readline";
 import { Readable } from "node:stream";
 import { TIMEOUT } from "@dylanebert/shallot/testing";
 import { bunChild } from "../../../scripts/bun-child";
-import { component, f32, u32, World } from "../../engine";
+import { type App, component, createApp, f32, u32, World } from "../../engine";
 import {
+    ClientPrediction,
+    client,
+    type Game,
     IntentSender,
+    MultiplayerPlugin,
+    PredictionPlugin,
     Replicate,
     ReplicationReceiver,
     ReplicationSender,
     WebSocketConnection,
 } from ".";
-import { type ServerWebSocketConnection, serveWebSocket } from "./bun";
+import { type ServerWebSocketConnection, serveGame, serveWebSocket } from "./bun";
 
 setDefaultTimeout(TIMEOUT.node);
 const Value = component("SocketValue", { value: u32 });
@@ -204,4 +209,65 @@ test("a peer that stops reading is closed without throwing into the server's flu
         client.dispose();
         world.dispose();
     }
+});
+
+test("a client keeps stepping after its server closes for good, and learns of the close once", async () => {
+    const game: Game = {
+        plugins: [PredictionPlugin, MultiplayerPlugin],
+        schema: [Value],
+        maxClients: 1,
+        rules: () => [],
+        validateIntent: () => true,
+        applyIntent() {},
+        onClient(world, connection) {
+            const intent = new IntentSender(connection);
+            const prediction = new ClientPrediction(
+                world,
+                [Value],
+                connection,
+                () => undefined,
+                () => {},
+            );
+            prediction.sampleInput = (tick) => {
+                const input = intent.record(tick, "input", [1]);
+                intent.flush();
+                return input;
+            };
+            prediction.onMessages = (messages) => {
+                intent.flush(messages);
+            };
+        },
+    };
+    const errors: Error[] = [];
+    const host = await serveGame(game, { hostname: "127.0.0.1", port: 0 });
+    let app: App | undefined;
+    try {
+        app = await createApp({
+            defaults: false,
+            plugins: [
+                client(game, {
+                    url: `ws://127.0.0.1:${host.port}`,
+                    onError: (error) => errors.push(error),
+                }),
+            ],
+        });
+        app.world.step(1 / 60);
+        host.stop();
+        while (!errors.length) await Bun.sleep(1);
+        // A step rethrows what any of its systems throws.
+        for (let i = 0; i < 4; i++) app.world.step(1 / 60);
+        expect(errors).toHaveLength(1);
+        expect(errors[0]).toMatchObject({ code: 1001 });
+    } finally {
+        app?.dispose();
+        host.stop();
+    }
+});
+
+test("a socket refuses a message before it opens", () => {
+    const socket = new WebSocket("ws://127.0.0.1:1");
+    const connection = new WebSocketConnection(socket);
+    expect(() => connection.send(new Uint8Array(1))).toThrow("WebSocket is not open");
+    connection.close();
+    expect(() => connection.send(new Uint8Array(1))).not.toThrow();
 });

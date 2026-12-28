@@ -41,9 +41,11 @@ export class WebSocketConnection implements Connection {
         this.socket.close(code, reason);
     }
 
-    /** Refuses writes before open or after close; the application owns retry and lifetime. */
+    /** Throws before open and discards once closing or closed, as WebSocket.send does, so a lost
+     * peer cannot throw into a client's systems; the application owns retry and lifetime. */
     send(bytes: Uint8Array): void {
-        if (this.closed || this.socket.readyState !== 1) throw new Error("WebSocket is not open");
+        if (this.closed) return;
+        if (this.socket.readyState !== 1) throw new Error("WebSocket is not open");
         this.socket.send(bytes.slice());
     }
 
