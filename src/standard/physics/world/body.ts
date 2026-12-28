@@ -330,7 +330,6 @@ export function bodySetType(world: WorldState, body: number, type: BodyType): vo
     world.locked = true;
     world.broadPhase.store.initialize();
     kernel(world.ecsState).bodySetType(world.worldId, body, type);
-    world.broadPhase.store.refreshViews();
     world.locked = false;
 }
 export function bodySetAwake(world: WorldState, body: number, awake: boolean): void {
@@ -433,7 +432,6 @@ export function bodyEnable(world: WorldState, body: number): void {
     if (world.locked) return;
     world.locked = true;
     kernel(world.ecsState).bodyEnable(world.worldId, body);
-    world.broadPhase.store.refreshViews();
     world.locked = false;
 }
 export function updateBodyMassData(world: WorldState, body: number): void {

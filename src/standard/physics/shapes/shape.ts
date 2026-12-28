@@ -238,7 +238,6 @@ export function getShapeCentroid(
 export function setShapeFilter(world: WorldState, shape: Shape, filter: Filter): void {
     world.broadPhase.store.initialize();
     writeShapeFilterValue(world, shape, filter, true);
-    world.broadPhase.store.refreshViews();
 }
 
 // --- create / destroy ------------------------------------------------------------------------

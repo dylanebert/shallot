@@ -56,7 +56,9 @@ export class BroadStore extends KernelViews {
         this.ensureViews();
     }
 
-    /** Rebinds tree views without copying column contents. */
+    /** Rebinds tree views. The kernel rewrites every tree node into them, so only a read derives them:
+     * every step, and every proxy created, moved or destroyed, moves the view epoch. Marking a leaf moved
+     * in place, as destroying a joint does, moves none, so its moved bit here can lag until the next. */
     protected deriveViews(): void {
         const k = kernel(this.ecsState);
         k.bodySetActiveWorld(this.worldId);
@@ -80,7 +82,6 @@ export class BroadStore extends KernelViews {
                     t.state = new Int32Array(buf, layout[i], 6);
                 t.residentState = true;
             }
-            t.nodeCapacity = this.initialization.claimed ? cap : 0;
             if (
                 t.nf.buffer !== buf ||
                 t.nf.byteOffset !== layout[i] + 24 ||

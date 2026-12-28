@@ -49,7 +49,6 @@ export function step(world: WorldState, timeStep: number, subStepCount: number):
         world.bodyStore.refreshViews();
         world.manifoldStore.refreshViews();
         world.shapeStore.refreshViews();
-        world.broadPhase.store.refreshIfStale();
         rethrowQueryError(world.ecsState);
     } finally {
         world.locked = false;

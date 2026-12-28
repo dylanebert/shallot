@@ -18,6 +18,7 @@ export type DynamicTree = {
     residentState: boolean;
     root: number;
     nodeCount: number;
+    /** Standalone trees only; a resident tree's node views span its capacity, STRIDE words a node. */
     nodeCapacity: number;
     proxyCount: number;
     freeList: number;
@@ -35,11 +36,12 @@ class TreeMetadata {
     state = new Int32Array([0, 2, -1, 0, 0, 0]);
     captureCheckpoint() {
         const tree = this as unknown as DynamicTree;
+        // This read derives views never derived before, which can make the tree resident.
+        const state = tree.residentState ? null : tree.state.slice();
         return {
-            nodeCapacity: tree.nodeCapacity,
             initNodeCapacity: tree.initNodeCapacity,
             residentState: tree.residentState,
-            state: tree.residentState ? null : tree.state.slice(),
+            state: tree.residentState ? null : state,
         };
     }
     restoreCheckpoint(state: unknown): void {
