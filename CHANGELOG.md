@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.11.3
+
+### highlights
+
+- fixed physics using more memory the longer a scene runs
+- faster physics: a step takes 10 to 25% less time in scenes with many moving bodies, measured on an m4 max
+- fixed games built with `--portable` losing their saves on every relaunch
+
+### changes
+
+- changed `--portable` builds to serve from one local port per executable name. if that port is taken, the game starts without its saves
+- reduced cpu time for transforms and mesh tables whose values did not change
+- reduced cpu time for drawing in `--portable` builds when the draws did not change
+- reduced cpu time for adding components to entities
+
+games need no changes to update from 0.11.2
+
 ## 0.11.2
 
 ### highlights
