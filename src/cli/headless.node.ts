@@ -43,7 +43,7 @@ for (const stop of ["exit", "SIGINT", "SIGTERM"] as const) {
                 ...bunChild([join(root, "bin/shallot.ts"), "dev", "--target", "headless", project]),
                 stdout: "pipe",
                 stderr: "inherit",
-                timeout: expiry,
+                timeout: TIMEOUT.node,
                 killSignal: "SIGKILL",
             });
             let output = "";
@@ -61,6 +61,50 @@ for (const stop of ["exit", "SIGINT", "SIGTERM"] as const) {
             expect(after).toBeGreaterThan(before);
             expect(() => process.kill(pid, 0)).toThrow(/ESRCH|no such process/i);
             expect(status).toBe(stops[stop]);
+        } finally {
+            removeTestDirectory(project);
+        }
+    });
+}
+
+const ends = {
+    "a GPU failure that stops the loop": [
+        1,
+        `app.world.gpuIfAvailable!.device.createBuffer({ size: 4, usage: 0 });
+        setTimeout(() => process.exit(9), ${expiry});`,
+        "Buffer usages must not be 0",
+    ],
+    "a system error that pauses its system": [
+        0,
+        `app.world.addSystem({ update() { throw new Error("paused system"); } });
+        app.world.step();
+        app.dispose();`,
+        "paused system",
+    ],
+    "a game that disposes itself": [0, "app.dispose();", ""],
+} as const;
+for (const [name, [status, end, printed]] of Object.entries(ends)) {
+    test(`headless exits ${status} after ${name}`, async () => {
+        const project = mkdtempSync(join(root, ".headless-"));
+        try {
+            cpSync(join(root, "examples/minimal/src"), join(project, "src"), { recursive: true });
+            writeFileSync(
+                join(project, "src/main.ts"),
+                `import { runApp } from "@dylanebert/shallot";
+import { Welcome } from "./welcome";
+const app = await runApp({ plugins: [Welcome] });
+${end}
+`,
+            );
+            const cli = Bun.spawn({
+                ...bunChild([join(root, "bin/shallot.ts"), "dev", "--target", "headless", project]),
+                stdout: "ignore",
+                stderr: "pipe",
+                timeout: TIMEOUT.node,
+            });
+            const stderr = await new Response(cli.stderr).text();
+            expect(await cli.exited, stderr).toBe(status);
+            expect(stderr).toContain(printed);
         } finally {
             removeTestDirectory(project);
         }
