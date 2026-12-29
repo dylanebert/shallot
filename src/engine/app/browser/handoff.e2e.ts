@@ -1,32 +1,33 @@
 import { expect, test } from "playwright/test";
 
-test("runApp mounts built UI before completing and removing the loading screen", async ({
-    page,
-}) => {
+test("HUD setup mounts after loading handoff and before the first draw", async ({ page }) => {
     await page.goto("/handoff.html");
     await page.waitForFunction(() => Reflect.get(window, "done"));
     expect(await page.evaluate(() => Reflect.get(window, "events"))).toEqual([
         "show",
-        "mount",
         "complete",
         "remove screen",
+        "mount",
+        "draw",
         "plugin dispose",
         "UI cleanup",
     ]);
     await expect(page.locator("canvas + div")).toHaveCount(0);
 });
 
-test("a UI mount failure disposes the build and reports through the loading screen", async ({
+test("a mount failure after runApp reaches the caller, not the loading screen", async ({
     page,
 }) => {
     await page.goto("/handoff.html?fail");
     await page.waitForFunction(() => Reflect.get(window, "done"));
     expect(await page.evaluate(() => Reflect.get(window, "events"))).toEqual([
         "show",
+        "complete",
+        "remove screen",
         "mount",
+        "mount rejected",
         "plugin dispose",
-        "error",
-        "rejected",
+        "UI cleanup",
     ]);
     await expect(page.locator("canvas + div")).toHaveCount(0);
 });

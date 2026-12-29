@@ -1,5 +1,5 @@
 import { type Plugin, type System, Viewports, type World } from "../../engine";
-import { OverlayCanvases } from "../../engine/app";
+import { OverlayCanvases } from "./overlay-canvases";
 
 /** Keyboard facts owned by one {@link World}. `pressed`/`released` are the frame latches. */
 export interface Keys {

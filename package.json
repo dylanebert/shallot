@@ -45,6 +45,7 @@
         "./ecs": "./src/engine/ecs/index.ts",
         "./utils": "./src/engine/utils/index.ts",
         "./app": "./src/engine/app/index.ts",
+        "./dom": "./src/dom/index.ts",
         "./input": "./src/core/input/index.ts",
         "./audio": "./src/core/audio/index.ts",
         "./standard/audio": "./src/standard/audio/index.ts",
@@ -65,6 +66,10 @@
         "shallot": "./dist/cli/shallot.js"
     },
     "imports": {
+        "#default-loading": {
+            "bun": "./src/standard/loading.bun.ts",
+            "default": "./src/standard/loading.web.ts"
+        },
         "#platform": {
             "bun": "./src/engine/runtime/platform.headless.ts",
             "default": "./src/engine/runtime/platform.web.ts"

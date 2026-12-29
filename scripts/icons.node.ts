@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { inflateSync } from "node:zlib";
 import { TIMEOUT } from "@dylanebert/shallot/testing";
-import { compose, fromBlocks, toSvg } from "../src/standard/loading/brand";
+import { compose, fromBlocks, toSvg } from "../src/dom/loading/brand";
 import { readBranding } from "./branding";
 import { toPng } from "./png";
 

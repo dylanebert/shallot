@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="../src/touch.css"><link rel="stylesheet" href="../src/controls.css"><style>html,body{margin:0;width:100%;height:100%;background:#141210}canvas{display:block;width:100%;height:100%}</style></head><body><canvas></canvas><script type="module">
-import { createApp, focusCanvas, pressKey, releaseKey, resizeViewport, touchPoint, cancelTouch, Camera, GlobalTransform, Materials, MeshInstance, MeshMaterial, mountOverlay, DirectionalLight, DiagnosticsStore, Transform, qRotate } from '@dylanebert/shallot';
+import { createApp, focusCanvas, pressKey, releaseKey, resizeViewport, touchPoint, cancelTouch, Camera, GlobalTransform, Materials, MeshInstance, MeshMaterial, DirectionalLight, DiagnosticsStore, Transform, qRotate } from '@dylanebert/shallot';
 import { attachTexture, captureTexture, detachView, readRenderGlobalTransform } from '@dylanebert/shallot/rendering';
 import { pointerButtons, pointerLockChanged, pointerMove } from '@dylanebert/shallot/input';
 import { local } from '@dylanebert/shallot/multiplayer';
@@ -11,7 +11,7 @@ import { AppPlugin } from '../src/app';
 import { Network, topology } from '../src/runtime';
 import { ClientSession, scene } from '../src/network';
 import { LocalPlayer, PlayerInput } from '../src/player';
-import { hud } from '../src/hud';
+import { HudPlugin } from '../src/hud';
 const params = new URLSearchParams(location.search);
 const edge = params.has('edge');
 const connection = edge ? await local(EDGE_GAME, {
@@ -21,7 +21,7 @@ const connection = edge ? await local(EDGE_GAME, {
  }}],
 }) : await topology(params.get('server') ?? undefined, undefined,
  params.has('delayedStart') ? { minDelay:50, maxDelay:50, loss:0, duplication:0 } : undefined);
-const app = await createApp({ plugins: [connection.plugin, AppPlugin], pixelRatio: params.has('capture') ? 1 : 0.5, setup(world) {
+const app = await createApp({ plugins: [connection.plugin, AppPlugin, HudPlugin], pixelRatio: params.has('capture') ? 1 : 0.5, setup(world) {
  world.resource(Network).topology = connection;
  if (!params.has('capture')) world.addSystem({ name:'SmallShadows', group:'setup', first:true, update(world) {
   for(const sun of world.query([DirectionalLight]))world.storage(DirectionalLight).shadowMapsEnabled.set(sun,0);
@@ -34,7 +34,6 @@ if (params.has('timing')) {
  connection.pump = (delta) => { const start = performance.now(); pump(delta); pumpElapsed += performance.now() - start; };
  world.addSystem({name:'TimingDrawStart',group:'draw',first:true,update(){drawStart=performance.now();}});
 }
-hud(mountOverlay(document.querySelector('canvas'), world), world);
 world.step(0);
 await world.frameFence;
 const client = world.resource(ClientSession).client;

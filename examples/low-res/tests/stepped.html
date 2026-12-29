@@ -9,14 +9,14 @@
 <body>
 <canvas></canvas>
 <script type="module">
-    import { createApp, mountOverlay } from "@dylanebert/shallot";
+    import { createApp } from "@dylanebert/shallot";
     import { captureFrame } from "@dylanebert/shallot/rendering";
     import { flushSync } from "svelte";
-    import { hud } from "../src/hud";
+    import { HudPlugin } from "../src/hud";
     import { ScenePlugin } from "../src/scene";
     const canvas = document.querySelector("canvas");
-    const app = await createApp({ plugins: [ScenePlugin] });
-    hud(mountOverlay(canvas, app.world), app.world);
+    const app = await createApp({ plugins: [HudPlugin, ScenePlugin] });
+    app.world.step(0);
     flushSync();
     window.captureScene = async () => {
         flushSync();

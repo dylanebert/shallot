@@ -18,12 +18,11 @@
         <div data-shallot-bootstrap data-state="loading" role="status">Loading…</div>
         <script src="/startup.js"></script>
         <script type="module">
-            import { runApp, shallotDark } from "@dylanebert/shallot";
+            import { runApp } from "@dylanebert/shallot";
             import { YardPlugin } from "./src/yard";
-            import { hud } from "./src/hud";
+            import { HudPlugin } from "./src/hud";
 
-            const bootstrap = document.querySelector("[data-shallot-bootstrap]");
-            await runApp({ plugins: [YardPlugin], ui: hud, loading: shallotDark({ bootstrap }) });
+            await runApp({ plugins: [YardPlugin, HudPlugin] });
         </script>
     </body>
 </html>

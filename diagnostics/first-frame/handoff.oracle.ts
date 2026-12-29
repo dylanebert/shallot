@@ -24,7 +24,7 @@ import { type BrowserContext, chromium, type Page, webkit } from "playwright";
 import { bunChild } from "../../scripts/bun-child";
 
 // Per example, the gap from the loading screen's handoff to the first steady frame, with what ran in between:
-// each system's setup and first update, GPU calls and the UI mount. Warm runs load each example once unmeasured
+// each system's setup and first update, and GPU calls. Warm runs load each example once unmeasured
 // first; cold runs measure the first load from an empty GPU cache.
 const USAGE = `Usage: bun diagnostics/first-frame/handoff.oracle.ts <chrome|webkit|safari> [--headed] [--cold] [--trace] [--prime=<kind,...>] [example ...]
   chrome          installed Google Chrome, headless unless --headed; --cold gives each example a fresh profile
@@ -184,7 +184,6 @@ function detailOf(record: HandoffRecord, report: HandoffReport, adapter: string)
             ms((record.frames[0] ?? record.handoff) - record.handoff),
             ...record.frames.slice(0, 4).map((start, i) => ms(record.ends[i]! - start)),
         ],
-        ui: ms(after.find((m) => m.name === "shallot:ui-mount")?.duration ?? 0),
         setup: {
             count: setups.length,
             ms: ms(setups.reduce((a, r) => a + r.ms, 0)),
@@ -554,12 +553,12 @@ const cell = (value: unknown) => (value === undefined ? "" : String(value));
 console.log(
     [
         `\n${browserName}${headed ? " headed" : ""} ${cold ? "cold" : "warm"}${primes.length ? ` primed ${primes.join(", ")}` : ""}, ${results[0]?.adapter ?? ""}`,
-        "| Example | Gap ms | Navigation to handoff ms | 1st interval ms | Frame-1 CPU ms | First updates ms | UI ms | Late pipelines | Setups |",
-        "|---|---|---|---|---|---|---|---|---|",
+        "| Example | Gap ms | Navigation to handoff ms | 1st interval ms | Frame-1 CPU ms | First updates ms | Late pipelines | Setups |",
+        "|---|---|---|---|---|---|---|---|",
         ...results.map((r) =>
             r.error
                 ? `| ${r.example} | error: ${r.error} |`
-                : `| ${r.example} | ${cell(r.gap)} | ${cell(r.loading)} | ${cell((r.intervals as number[])[0])} | ${cell((r.frameCpu as number[])[1])} | ${cell((r.firstUpdate as { ms: number }).ms)} | ${cell(r.ui)} | ${(r.pipelines as string[]).length} | ${(r.setup as { count: number }).count} |`,
+                : `| ${r.example} | ${cell(r.gap)} | ${cell(r.loading)} | ${cell((r.intervals as number[])[0])} | ${cell((r.frameCpu as number[])[1])} | ${cell((r.firstUpdate as { ms: number }).ms)} | ${(r.pipelines as string[]).length} | ${(r.setup as { count: number }).count} |`,
         ),
         ...results.flatMap((r) => {
             const trace = r.trace as ReturnType<typeof segmentsOf> | undefined;

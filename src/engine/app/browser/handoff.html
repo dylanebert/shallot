@@ -5,40 +5,51 @@
         <canvas></canvas>
         <script type="module">
             import { runApp } from "@dylanebert/shallot";
+            import { mountOverlay } from "@dylanebert/shallot/dom";
             const events = [];
             window.events = events;
             let initialized = false;
             let warmed = false;
+            const fail = new URLSearchParams(location.search).has("fail");
+            let drewFrame;
+            const drew = new Promise((resolve) => { drewFrame = resolve; });
+            function mount(world) {
+                const overlay = mountOverlay(document.querySelector("canvas"), world);
+                if (!initialized || !warmed || !overlay.isConnected) throw new Error("UI before build");
+                events.push("mount");
+                world.onDispose(() => events.push("UI cleanup"));
+                if (fail) throw new Error("mount failure");
+            }
+            const app = await runApp({
+                defaults: false,
+                plugins: [{
+                    name: "UI lifecycle",
+                    initialize() { initialized = true; },
+                    warm() { warmed = true; },
+                    dispose() { events.push("plugin dispose"); },
+                    systems: fail ? [] : [
+                        { group: "setup", setup: mount },
+                        { group: "draw", update() { events.push("draw"); drewFrame(); } },
+                    ],
+                }],
+                loading: {
+                    show() {
+                        events.push("show");
+                        return () => events.push("remove screen");
+                    },
+                    update() {},
+                    complete() { events.push("complete"); },
+                    error() { events.push("loading error"); },
+                },
+            });
             try {
-                const app = await runApp({
-                    defaults: false,
-                    plugins: [{
-                        name: "UI lifecycle",
-                        initialize() { initialized = true; },
-                        warm() { warmed = true; },
-                        dispose() { events.push("plugin dispose"); },
-                    }],
-                    loading: {
-                        show() {
-                            events.push("show");
-                            return () => events.push("remove screen");
-                        },
-                        update() {},
-                        complete() { events.push("complete"); },
-                        error() { events.push("error"); },
-                    },
-                    ui(overlay, world) {
-                        if (!initialized || !warmed || !overlay.isConnected) throw new Error("UI before build");
-                        if (!world.resource) throw new Error("missing world");
-                        events.push("mount");
-                        if (location.search) throw new Error("mount failure");
-                        return () => events.push("UI cleanup");
-                    },
-                });
-                app.dispose();
-                app.dispose();
+                if (fail) mount(app.world);
+                else await drew;
             } catch {
-                events.push("rejected");
+                events.push("mount rejected");
+            } finally {
+                app.dispose();
+                app.dispose();
             }
             window.done = true;
         </script>

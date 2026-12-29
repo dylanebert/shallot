@@ -9,7 +9,6 @@ import {
     f32,
     GroundState,
     InputPlugin,
-    mountOverlay,
     type Plugin,
     type Resource,
     releasePointerLock,
@@ -25,6 +24,7 @@ import {
     vec2,
     type World,
 } from "@dylanebert/shallot";
+import { mountOverlay } from "@dylanebert/shallot/dom";
 import { readRenderGlobalTransform } from "@dylanebert/shallot/rendering";
 import { PlayerMotion } from "./motion";
 

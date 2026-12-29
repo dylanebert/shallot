@@ -1,5 +1,6 @@
+import { mountOverlay } from "../../dom/overlay";
 import type { Plugin, System, World } from "../../engine";
-import { Diagnostic, DiagnosticsStore, mountOverlay } from "../../engine";
+import { Diagnostic, DiagnosticsStore } from "../../engine";
 import { deviceRejected } from "../../engine/runtime";
 import { cpuTotal } from "./cpu";
 import { EmptyFrames } from "./empty";

@@ -13,17 +13,17 @@
     <body>
         <canvas width="1280" height="720"></canvas>
         <script type="module">
-            import { Camera, createApp, MeshInstance, mountOverlay, Tonemapping } from "@dylanebert/shallot";
+            import { Camera, createApp, MeshInstance, Tonemapping } from "@dylanebert/shallot";
             import { captureFrame } from "@dylanebert/shallot/rendering";
             import { flushSync } from "svelte";
-            import { hud } from "../src/hud";
+            import { HudPlugin } from "../src/hud";
             import { Scene, ScenePlugin } from "../src/scene";
             import { methods } from "../src/settings";
 
             const canvas = document.querySelector("canvas");
             canvas.width = innerWidth;
             canvas.height = innerHeight;
-            const app = await createApp({ plugins: [ScenePlugin] });
+            const app = await createApp({ plugins: [HudPlugin, ScenePlugin] });
             // Controls checks read focus, orbit yaw and fields, not pixels; without a Camera a step draws
             // nothing, and input stays bound to the canvas.
             if (new URL(location.href).searchParams.has("controls"))
@@ -42,7 +42,6 @@
                     subjects: subjects.filter((eid) => app.world.has(eid, MeshInstance)).length,
                 };
             };
-            hud(mountOverlay(canvas, app.world), app.world);
             flushSync();
             app.world.step(0);
             app.world.step(0);

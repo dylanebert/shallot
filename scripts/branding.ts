@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dir, "..");
 const SOURCE = resolve(ROOT, "assets/branding");
-const GENERATED = resolve(ROOT, "src/standard/loading/brand-data.ts");
+const GENERATED = resolve(ROOT, "src/dom/loading/brand-data.ts");
 
 export interface Palette {
     gold: string;

@@ -4,6 +4,8 @@ import { expect, type Page, test } from "playwright/test";
 const steps = (page: Page) => page.evaluate(() => (window as unknown as { steps(): number }).steps());
 
 async function heldAcrossActions(page: Page, frames: { run(count?: number): Promise<void> }) {
+    // The first frame requests its successor before setup creates the ready button.
+    await expect.poll(() => steps(page)).toBeGreaterThanOrEqual(2);
     const held = await steps(page);
     await page.mouse.move(40, 40, { steps: 4 });
     await page.getByRole("button", { name: "Control" }).click();

@@ -7,7 +7,6 @@ export {
     createApp,
     type Loading,
     type MissingPluginDependency,
-    mountOverlay,
     type Plugin,
     type PluginComposition,
     resolvePlugins,
@@ -24,7 +23,6 @@ export {
     HANDOFF_MARK,
     SYSTEM_MEASURE_PREFIX,
     sampleDiagnosticTime,
-    UI_MOUNT_MEASURE,
 } from "./diagnostics";
 export {
     and,

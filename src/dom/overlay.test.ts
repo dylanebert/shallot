@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
-import { World } from "../ecs";
-import { mountOverlay, OverlayCanvases } from ".";
+import { OverlayCanvases } from "../core/input/overlay-canvases";
+import { World } from "../engine";
+import { mountOverlay } from "./overlay";
 
 interface FixtureElement {
     style: { position: string; cssText: string };

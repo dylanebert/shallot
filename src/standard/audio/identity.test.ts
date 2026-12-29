@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { AudioOutput, Clips, play, registerClip, Sound } from "../../core/audio";
+import { Clips, play, registerClip, Sound } from "../../core/audio";
+import { AudioOutput } from "../../core/audio/output";
 import { Devices } from "../../core/input";
 import { World } from "../../engine";
 import { AudioRuntime, loadClip, reconcileAudio } from "./runtime";

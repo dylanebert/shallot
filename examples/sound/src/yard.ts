@@ -1,5 +1,4 @@
 import {
-    AudioOutput,
     Body,
     BodyType,
     Camera,
@@ -57,7 +56,7 @@ export const YardPlugin: Plugin = {
             world,
             new URL("../public/Project_Utopia.ogg", import.meta.url).href,
         );
-        const sampleRate = world.resource(AudioOutput).context?.sampleRate ?? 48000;
+        const sampleRate = 48000;
         const tone = registerClip(world, chime(sampleRate), sampleRate);
         const ambient = world.resource(GlobalAmbientLight);
         ambient.color = 0xd8e4ff;

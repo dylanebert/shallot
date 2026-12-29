@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { AudioOutput, Clips, Listener, play, registerClip, Sound } from "../../core/audio";
+import { Clips, Listener, play, registerClip, Sound } from "../../core/audio";
+import { AudioOutput } from "../../core/audio/output";
 import { Devices } from "../../core/input";
 import { VisualCorrection } from "../../core/rendering";
 import { GlobalTransform, Transform } from "../../core/transform";

@@ -26,8 +26,8 @@ import {
     Viewports,
     World,
 } from "@dylanebert/shallot";
-import { OverlayCanvases } from "@dylanebert/shallot/app";
 import { sizeView, type View } from "@dylanebert/shallot/rendering";
+import { OverlayCanvases } from "./overlay-canvases";
 
 function inputState(): World {
     const world = new World();

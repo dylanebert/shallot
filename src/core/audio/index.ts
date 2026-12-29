@@ -1,6 +1,8 @@
 import { component, f32, i32, type Plugin, type Resource, u8, type World } from "../../engine";
 import { GlobalTransform, Transform, TransformPlugin } from "../transform";
 
+import { AudioOutput } from "./output";
+
 const MAX_CLIPS = 256;
 
 /** Decoded mono or stereo PCM owned by one World's clip registry. */
@@ -38,17 +40,6 @@ export const Sound = component(
 
 /** Marks the entity whose world transform defines the listener's position and orientation. */
 export const Listener = component("Listener", {}, {});
-
-/** Audio insertion point. The running audio implementation supplies its context and bus. */
-export interface AudioOutputValue {
-    context: AudioContext | null;
-    /** Connect processor outputs here; the running processor receives the mix at its input. */
-    bus: AudioNode | null;
-}
-
-export const AudioOutput: Resource<AudioOutputValue> = {
-    create: () => ({ context: null, bus: null }),
-};
 
 /** Register decoded PCM with a new World-local handle, or -1 at capacity. The optional name is
  * a display label, not an identity. Mono and stereo are retained; wider sources are downmixed to mono.

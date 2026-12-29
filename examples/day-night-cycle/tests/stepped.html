@@ -4,16 +4,16 @@
 <body>
 <canvas width="1280" height="720"></canvas>
 <script type="module">
-    import { createApp, mountOverlay, Transform, lookAtRotation, VolumetricLight, DirectionalLight, Resolution } from "@dylanebert/shallot";
+    import { createApp, Transform, lookAtRotation, VolumetricLight, DirectionalLight, Resolution } from "@dylanebert/shallot";
     import { attachTexture, captureTexture, captureFrame } from "@dylanebert/shallot/rendering";
     import { NoFog } from "@dylanebert/shallot/extras";
     import { flushSync } from "svelte";
-    import { hud } from "../src/hud";
+    import { HudPlugin } from "../src/hud";
     import { Clock, CycleScene, CyclePlugin, CycleSystem } from "../src/cycle";
     const canvas = document.querySelector("canvas");
     const startHour = Number(new URL(location.href).searchParams.get("hour") ?? 10);
     let moonlight = true;
-    const app = await createApp({ plugins: [{ ...CyclePlugin, initialize(world) {
+    const app = await createApp({ plugins: [HudPlugin, { ...CyclePlugin, initialize(world) {
         world.resource(Clock).hour = startHour;
         CyclePlugin.initialize(world);
     } }, { name: 'MoonlightWitness', systems: [{
@@ -58,7 +58,7 @@
         await window.orbit(new URL(location.href).searchParams.has("side") ? 0 : 1.8);
     if (new URL(location.href).searchParams.has("no-shafts")) app.world.remove(app.world.resource(CycleScene).sun, VolumetricLight);
     app.world.tick();
-    hud(mountOverlay(canvas, app.world), app.world);
+    app.world.step(0);
     flushSync();
     window.frame = async (hour, noFog = false, moon = true) => {
         const resize = fullSize && app.world.has(camera, Resolution);

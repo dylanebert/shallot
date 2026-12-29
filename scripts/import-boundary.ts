@@ -16,7 +16,7 @@ const SIBLING_EDGES: readonly SiblingEdge[] = [
     ["core/rendering", "core/transform"],
 ];
 // The runtime floor is a host-only leaf; Vite is public only through this package subpath.
-const DIRECT_LEAVES = new Set(["engine/runtime/floor.ts"]);
+const DIRECT_LEAVES = new Set(["engine/runtime/floor.ts", "core/audio/output.ts"]);
 const PUBLIC_ENTRIES = new Map([
     ["@dylanebert/shallot/vite", "project/vite.js"],
     ["@dylanebert/shallot/webgpu", "engine/runtime/webgpu.ts"],
@@ -278,6 +278,23 @@ export function checkImports(
                 );
                 continue;
             }
+            if (
+                (sourceTier || sourcePath === "index.ts") &&
+                targetPath.startsWith("dom/") &&
+                !fixtureSource &&
+                !(
+                    sourcePath === "standard/loading.web.ts" &&
+                    targetPath === "dom/loading/index.ts"
+                ) &&
+                !(sourcePath === "extras/profile/index.ts" && targetPath === "dom/overlay.ts") &&
+                !(sourcePath === "standard/audio/browser/main.ts" && targetPath === "dom/index.ts")
+            ) {
+                violations.push(
+                    `${location}: ${sourceTier ?? "root"} imports DOM module ${targetPath}`,
+                );
+                continue;
+            }
+
             if (
                 sourceTier &&
                 targetTier &&

@@ -4,7 +4,6 @@ export { sampleDiagnosticTime } from "./time";
 export {
     HANDOFF_MARK,
     SYSTEM_MEASURE_PREFIX,
-    UI_MOUNT_MEASURE,
     userTimingMark,
     userTimingSpan,
 } from "./user-timing";

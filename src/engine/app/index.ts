@@ -1,6 +1,6 @@
 /// <reference types="@webgpu/types" />
 
-import { HANDOFF_MARK, UI_MOUNT_MEASURE, userTimingMark, userTimingSpan } from "../diagnostics";
+import { HANDOFF_MARK, userTimingMark } from "../diagnostics";
 import { type Component, type System, World } from "../ecs";
 import {
     type AdapterVerdict,
@@ -12,7 +12,6 @@ import {
     observedDeviceError,
     PLUGIN_HOOK_MEASURE_PREFIX,
     precompileAll,
-    Runtime,
     reportStartup,
     requestFrame,
     requestGPU,
@@ -76,7 +75,7 @@ export interface Plugin {
 /**
  * a startup/error screen driven by the build's progress. the engine calls `show` before loading,
  * `update` across every lifecycle step, `complete` once progress reaches `1`, and `error` instead
- * if the build throws. see the built-in `shallotDark` family in `standard`.
+ * if the build throws. see `shallotDark` in `/dom`.
  */
 export interface Loading {
     /** display the screen; return a cleanup called once the build finishes, or nothing to leave it up */
@@ -108,8 +107,6 @@ export interface AppConfig {
     exclude?: Plugin[];
     /** hook run after registration, before any plugin `initialize` */
     setup?: (world: World) => void;
-    /** mount app UI into the canvas-bounded overlay; return a cleanup. see `mountOverlay` */
-    ui?: (container: HTMLElement, world: World) => () => void;
     /** externally acquired GPU device, checked against enabled declarations; if omitted, the engine acquires one for declared GPU needs */
     device?: GPUDevice;
     /** adapter that supplied an externally-acquired {@link device}; omitted devices are stamped unidentified */
@@ -235,7 +232,7 @@ export function setDefaultPlugins(plugins: readonly Plugin[]): void {
 
 /**
  * set the global default {@link Loading} screen every {@link createApp} uses when `config.loading` is omitted.
- * `standard` calls this at import with its `shallotDark` screen.
+ * The standard composition installs the built-in screen on web.
  */
 export function setDefaultLoading(factory: () => Loading): void {
     _defaultLoading = factory;
@@ -255,8 +252,8 @@ export function createApp(config: AppConfig): Promise<App> {
     return queueBuild(config);
 }
 
-function queueBuild(config: AppConfig, beforeHandoff?: (world: World) => void): Promise<App> {
-    const pending = buildTail.then(() => buildNow(config, beforeHandoff));
+function queueBuild(config: AppConfig): Promise<App> {
+    const pending = buildTail.then(() => buildNow(config));
     buildTail = pending.then(
         () => undefined,
         () => undefined,
@@ -264,7 +261,7 @@ function queueBuild(config: AppConfig, beforeHandoff?: (world: World) => void): 
     return pending;
 }
 
-async function buildNow(config: AppConfig, beforeHandoff?: (world: World) => void): Promise<App> {
+async function buildNow(config: AppConfig): Promise<App> {
     let world!: World;
     let loading: Loading | undefined;
     let cleanup: (() => void) | undefined;
@@ -379,7 +376,6 @@ async function buildNow(config: AppConfig, beforeHandoff?: (world: World) => voi
             loading?.update((warmBase + progress) / total);
         });
 
-        beforeHandoff?.(world);
         loading?.update(1);
         await loading?.complete?.();
         if (cleanup) {
@@ -439,44 +435,9 @@ async function buildNow(config: AppConfig, beforeHandoff?: (world: World) => voi
     }
 }
 
-/** Overlay roots and their owning canvases for one World. Host adapters use this ownership to
- * route UI engagement to the same canvas; it does not forward pointer input to the canvas. */
-export const OverlayCanvases: import("../ecs").Resource<Map<HTMLElement, HTMLElement>> = {
-    create: () => new Map(),
-};
-
-/**
- * Mount an overlay filling the canvas's parent, or document.body when there is no parent.
- * The parent must be connected before mounting.
- * Its contents keep CSS pixels, scaled only by device pixel ratio, as browser UI and Bevy's
- * default `UiScale` of 1 do.
- * Layout and paint containment bounds absolute and fixed descendants to the overlay.
- * Pointer events pass through; UI panels must re-enable them.
- * With `world`, registers canvas ownership for host input; disposal removes that registration,
- * removes the overlay and restores the parent's prior inline `position`.
- * Without it, the caller removes the overlay; the parent's `position` is not restored.
- */
-export function mountOverlay(canvas: HTMLElement | null, world?: World): HTMLDivElement {
-    const parent = canvas?.parentElement ?? document.body;
-    const prior = parent.style.position;
-    parent.style.position = "relative";
-    const overlay = document.createElement("div");
-    overlay.style.cssText =
-        "position:absolute;inset:0;pointer-events:none;z-index:1;contain:layout paint;overflow:hidden";
-    parent.appendChild(overlay);
-    const ownership = world?.resource(OverlayCanvases);
-    if (canvas) ownership?.set(overlay, canvas);
-    world?.onDispose(() => {
-        ownership?.delete(overlay);
-        overlay.remove();
-        parent.style.position = prior;
-    });
-    return overlay;
-}
-
 /**
  * build the app and start its frame loop, clocked by `requestAnimationFrame` on web and by timers when
- * headless, mounting `config.ui` (web only). the loop drives `world.step(dt)` each frame, GPU-fence
+ * headless. the loop drives `world.step(dt)` each frame, GPU-fence
  * backpressured so it never runs far ahead of the GPU.
  * system setup/update errors are logged and the system pauses until the page reloads or it is removed and
  * added again, which reruns its setup; the frame finishes. A GPU failure stops the loop and
@@ -484,16 +445,7 @@ export function mountOverlay(canvas: HTMLElement | null, world?: World): HTMLDiv
  */
 export async function runApp(config: AppConfig): Promise<App> {
     const loading = config.loading ?? _defaultLoading?.();
-    const app = await queueBuild({ ...config, loading }, (world) => {
-        // World-owned UI cleanup also covers direct world.dispose(), after plugin hooks on App.dispose.
-        if (config.ui && Runtime === "web") {
-            const ui = config.ui;
-            const uiCleanup = userTimingSpan(UI_MOUNT_MEASURE, () =>
-                ui(mountOverlay(document.querySelector("canvas"), world), world),
-            );
-            if (uiCleanup) world.onDispose(uiCleanup);
-        }
-    });
+    const app = await queueBuild({ ...config, loading });
     try {
         const world = app.world;
         world.logAndPauseSystemErrors();

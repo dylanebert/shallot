@@ -1,5 +1,6 @@
 import loadAudioWasm from "../../../crates/audio/pkg/shallot_audio.js";
-import { AudioOutput, AudioPlugin, Clips, Listener, registerClip, Sound } from "../../core/audio";
+import { AudioPlugin, Clips, Listener, registerClip, Sound } from "../../core/audio";
+import { AudioOutput } from "../../core/audio/output";
 import { type AudioContextState, Devices } from "../../core/input";
 import {
     composeRenderGlobalTransform,

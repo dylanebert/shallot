@@ -7,6 +7,8 @@ description: Learn a Shallot project's API from the installed package and check 
 
 Start with this project's entry, plugins and tests. In `minimal`, `index.html` loads `src/main.ts`, which calls `runApp`. Use `bunx shallot create --help` to find the closest example. In `node_modules/@dylanebert/shallot/`, see `examples/` for working code and tests and `src/` for API documentation.
 
+The web build supplies its default loading screen. For a custom built-in screen or HTML overlay, import `shallotDark` or `mountOverlay` from `@dylanebert/shallot/dom`. Mount HTML UI in a game plugin's system `setup` and include that plugin in `runApp({ plugins: [...] })`; see `examples/hud`. If UI steps or restores the world, mount it after `await runApp` instead; see `examples/physics`.
+
 ## Testing
 
 While iterating, run only the cheapest check that can catch the defect:

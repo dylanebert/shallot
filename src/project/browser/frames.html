@@ -5,16 +5,23 @@
         <canvas style="display:block;width:100vw;height:100vh"></canvas>
         <script type="module">
             import { runApp } from "@dylanebert/shallot";
+            import { mountOverlay } from "@dylanebert/shallot/dom";
             let steps = 0;
             window.steps = () => steps;
             await runApp({
-                plugins: [{ name: "StepCount", systems: [{ name: "StepCount/count", update() { steps++; } }] }],
-                ui(overlay) {
-                    const button = document.createElement("button");
-                    button.textContent = "Control";
-                    button.style.cssText = "position:absolute;left:16px;top:16px;pointer-events:auto";
-                    overlay.append(button);
-                },
+                plugins: [{
+                    name: "StepCount",
+                    systems: [{
+                        update() { steps++; },
+                        setup(world) {
+                            const overlay = mountOverlay(document.querySelector("canvas"), world);
+                            const button = document.createElement("button");
+                            button.textContent = "Control";
+                            button.style.cssText = "position:absolute;left:16px;top:16px;pointer-events:auto";
+                            overlay.append(button);
+                        },
+                    }],
+                }],
             });
         </script>
     </body>

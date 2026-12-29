@@ -1,6 +1,6 @@
 import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { compose, fromBlocks, toSvg } from "../src/standard/loading/brand";
+import { compose, fromBlocks, toSvg } from "../src/dom/loading/brand";
 import { readBranding } from "./branding";
 import { toPng } from "./png";
 

@@ -97,7 +97,7 @@ export async function holdFrames(page, ready) {
             const holds = selector
                 ? () => document.querySelector(selector) !== null
                 : new Function(`return (${predicate})()`);
-            // runApp mounts its UI under the loading screen, which a held frame would never remove.
+            // The loading screen needs an unheld frame to finish its handoff.
             const isReady = () =>
                 document.querySelector("[data-shallot-loading]") === null && holds();
             const request = window.requestAnimationFrame.bind(window);

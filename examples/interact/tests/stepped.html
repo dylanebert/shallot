@@ -3,18 +3,18 @@
 <style>body{margin:0;background:#1c1917}canvas{display:block}</style><link rel="stylesheet" href="../src/hud.css"/></head>
 <body><canvas width="1280" height="720"></canvas>
 <script type="module">
-import { Camera, createApp, mountOverlay, Transform, Outline,  pressKey, releaseKey, setTransform, pointerMove, pointerLockChanged } from '@dylanebert/shallot';
+import { Camera, createApp, Transform, Outline,  pressKey, releaseKey, setTransform, pointerMove, pointerLockChanged } from '@dylanebert/shallot';
 import { attachView, attachTexture, detachView, captureTexture, captureFrame } from '@dylanebert/shallot/rendering';
 import { PointShadows } from '@dylanebert/shallot/standard/rendering';
 import { Room, RoomPlugin } from '../src/room';
 import { LocalPlayer, Player } from '../src/player';
 import { InteractionInput, Usable, Hint } from '../src/interact';
-import { hud } from '../src/hud';
+import { HudPlugin } from '../src/hud';
 import { PhysicsWorldDefinition } from '@dylanebert/shallot/standard/physics';
 const canvas = document.querySelector('canvas');
 let hudOnly = new URLSearchParams(location.search).has('hud');
 const captures = new URLSearchParams(location.search).has('captures');
-const app = await createApp({plugins:[{name:'SteppedScene',dependencies:[RoomPlugin],initialize(world){
+const app = await createApp({plugins:[HudPlugin, {name:'SteppedScene',dependencies:[RoomPlugin],initialize(world){
  // Checks read a small final texture; manual PNGs retain the game's full canvas.
  if (!captures) {
   const room=world.resource(Room);
@@ -33,7 +33,7 @@ window.view=(pixels)=>{
  detachView(world,room.camera);hudOnly=!pixels;
  if(pixels)attachTexture(world,room.camera,{width:320,height:180});else attachView(world,room.camera);
 };
-hud(mountOverlay(canvas, world), world);
+world.step(0);
 // The check places the same player, leaving the controller to pose its camera.
 window.aim = (index, distance=2.6, yaw=0, pitch=0) => {
  const t = world.storage(Transform);

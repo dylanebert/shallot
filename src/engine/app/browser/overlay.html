@@ -6,7 +6,8 @@
             <canvas style="display:block;width:100%;height:100%"></canvas>
         </div>
         <script type="module">
-            import { createApp, mountOverlay } from "@dylanebert/shallot";
+            import { createApp } from "@dylanebert/shallot";
+            import { mountOverlay } from "@dylanebert/shallot/dom";
             const app = await createApp({ plugins: [] });
             const canvas = document.querySelector("canvas");
             const overlay = mountOverlay(canvas, app.world);

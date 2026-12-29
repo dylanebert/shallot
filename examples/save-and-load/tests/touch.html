@@ -2,7 +2,7 @@
 import { runApp, Text, internText } from '@dylanebert/shallot';
 import { Scene } from '../src/scene';
 import { Game } from '../src/game';
-import { hud } from '../src/hud';
-const app = await runApp({plugins:[Scene], ui: hud});
+import { HudPlugin } from '../src/hud';
+const app = await runApp({plugins:[HudPlugin, Scene]});
 window.hint = (value) => app.world.storage(Text).content.get(app.world.resource(Game).label) === internText(app.world, value);
 </script></body></html>

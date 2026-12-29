@@ -1,23 +1,46 @@
 <script lang="ts">
     import "./controls.css";
-    import { onMount } from "svelte";
+    import { onMount, untrack } from "svelte";
     import type { World } from "@dylanebert/shallot";
+    import { frameScene, selectScene, Viewer } from "./app";
     import { Crowd, type CrowdMode, crowdCount, leaderCount, setCrowdMode } from "./crowd";
     import { categories, samples, type Scene } from "./scenes";
-    let { scene, select, world, loaded }: { scene: Scene; select: (scene: Scene) => void; world: World; loaded: Promise<void> } = $props();
-    let loading = $state(true);
-    void loaded.then(() => { loading = false; });
+    let { canvas, scene: initial, world }: { canvas: HTMLCanvasElement; scene: Scene; world: World } = $props();
+    let scene = $state(untrack(() => initial));
+    let loading = $state(false);
+    const aspect = () => canvas.clientWidth / canvas.clientHeight;
+    function select(next: Scene) {
+        scene = next;
+        loading = true;
+        mode = "live";
+        costs = { live: null, shared: null, baked: null };
+        setSceneUrl(next);
+        void selectScene(world, next, aspect()).then(() => {
+            if (world.resource(Viewer).active !== next) return;
+            canvas.dataset.scene = next;
+            loading = false;
+        });
+    }
+    function setSceneUrl(scene: Scene) {
+        const url = new URL(location.href);
+        url.searchParams.set("scene", scene);
+        history.replaceState(null, "", url);
+    }
     const modes: CrowdMode[] = ["live", "shared", "baked"];
     let mode = $state<CrowdMode>("live");
     let costs = $state<Record<CrowdMode, number | null>>({ live: null, shared: null, baked: null });
     onMount(() => {
+        canvas.dataset.scene = initial;
+        setSceneUrl(initial);
+        const resize = new ResizeObserver(() => frameScene(world, aspect()));
+        resize.observe(canvas);
         const timer = setInterval(() => {
             if (scene !== "CesiumManCrowd") return;
             const crowd = world.resource(Crowd);
             mode = crowd.mode;
             costs = { ...crowd.costs };
         }, 250);
-        return () => clearInterval(timer);
+        return () => { resize.disconnect(); clearInterval(timer); };
     });
     let open = $state(false);
     let picker: HTMLElement;

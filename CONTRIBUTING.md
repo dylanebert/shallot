@@ -88,6 +88,7 @@ Layers run from `engine` outward through `core`, `standard` and `extras`. Depend
 - Layer indexes re-export their modules, the root barrel re-exports every game layer, `standard/index.ts` sets the default plugins, and `package.json` declares public subpaths
 - Provider-specific observation belongs in optional application integrations, outside Shallot
 - `src/extras/multiplayer` is the optional multiplayer extra (`/multiplayer`); its Bun server transport is `/multiplayer/bun`
+- `src/dom` is the explicit browser-page import (`/dom`), not part of the root barrel. Built-in platform defaults select their implementation through package `imports` conditions
 
 ### Core and standard
 
@@ -251,7 +252,7 @@ bun test ./src/standard/physics/solver/step.gold.node.ts ./diagnostics/box3d-par
 
 ## Audio
 
-- `AudioPlugin` (`core/audio`) owns `Sound`, `Listener`, the world's clip registry, `play` and `AudioOutput`; it knows no context, worklet or kernel
+- `AudioPlugin` (`core/audio`) owns `Sound`, `Listener`, the world's clip registry and `play`. The Web Audio insertion point, `AudioOutput`, is public through `/dom`
 - `StandardAudioPlugin` (`standard/audio`) owns the context lifecycle, one AudioWorklet running the audio kernel, the voice pool and clip decoding. Its promise is clip playback, basic controls and spatialization; synthesis, effects, sequencing and acoustics live outside the engine, in `shallot-audio-lab`, and reach the mix through `AudioOutput`'s bus ahead of the one master limiter
 - Voice slots are pooled in the audio kernel; control crosses to the worklet as a transferred typed buffer, not over `SharedArrayBuffer`, so audio does not require cross-origin isolation
 - Audio is presentation: voice handles live in the runtime, keyed by entity, never in ECS, and every frame reconciles them against `Sound`. [Sound](src/core/audio/index.ts) owns restore behavior
@@ -388,7 +389,8 @@ Examples are the outer loop: a user's problem exposes a missing mechanism, and t
 - Each example lives in its promise's repository, under `examples/<name>`, in the shape of a copied user project, and its `index.html` carries one `<meta name="description">` describing it
 - Each example's `<title>` is its directory name
 - `minimal` starts the game in `src/main.ts`; `index.html` loads that module without configuring `runApp`
-- Each example paints `[data-shallot-bootstrap]` before its module loads and uses `minimal`'s `public/startup.js` for errors before handoff. The standard loading screen removes it on takeover. An example with its own loading is named with its reason in `scripts/check-example-ui.node.ts`
+- Each example paints `[data-shallot-bootstrap]` before its module loads and uses `minimal`'s `public/startup.js` for errors before handoff. The default web loading screen finds and removes it on takeover; pass `loading` only to customize that behavior. An example with its own loading is named with its reason in `scripts/check-example-ui.node.ts`
+- An HTML HUD is a game plugin. Its system `setup` mounts the overlay after build warm-up and before the first draw; the world owns disposal. Compose the same plugin in the game and its browser fixtures. UI that steps or restores the world mounts from the entry after `await runApp`, as in `physics`
 - One problem per example; only `first-person` and `physics` compose many
 - An example takes the view its problem needs; a scene seen from outside orbits with `OrbitPlugin`
 - Every public promise is owed an example whose answer depends on it

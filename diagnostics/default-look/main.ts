@@ -1,4 +1,5 @@
 import { type Plugin, runApp, ScreenSpaceAmbientOcclusionPlugin } from "@dylanebert/shallot";
+import { mountOverlay } from "@dylanebert/shallot/dom";
 import { probeTexture } from "../../src/engine/runtime";
 import { ssaoState } from "../../src/standard/rendering/ssao";
 import { EXAMPLE_CONTROLS, PALETTES, type PaletteName } from "./palette";
@@ -54,10 +55,21 @@ const scenePlugin: Plugin = {
     },
 };
 
+const HudPlugin: Plugin = {
+    name: "hud",
+    systems: [
+        {
+            group: "setup",
+            setup(world) {
+                world.onDispose(mountUi(mountOverlay(document.querySelector("canvas"), world)));
+            },
+        },
+    ],
+};
+
 const app = await runApp({
-    plugins: [scenePlugin],
+    plugins: scene.ui ? [scenePlugin, HudPlugin] : [scenePlugin],
     pixelRatio: 1,
-    ui: scene.ui ? mountUi : undefined,
 });
 export async function captureAo(): Promise<string> {
     const camera = app.world.resource(ssaoState).cameras.values().next().value;

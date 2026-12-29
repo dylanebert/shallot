@@ -179,7 +179,10 @@ test("the import boundary resolves TypeScript specifiers, scans each source exte
         );
         put(root, "core/rendering/ignored.test.ts", 'import "@dylanebert/shallot/extras";\n');
         put(root, "extras/index.ts", "export {};\n");
-        put(root, "standard/loading/index.ts", 'import "@dylanebert/shallot/extras";\n');
+        put(root, "standard/probe/index.ts", 'import "@dylanebert/shallot/extras";\n');
+        put(root, "dom/index.ts", "export {};\n");
+        put(root, "engine/dom.ts", 'import "../dom";\n');
+        put(root, "index.ts", 'export * from "./dom";\n');
         put(
             root,
             "core/rendering/tooling.ts",
@@ -208,8 +211,10 @@ test("the import boundary resolves TypeScript specifiers, scans each source exte
             "src/core/rendering/view.cts:1: sibling import core/rendering → core/input",
             "src/core/rendering/view.mts:1: sibling import core/rendering → core/input",
             "src/core/rendering/view.tsx:1: sibling import core/rendering → core/input",
+            "src/engine/dom.ts:1: engine imports DOM module dom/index.ts",
             "src/extras/physics/index.ts:1: physics module extras/physics imports rendering module core/rendering",
-            "src/standard/loading/index.ts:1: standard imports outward to extras/index",
+            "src/index.ts:1: root imports DOM module dom/index.ts",
+            "src/standard/probe/index.ts:1: standard imports outward to extras/index",
         ]);
     });
     withFixture((root) => {

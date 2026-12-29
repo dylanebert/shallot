@@ -3,20 +3,20 @@
 <style>body{margin:0;background:#191816}canvas{display:block;width:640px;height:360px}.capture canvas{width:1280px;height:720px}</style><link rel="stylesheet" href="../src/hud.css"/></head>
 <body><canvas width="1280" height="720"></canvas>
 <script type="module">
-import { createApp, mountOverlay, StandardRenderer } from '@dylanebert/shallot';
+import { createApp, StandardRenderer } from '@dylanebert/shallot';
 import { pointerMove, pressButton, releaseButton, pressKey, releaseKey } from '@dylanebert/shallot/input';
 import { attachCanvas, captureFrame } from '@dylanebert/shallot/rendering';
 import { Scene } from '../src/scene';
 import { count, Game } from '../src/game';
 import { encode } from '../src/save';
-import { hud } from '../src/hud';
+import { HudPlugin } from '../src/hud';
 // Picking and HUD geometry stay at 640x360 CSS pixels; only manual captures need full-resolution draws.
 const captures=new URLSearchParams(location.search).has('capture');
 if(captures) document.body.classList.add('capture');
-const app=await createApp({plugins:[Scene],pixelRatio:captures?'auto':1/40});
+const app=await createApp({plugins:[HudPlugin, Scene],pixelRatio:captures?'auto':1/40});
 const world=app.world, canvas=document.querySelector('canvas');
 attachCanvas(world,world.resource(Game).camera,canvas);
-hud(mountOverlay(canvas,world),world);
+world.step(0);
 // Input, pile records and DOM are observed here; manual captures retain the scene draws.
 if(!captures)world.remove(world.resource(Game).camera,StandardRenderer);
 const advance=async(ticks=1)=>{while(ticks>0){const n=Math.min(ticks,4);world.step(n/60);ticks-=n;await world.frameFence;}return state();};

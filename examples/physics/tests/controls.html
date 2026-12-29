@@ -2,7 +2,8 @@
 <html lang="en"><head><meta charset="UTF-8"><title>Physics controls, stepped</title>
 <style>html,body{margin:0;width:100%;height:100%}canvas{display:block;width:100%;height:100%}</style></head>
 <body><canvas width="1280" height="720"></canvas><script type="module">
-import { createApp, mountOverlay, StandardPhysicsPlugin, GlobalTransform, DirectionalLight } from '@dylanebert/shallot';
+import { createApp, StandardPhysicsPlugin, GlobalTransform, DirectionalLight } from '@dylanebert/shallot';
+import { mountOverlay } from '@dylanebert/shallot/dom';
 import { RenderLayers } from '@dylanebert/shallot/rendering';
 import { PhysicsWorldDefinition } from '@dylanebert/shallot/standard/physics';
 import { LinesPlugin, OrbitPlugin, Orbit, TextPlugin } from '@dylanebert/shallot/extras';

@@ -1,4 +1,5 @@
-import { runApp, shallotDark } from "@dylanebert/shallot";
+import { runApp } from "@dylanebert/shallot";
+import { shallotDark } from "@dylanebert/shallot/dom";
 import { mountHost } from "./host";
 import { revealAfterFirstFrame } from "./reveal";
 import { LoadingWorld } from "./scene";

@@ -1,7 +1,6 @@
 import {
     Camera,
     Devices,
-    mountOverlay,
     pressKey,
     releaseKey,
     releasePointerLock,
@@ -9,6 +8,7 @@ import {
     Viewports,
     type World,
 } from "@dylanebert/shallot";
+import { mountOverlay } from "@dylanebert/shallot/dom";
 import { Orbit } from "@dylanebert/shallot/extras";
 
 type Keys = Record<"W" | "A" | "S" | "D" | "Space" | "Shift", number> &

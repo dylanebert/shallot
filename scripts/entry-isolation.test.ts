@@ -46,6 +46,28 @@ test("Bun engine exports load without Node-only modules or project tooling", asy
     expect(Object.keys(metafile.inputs).some((path) => path.includes("src/project/"))).toBe(false);
 });
 
+for (const [target, hasLoading] of [
+    ["browser", true],
+    ["bun", false],
+] as const) {
+    test(`minimal's ${target} bundle ${hasLoading ? "includes" : "omits"} the built-in loading screen`, async () => {
+        const result = await Bun.build({
+            entrypoints: [resolve(ROOT, "examples/minimal/src/main.ts")],
+            target,
+            metafile: true,
+            throw: false,
+        });
+        const metafile = checkBuild(result, `${target} minimal`);
+        const loadingInputs = Object.keys(metafile.inputs).filter((path) =>
+            path.includes("src/dom/loading/"),
+        );
+        if (hasLoading) expect(loadingInputs).toContain("src/dom/loading/index.ts");
+        else expect(loadingInputs).toEqual([]);
+        const code = await result.outputs[0].text();
+        expect(code.includes("data-shallot-loading")).toBe(hasLoading);
+    });
+}
+
 test("Node project tooling stays outside the browser and Bun engine graph", async () => {
     const result = await Bun.build({
         entrypoints: [
@@ -72,7 +94,7 @@ test("Node project tooling stays outside the browser and Bun engine graph", asyn
     expect(inputs.some((path) => path.endsWith("src/project/vite.js"))).toBe(true);
     expect(inputs.some((path) => path.endsWith("src/project/assets.js"))).toBe(true);
     expect(inputs.some((path) => path.endsWith("src/project/testing.js"))).toBe(true);
-    expect(inputs.filter((path) => /src\/(?:engine|core|standard|extras)\//.test(path))).toEqual(
-        [],
-    );
+    expect(
+        inputs.filter((path) => /src\/(?:engine|core|standard|extras|dom)\//.test(path)),
+    ).toEqual([]);
 });

@@ -13,13 +13,13 @@
     <body>
         <canvas width="1280" height="720"></canvas>
         <script type="module">
-            import { Camera, createApp, mountOverlay } from "@dylanebert/shallot";
+            import { Camera, createApp } from "@dylanebert/shallot";
             import { flushSync } from "svelte";
-            import { hud } from "../src/hud";
+            import { HudPlugin } from "../src/hud";
             import { ScenePlugin } from "../src/scene";
 
             const canvas = document.querySelector("canvas");
-            const app = await createApp({ plugins: [ScenePlugin] });
+            const app = await createApp({ plugins: [HudPlugin, ScenePlugin] });
             // Controls checks read focus and orbit yaw, not pixels; without a Camera a step draws nothing,
             // and input stays bound to the canvas.
             if (new URL(location.href).searchParams.has("controls"))
@@ -42,7 +42,7 @@
                     fields[field] = field === "scale" ? bloom.scale.x.get(camera) : bloom[field].get(camera);
                 return fields;
             };
-            hud(mountOverlay(canvas, app.world), app.world);
+            app.world.step(0);
             flushSync();
         </script>
     </body>

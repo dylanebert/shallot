@@ -1,5 +1,6 @@
 import { createApp } from "@dylanebert/shallot/app";
-import { AudioOutput, AudioPlugin, play, registerClip, Sound } from "@dylanebert/shallot/audio";
+import { AudioPlugin, play, registerClip, Sound } from "@dylanebert/shallot/audio";
+import { AudioOutput } from "@dylanebert/shallot/dom";
 import { StandardAudioPlugin } from "@dylanebert/shallot/standard/audio";
 
 const status = document.querySelector("#status")!;

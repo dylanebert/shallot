@@ -10,13 +10,13 @@
         <script type="module">
             // The game and its HUD composed as the page composes them, but stepped by the check rather than by
             // requestAnimationFrame, so each value the HUD shows can be compared with the world's own.
-            import { createApp, mountOverlay, Materials, Camera, DirectionalLight, Resolution } from "@dylanebert/shallot";
+            import { createApp, Materials, Camera, DirectionalLight, Resolution } from "@dylanebert/shallot";
             import { flushSync } from "svelte";
-            import { hud } from "../src/hud";
+            import { HudPlugin } from "../src/hud";
             import { CubeMaterial, Turn, TurntablePlugin } from "../src/turntable";
 
             import { captureFrame } from "@dylanebert/shallot/rendering";
-            const app = await createApp({ plugins: [TurntablePlugin] });
+            const app = await createApp({ plugins: [TurntablePlugin, HudPlugin] });
             const world = app.world, camera = [...world.query([Camera])][0];
             const shadows = [...world.query([DirectionalLight])].map(eid => [eid, world.storage(DirectionalLight).shadowMapsEnabled.get(eid)]);
             function drawPixels(full) {
@@ -26,6 +26,7 @@
             }
             // Input and text steps do not read pixels; captures restore the full presented image.
             drawPixels(false);
+            world.step(0);
             window.resetHud = () => { app.world.resource(Turn).angle = 0; flushSync(); };
             const { Orbit } = await import("@dylanebert/shallot/extras");
             window.controlsKey = () => {
@@ -33,7 +34,6 @@
                 const camera = [...app.world.query([Orbit])][0];
                 return app.world.storage(Orbit).yaw.get(camera);
             };
-            hud(mountOverlay(document.querySelector("canvas"), app.world), app.world);
             flushSync();
             window.captureHud = async () => {
                 drawPixels(true);

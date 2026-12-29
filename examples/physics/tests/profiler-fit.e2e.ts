@@ -2,6 +2,50 @@ import { holdFrames, pipelineWarnings } from "@dylanebert/shallot/testing";
 import { expect, test } from "playwright/test";
 
 test.use({ ...pipelineWarnings, hasTouch: true });
+
+test("the scene controls mount in the loading handoff frame, before the loop runs", async ({
+    page,
+}) => {
+    await page.addInitScript(() => {
+        const request = window.requestAnimationFrame.bind(window);
+        let watchedLoop = false;
+        let readyBeforePaint = false;
+        const ready = () =>
+            !!document.querySelector("[aria-label='Scene navigation']") &&
+            !document.querySelector("[data-shallot-loading]");
+        window.requestAnimationFrame = (callback) => {
+            const firstLoop =
+                !watchedLoop && performance.getEntriesByName("shallot:handoff").length > 0;
+            if (firstLoop) {
+                watchedLoop = true;
+                // Resize observations run after animation callbacks but before paint.
+                const probe = document.createElement("div");
+                probe.style.cssText = "position:absolute;width:1px;height:1px;visibility:hidden";
+                document.body.append(probe);
+                const observer = new ResizeObserver(() => {
+                    readyBeforePaint = ready();
+                    observer.disconnect();
+                    probe.remove();
+                });
+                observer.observe(probe);
+            }
+            return request((time) => {
+                if (firstLoop)
+                    Reflect.set(window, "handoffOrder", {
+                        readyBeforePaint,
+                        readyBeforeLoop: ready(),
+                    });
+                callback(time);
+            });
+        };
+    });
+    await page.goto("/");
+    await page.waitForFunction(() => Reflect.has(window, "handoffOrder"));
+    expect(await page.evaluate(() => Reflect.get(window, "handoffOrder"))).toEqual({
+        readyBeforePaint: true,
+        readyBeforeLoop: true,
+    });
+});
 for (const viewport of [
     { width: 1280, height: 720 },
     { width: 390, height: 844 },

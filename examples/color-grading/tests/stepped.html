@@ -13,13 +13,13 @@
     <body>
         <canvas width="1280" height="720"></canvas>
         <script type="module">
-            import { Camera, ColorGrading, createApp, mountOverlay } from "@dylanebert/shallot";
+            import { Camera, ColorGrading, createApp } from "@dylanebert/shallot";
             import { flushSync } from "svelte";
-            import { hud } from "../src/hud";
+            import { HudPlugin } from "../src/hud";
             import { Scene, ScenePlugin } from "../src/scene";
 
             const canvas = document.querySelector("canvas");
-            const app = await createApp({ plugins: [ScenePlugin] });
+            const app = await createApp({ plugins: [HudPlugin, ScenePlugin] });
             // These checks read focus, orbit yaw and camera fields, not pixels; without a Camera a step draws nothing,
             // and input stays bound to the canvas.
             for (const eid of [...app.world.query([Camera])]) app.world.remove(eid, Camera);
@@ -35,7 +35,6 @@
                 const camera = app.world.resource(Scene).camera;
                 return axis ? column[axis].get(camera) : column.get(camera);
             };
-            hud(mountOverlay(canvas, app.world), app.world);
             flushSync();
             app.world.step(0);
             app.world.step(0);
