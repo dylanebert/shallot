@@ -57,6 +57,9 @@ export function writeLane(
 }
 
 type Consumer = (buffer: GPUBuffer, generation: number) => void;
+/** First dirty row of a clean table, above any row a storage binding can hold. A small integer: Infinity
+ * would make V8 store the field as a double, allocating on every write from unoptimized code. */
+const NO_DIRTY_ROW = 0x3fffffff;
 const ACTIVE_ROW = d.struct({ eid: d.u32, row: d.u32 });
 type BoundField = {
     readonly recordName: string;
@@ -105,7 +108,7 @@ export class GpuTable<T extends d.AnyWgslData = d.AnyWgslData> {
     private _generation = 0;
     private _bytes: Uint8Array | undefined;
     private _view: DataView | undefined;
-    private _dirtyFirst = Number.POSITIVE_INFINITY;
+    private _dirtyFirst = NO_DIRTY_ROW;
     private _dirtyLast = -1;
     private _buffer!: GPUBuffer;
     private _typed!: TgpuBuffer<d.AnyWgslData>;
@@ -658,7 +661,7 @@ export class GpuTable<T extends d.AnyWgslData = d.AnyWgslData> {
                 );
             }
             this._lastUploadPath = "writeBuffer";
-            this._dirtyFirst = Number.POSITIVE_INFINITY;
+            this._dirtyFirst = NO_DIRTY_ROW;
             this._dirtyLast = -1;
         }
         const rows = this._rowSource ?? this;
