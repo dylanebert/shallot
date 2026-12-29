@@ -1128,3 +1128,128 @@ test("a reactivated row takes a shared field written while it was inactive", () 
     values.push(readRow(world, table, eid));
     expect(values).toEqual([2, 9]);
 });
+
+const GatherValue = component("GatherValue", { value: f32 });
+const GatherShadow = component("GatherShadow", { value: f32 });
+const gathered = subject("GatherClockProbe", [GatherValue, GatherShadow]);
+
+function gatherTable(world: World, name: string) {
+    const table = world.table(name, d.struct({ value: d.f32 }));
+    table.bindComponent(GatherValue, { value: "value" });
+    return table;
+}
+
+function gatheredValue(table: ReturnType<World["table"]>, eid: number): number {
+    return table.view.getFloat32(table.rowIndex(eid) * table.rowBytes, true);
+}
+
+test("a seeded gather advances the tick for a second write before marks clear", () => {
+    const { world } = gathered();
+    const table = gatherTable(world, "gather-second-write");
+    const eid = world.create();
+    world.add(eid, GatherValue, { value: 1 });
+    const field = world.storage(GatherValue).value;
+    table.upload();
+    expect(gatheredValue(table, eid)).toBe(1);
+    field.set(eid, 2);
+    table.upload();
+    expect(gatheredValue(table, eid)).toBe(2);
+});
+
+test("a row observer's write during a seeded gather remains newer than its latch", () => {
+    const { world } = gathered();
+    const table = gatherTable(world, "gather-observer-write");
+    const eid = world.create();
+    world.add(eid, GatherValue, { value: 1 });
+    let gathering = false;
+    const target = table.rowIndex(eid);
+    const stop = table.observeRows((row) => {
+        if (gathering && row === target) world.storage(GatherValue).value.set(eid, 2);
+    });
+    try {
+        gathering = true;
+        table.upload();
+    } finally {
+        stop();
+    }
+    expect(gatheredValue(table, eid)).toBe(1);
+    table.upload();
+    expect(gatheredValue(table, eid)).toBe(2);
+});
+
+test("preparation is included in this gather and newer than another table's earlier gather", () => {
+    const { world } = gathered();
+    const earlier = gatherTable(world, "gather-before-hook");
+    const prepared = gatherTable(world, "gather-own-hook");
+    const eid = world.create();
+    world.add(eid, GatherValue, { value: 1 });
+    earlier.upload();
+    prepared.upload();
+    const field = world.storage(GatherValue).value;
+    prepared.setUploadPreparation(() => field.set(eid, 2));
+    const latch = world.changeClock.tick;
+    prepared.upload();
+    expect(gatheredValue(prepared, eid)).toBe(2);
+    expect(world.fieldStorage(GatherValue, "value").changeTick).toBe(latch);
+    expect(gatheredValue(earlier, eid)).toBe(1);
+    earlier.upload();
+    expect(gatheredValue(earlier, eid)).toBe(2);
+});
+
+test("reactivation seeds a row whose write was consumed while inactive", () => {
+    const { world } = gathered();
+    const table = gatherTable(world, "gather-reactivate");
+    const eid = world.create();
+    world.add(eid, GatherValue, { value: 1 });
+    table.upload();
+    table.deactivate(eid);
+    world.storage(GatherValue).value.set(eid, 9);
+    table.upload();
+    expect(gatheredValue(table, eid)).toBe(1);
+    table.activate(eid);
+    table.upload();
+    expect(gatheredValue(table, eid)).toBe(9);
+});
+
+test("a newly membership-owned binding reseeds rows it no longer shadows", () => {
+    const { world } = gathered();
+    const table = gatherTable(world, "gather-unshadow");
+    table.bindFields(GatherShadow, { value: "value" });
+    const eid = world.create();
+    world.add(eid, GatherValue, { value: 1 });
+    world.storage(GatherShadow).value.set(eid, 2);
+    table.upload();
+    expect(gatheredValue(table, eid)).toBe(2);
+    world.storage(GatherValue).value.set(eid, 3);
+    table.upload();
+    expect(gatheredValue(table, eid)).toBe(2);
+    table.bindMembership(GatherShadow);
+    table.upload();
+    expect(gatheredValue(table, eid)).toBe(3);
+});
+
+test("a gather retries unread writes after a row observer throws", () => {
+    const { world } = gathered();
+    const table = gatherTable(world, "gather-retry");
+    const first = world.create();
+    const second = world.create();
+    world.add(first, GatherValue, { value: 1 });
+    world.add(second, GatherValue, { value: 2 });
+    table.upload();
+
+    const field = world.storage(GatherValue).value;
+    field.set(first, 3);
+    field.set(second, 4);
+    const stop = table.observeRows(() => {
+        throw new Error("interrupt gather");
+    });
+    try {
+        expect(() => table.upload()).toThrow("interrupt gather");
+    } finally {
+        stop();
+    }
+    expect(gatheredValue(table, first)).toBe(3);
+    expect(gatheredValue(table, second)).toBe(2);
+    table.upload();
+    expect(gatheredValue(table, second)).toBe(4);
+});

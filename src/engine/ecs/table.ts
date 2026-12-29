@@ -65,7 +65,11 @@ type BoundField = {
     readonly format: LaneFormat;
     readonly lanes: number;
     readonly sourceLanes: number;
-    readonly source: { readonly column: TypedArray; readonly dirty: Uint32Array };
+    readonly source: {
+        readonly column: TypedArray;
+        readonly dirty: Uint32Array;
+        readonly changeTick: number;
+    };
     /** Later bindings of the same record field, which win where they hold the entity. */
     shadows: ComponentBinding[];
 };
@@ -139,6 +143,7 @@ export class GpuTable<T extends d.AnyWgslData = d.AnyWgslData> {
     private _boundDirty = new Uint8Array(0);
     private _seedRows = new Uint32Array(0);
     private _seedCount = 0;
+    private _lastGatherTick = 0;
     private _membershipCounts = new Uint32Array(0);
     private _presenceBindings: PresenceBinding[] = [];
     private _presenceUnsubscribes: (() => void)[] = [];
@@ -232,7 +237,8 @@ export class GpuTable<T extends d.AnyWgslData = d.AnyWgslData> {
         return this._typed;
     }
 
-    /** Host record bytes; unavailable for a GPU-only table. */
+    /** Host record bytes; unavailable for a GPU-only table. Where a binding fills a row's field,
+     * those bytes belong to the component; write the component instead. */
     get bytes(): Uint8Array {
         if (!this._bytes) throw new Error(`GpuTable "${this.name}" is GPU-only`);
         return this._bytes;
@@ -387,7 +393,7 @@ export class GpuTable<T extends d.AnyWgslData = d.AnyWgslData> {
                 field.shadows = bindings
                     .slice(i + 1)
                     .filter((later) => later.fields.some((f) => f.recordName === field.recordName));
-        for (let i = 0; i < this._activeCount; i++) this.seed(this._activeRows[i * 2 + 1]);
+        this.seedActiveRows();
     }
 
     /** Allocate rows for members of this component without binding component fields. */
@@ -396,10 +402,13 @@ export class GpuTable<T extends d.AnyWgslData = d.AnyWgslData> {
         const binding = this.binding(component);
         if (binding.ownsRows) return;
         binding.ownsRows = true;
+        // The binding no longer shadows earlier fields on rows that lack its component.
+        if (binding.fields.length !== 0) this.seedActiveRows();
         this._world.bindTableComponent(component, this);
     }
 
-    /** Mirror component presence into a u32 record mask without making that component own a row. */
+    /** Mirror component presence into a u32 record mask without making that component own a row.
+     * The record field must not be bound to any component field. */
     bindPresence(component: Component, recordName: string, mask = 1): void {
         if (this.gpuOnly)
             throw new Error(`GpuTable "${this.name}" cannot bind CPU component presence`);
@@ -571,7 +580,8 @@ export class GpuTable<T extends d.AnyWgslData = d.AnyWgslData> {
 
     /** Observe rows changed by bound-field writes or activation/removal; explicit markRange calls
      * report each marked row. Notifications may repeat within an upload and precede its completion;
-     * consumers must defer reading derived values until all tables have uploaded. @internal */
+     * consumers must defer reading derived values until all tables have uploaded.
+     * An observer must not change this table's rows or bindings. @internal */
     observeRows(observer: (row: number, present: boolean) => void): () => void {
         if (this._rowSource) return this._rowSource.observeRows(observer);
         this._rowObservers.push(observer);
@@ -716,16 +726,19 @@ export class GpuTable<T extends d.AnyWgslData = d.AnyWgslData> {
         this._seedRows[this._seedCount++] = row;
     }
 
+    private seedActiveRows(): void {
+        for (let i = 0; i < this._activeCount; i++) this.seed(this._activeRows[i * 2 + 1]);
+    }
+
     private fillBoundFields(): void {
         const view = this._view;
         if (!view || this._componentBindings.length === 0) return;
-        if (this._seedCount === 0) {
-            this.fillChangedFields(view);
-            return;
-        }
-        this.fillSeededRows(view);
+        const latch = this._world.incrementChangeTick();
+        const seeded = this._seedCount !== 0;
+        if (seeded) this.fillSeededRows(view);
         this.fillChangedFields(view);
-        this.settleSeeds();
+        if (seeded) this.settleSeeds();
+        this._lastGatherTick = latch;
     }
 
     // A seeded row takes every bound field in binding order, so the changed pass skips it.
@@ -777,6 +790,7 @@ export class GpuTable<T extends d.AnyWgslData = d.AnyWgslData> {
         const seeded = this._boundDirty;
         for (const binding of this._componentBindings) {
             for (const field of binding.fields) {
+                if (field.source.changeTick <= this._lastGatherTick) continue;
                 const dirty = field.source.dirty;
                 const column = field.source.column;
                 const words = Math.min(dirty.length, (eidToRow.length + 31) >>> 5);
