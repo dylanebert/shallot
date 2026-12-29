@@ -53,6 +53,7 @@ export const TransformRuntime: Resource<{
     discontinuities: Uint32Array;
     poseClaims: Uint32Array;
     scaleClaims: Set<number>;
+    lastRun: number;
 }> = {
     create(world) {
         return {
@@ -61,6 +62,7 @@ export const TransformRuntime: Resource<{
             discontinuities: new Uint32Array(1),
             poseClaims: new Uint32Array(1),
             scaleClaims: new Set(),
+            lastRun: 0,
         };
     },
 };
@@ -113,20 +115,50 @@ export function deriveTransforms(world: World): void {
     const runtime = world.resource(TransformRuntime);
     const global = runtime.global,
         source = runtime.placement;
-    const spd = world.fieldStorage(Transform, "translation").dirty,
-        sqd = world.fieldStorage(Transform, "rotation").dirty,
-        ssd = world.fieldStorage(Transform, "scale").dirty;
+    const p = world.fieldStorage(Transform, "translation"),
+        q = world.fieldStorage(Transform, "rotation"),
+        s = world.fieldStorage(Transform, "scale"),
+        gp = world.fieldStorage(GlobalTransform, "translation"),
+        gq = world.fieldStorage(GlobalTransform, "rotation"),
+        gs = world.fieldStorage(GlobalTransform, "scale");
+    const since = runtime.lastRun;
+    if (
+        p.changeTick <= since &&
+        q.changeTick <= since &&
+        s.changeTick <= since &&
+        gp.changeTick <= since &&
+        gq.changeTick <= since &&
+        gs.changeTick <= since
+    )
+        return;
+    const spd = p.dirty,
+        sqd = q.dirty,
+        ssd = s.dirty;
+    const pt = p.changeTicks,
+        qt = q.changeTicks,
+        st = s.changeTicks;
+    const gpt = gp.changeTicks,
+        gqt = gq.changeTicks,
+        gst = gs.changeTicks;
     const pp = source.translation.column,
         pq = source.rotation.column,
         ps = source.scale.column;
     const op = global.translation.column,
         oq = global.rotation.column,
         os = global.scale.column;
-    const pd = world.fieldStorage(GlobalTransform, "translation").dirty,
-        qd = world.fieldStorage(GlobalTransform, "rotation").dirty,
-        sd = world.fieldStorage(GlobalTransform, "scale").dirty;
     const words = Math.max(spd.length, sqd.length, ssd.length);
     for (let word = 0; word < words; word++) {
+        if (
+            !(
+                pt[word] > since ||
+                qt[word] > since ||
+                st[word] > since ||
+                gpt[word] > since ||
+                gqt[word] > since ||
+                gst[word] > since
+            )
+        )
+            continue;
         const claims = word < runtime.poseClaims.length ? runtime.poseClaims[word] : 0;
         let bits = ((spd[word] | sqd[word]) & ~claims) | ssd[word];
         if (bits === 0) continue;
@@ -135,6 +167,8 @@ export function deriveTransforms(world: World): void {
             bits ^= mask;
             const eid = (word << 5) | (31 - Math.clz32(mask));
             if (!world.has(eid, Transform)) continue;
+            // Attaching a registered Transform reserves this row in every GlobalTransform column,
+            // so publishing this row cannot grow a column.
             const offset = eid * 4;
             const claimed = (claims & mask) !== 0;
             const scaleClaimed = runtime.scaleClaims.has(eid);
@@ -156,11 +190,12 @@ export function deriveTransforms(world: World): void {
                     scaleChanged = true;
                 }
             }
-            if (posChanged) pd[word] |= mask;
-            if (quatChanged) qd[word] |= mask;
-            if (scaleChanged) sd[word] |= mask;
+            if (posChanged) gp.markChanged(eid);
+            if (quatChanged) gq.markChanged(eid);
+            if (scaleChanged) gs.markChanged(eid);
         }
     }
+    runtime.lastRun = world.incrementChangeTick();
 }
 /** Derives initial placement before every ordinary fixed system. */
 export const GlobalTransformTickStartSystem: System = {

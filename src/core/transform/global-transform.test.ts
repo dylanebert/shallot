@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { component, f32 } from "../../engine/ecs/component";
 import { World } from "../../engine/ecs/world";
 import {
@@ -123,6 +123,59 @@ test("deriveTransforms visits marked eids beyond the first dirty word", () => {
         Array.from(world.storage(GlobalTransform).translation.column.slice(eid * 4, eid * 4 + 4)),
     ).toEqual([12, 13, 14, 15]);
     world.dispose();
+});
+
+test("derivation reads a second authored write in the same fixed tick", () => {
+    const world = new World();
+    world.registry.register(Transform);
+    const eid = world.create();
+    world.add(eid, Transform);
+    const source = world.storage(Transform).translation;
+    const global = world.storage(GlobalTransform).translation;
+
+    source.x.set(eid, 2);
+    deriveTransforms(world);
+    expect(global.x.get(eid)).toBe(2);
+    source.x.set(eid, 3);
+    deriveTransforms(world);
+    expect(global.x.get(eid)).toBe(3);
+    world.dispose();
+});
+
+test("derivation repairs a destination edit while the source mark is retained", () => {
+    const world = new World();
+    world.registry.register(Transform);
+    const eid = world.create();
+    world.add(eid, Transform, { translation: [2, 0, 0] });
+    deriveTransforms(world);
+    const global = world.storage(GlobalTransform).translation;
+
+    global.x.set(eid, 8);
+    deriveTransforms(world);
+    expect(global.x.get(eid)).toBe(2);
+    world.dispose();
+});
+
+test("derivation publishes changed lanes without revisiting them on an unchanged run", () => {
+    const world = new World();
+    world.registry.register(Transform);
+    const eid = world.create();
+    world.add(eid, Transform, { translation: [2, 0, 0] });
+    const field = world.fieldStorage(GlobalTransform, "translation");
+    const since = world.incrementChangeTick();
+    const has = spyOn(world, "has");
+    try {
+        deriveTransforms(world);
+        expect(field.changeTicks[eid >>> 5]).toBeGreaterThan(since);
+        expect(has).toHaveBeenCalledTimes(1);
+        has.mockClear();
+
+        deriveTransforms(world);
+        expect(has).not.toHaveBeenCalled();
+    } finally {
+        has.mockRestore();
+        world.dispose();
+    }
 });
 
 test("removing Transform does not derive its cleared fields into GlobalTransform", () => {

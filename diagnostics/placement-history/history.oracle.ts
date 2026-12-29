@@ -7,9 +7,9 @@ import { setupGlobals } from "@dylanebert/shallot/webgpu";
 
 await setupGlobals();
 
-test("report CPU step cost for static and fixed-moving placement histories", async () => {
+test("report CPU step cost for static, dense, sparse and same-value placement writes", async () => {
     const count = 10_000;
-    for (const moving of [false, true]) {
+    for (const movement of ["static", "dense", "sparse", "same-value"] as const) {
         const app = await createApp({ defaults: false, plugins: [RenderingPlugin] });
         try {
             const { world } = app;
@@ -21,13 +21,16 @@ test("report CPU step cost for static and fixed-moving placement histories", asy
             }
             globalTransformTable(world);
             let tick = 0;
-            if (moving) {
+            if (movement !== "static") {
+                const stride = movement === "sparse" ? 100 : 1;
                 world.addSystem({
                     group: "fixed",
                     update() {
                         tick++;
                         const translation = world.storage(Transform).translation;
-                        for (let i = 0; i < count; i++) translation.x.set(eids[i]!, i + tick);
+                        const offset = movement === "same-value" ? 0 : tick;
+                        for (let i = 0; i < count; i += stride)
+                            translation.x.set(eids[i]!, i + offset);
                     },
                 });
             }
@@ -42,7 +45,7 @@ test("report CPU step cost for static and fixed-moving placement histories", asy
             samples.sort((a, b) => a - b);
             console.log(JSON.stringify({
                 rows: count,
-                moving,
+                movement,
                 samples: samples.length,
                 medianMs: samples[500],
                 p95Ms: samples[950],
