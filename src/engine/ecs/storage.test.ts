@@ -1,3 +1,4 @@
+import { heapStats } from "bun:jsc";
 import { expect, test } from "bun:test";
 import type { ScalarField, Vector2Field, Vector4Field } from "./component";
 import { component } from "./component";
@@ -22,6 +23,22 @@ test("bulk field writes copy typed rows, preserve other rows, publish scalar-equ
         /write.*Float32Array.*Uint32Array/,
     );
     expect(Array.from(column.dirty)).toEqual([(1 << 2) | (1 << 7)]);
+});
+
+test("bulk writes of retained rows of many lengths retain no view per row", () => {
+    const storage = new WorldField(vec4, 256).bind();
+    const batches = Array.from({ length: 100 }, (_, i) => ({
+        eids: Uint32Array.from({ length: 100 + i }, (_, row) => row),
+        rows: new Float32Array((100 + i) * 4),
+    }));
+    const views = () => {
+        Bun.gc(true);
+        return heapStats().objectTypeCounts.Float32Array ?? 0;
+    };
+    const before = views();
+    for (const { eids, rows } of batches) storage.writeEncoded(eids, rows);
+    expect(views() - before).toBeLessThan(100);
+    expect(batches).toHaveLength(100);
 });
 
 test("bound four-lane writes grow, mark the correct word and preserve optional padding and numeric lanes", () => {

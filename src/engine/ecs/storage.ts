@@ -48,7 +48,6 @@ function bits(array: TypedArray): Uint32Array | Uint16Array | Uint8Array {
 export class WorldField<T extends FieldType = FieldType> {
     readonly type: T;
     readonly #column: Column;
-    readonly #writeRows = new WeakMap<TypedArray, Map<number, TypedArray[]>>();
 
     private readonly _world?: World;
 
@@ -188,25 +187,17 @@ export class WorldField<T extends FieldType = FieldType> {
         for (let i = 0; i < eids.length; i++) capacity = Math.max(capacity, eids[i] + 1);
         // Check capacity here: ensure serves every typed-array kind, so its length load is megamorphic and IC misses allocate.
         if (capacity > this.#column.array.length / this.type.lanes) this.ensure(capacity);
-        let byLanes = this.#writeRows.get(source);
-        if (!byLanes) {
-            byLanes = new Map();
-            this.#writeRows.set(source, byLanes);
-        }
-        let rows = byLanes.get(lanes);
-        if (!rows) {
-            rows = [];
-            for (let i = 0; i < eids.length; i++)
-                rows.push(source.subarray(i * lanes, (i + 1) * lanes) as TypedArray);
-            byLanes.set(lanes, rows);
-        }
         const column = this.#column;
         const { array, dirty, ticks } = column;
         const tick = column.clock.tick;
+        const stride = this.type.lanes;
+        const offset = Math.max(0, lane);
         if (eids.length !== 0) column.latest = tick;
         for (let i = 0; i < eids.length; i++) {
             const eid = eids[i];
-            array.set(rows[i], eid * this.type.lanes + Math.max(0, lane));
+            const from = i * lanes;
+            const to = eid * stride + offset;
+            for (let j = 0; j < lanes; j++) array[to + j] = source[from + j];
             dirty[eid >>> 5] |= 1 << (eid & 31);
             ticks[eid >>> 5] = tick;
         }
