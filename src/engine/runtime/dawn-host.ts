@@ -25,7 +25,7 @@ export async function loadDawn<T>(
         const code = (cause as { code?: unknown } | null)?.code;
         if (code === "MODULE_NOT_FOUND" || code === "ERR_MODULE_NOT_FOUND") {
             throw new UnsupportedError(
-                'The optional "webgpu" peer is missing; install it with `bun add webgpu` before calling setupGlobals().',
+                'The optional "webgpu" peer is missing; install it with `bun add webgpu`.',
                 [],
                 { cause },
             );

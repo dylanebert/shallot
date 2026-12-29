@@ -3,7 +3,7 @@ import { installedDawn } from "./replay-provider";
 
 let gpu: GPU | undefined;
 
-/** Installs Dawn's WebGPU globals for headless builds in Bun or Node. */
+/** Installs Dawn's WebGPU globals for headless apps in Bun or Node. */
 export async function setupGlobals(): Promise<void> {
     const { create, globals } = await loadDawn(
         process.platform,

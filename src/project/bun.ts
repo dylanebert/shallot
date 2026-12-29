@@ -33,7 +33,7 @@ function nearestPackageRoot(from: string): string {
     }
 }
 
-/** Bun's test preload: TypeGPU transform plus name-based linked-peer routing. */
+/** The Bun plugin tests and headless games preload: TypeGPU transform plus name-based linked-peer routing. */
 export function shallot({ root }: Options): BunPlugin {
     // Bun has no project-root API. The preload supplies its own directory; resolve the package that
     // owns it instead of using cwd, which may be a workspace root.

@@ -475,8 +475,9 @@ export function mountOverlay(canvas: HTMLElement | null, world?: World): HTMLDiv
 }
 
 /**
- * build the app and start the `requestAnimationFrame` frame loop, mounting `config.ui` (web only). the
- * loop drives `world.step(dt)` each frame, GPU-fence backpressured so it never runs far ahead of the GPU.
+ * build the app and start its frame loop, clocked by `requestAnimationFrame` on web and by timers when
+ * headless, mounting `config.ui` (web only). the loop drives `world.step(dt)` each frame, GPU-fence
+ * backpressured so it never runs far ahead of the GPU.
  * system setup/update errors are logged and the system pauses until the page reloads or it is removed and
  * added again, which reruns its setup; the frame finishes. A GPU failure stops the loop and
  * reaches the loading screen with its settled class, without recovery.
