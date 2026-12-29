@@ -2592,8 +2592,15 @@ function solvePhysics(world: World, timeStep: number, subStepCount: number): voi
     global.rotation.writeEncoded(rows.eids, rows.quat);
     global.linearVelocity.writeEncoded(rows.eids, rows.vel);
     const pose = world.storage(Transform);
+    const candidates = runtime.poseCandidates;
+    // A solver callback can write a Transform the next capture must still read.
+    const unread =
+        world.fieldStorage(Transform, "translation").changeTick > candidates.lastRun ||
+        world.fieldStorage(Transform, "rotation").changeTick > candidates.lastRun;
     pose.translation.writeEncoded(rows.eids, rows.pos);
     pose.rotation.writeEncoded(rows.eids, rows.quat);
+    // These poses came from the solver, so the next capture need not compare them with it.
+    if (!unread) candidates.lastRun = world.incrementChangeTick();
     publishSleeping(world, runtime);
     publishAttachedShapes(world);
 }

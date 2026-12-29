@@ -21,6 +21,7 @@ import {
     setTransform,
 } from "./runtime";
 import { bodyGetTransform } from "./world/body";
+import { PhysicsWorldDefinition } from "./world-definition";
 
 const SyncSystem = StandardPhysicsPlugin.systems![0];
 
@@ -110,6 +111,63 @@ test("unchanged moving poses and snapshot restore issue no set-transform", async
         } finally {
             setter.mockRestore();
         }
+    } finally {
+        app.dispose();
+    }
+});
+
+test("a step compares no pose the previous step published", async () => {
+    const app = await createApp({ defaults: false, plugins: [StandardPhysicsPlugin] });
+    try {
+        const w = app.world;
+        const bodies = Array.from({ length: 40 }, () => w.create());
+        for (const [i, eid] of bodies.entries()) {
+            w.add(eid, Transform, { translation: [i * 3, 10, 0] });
+            w.add(eid, Body, { type: BodyType.Dynamic });
+            w.add(eid, Shape);
+        }
+        w.tick();
+        const height = w.storage(Transform).translation.y;
+        const before = height.get(bodies[39]);
+        const read = spyOn(kernel(w), "bodyColumnPtr");
+        try {
+            w.tick();
+            expect(height.get(bodies[39])).toBeLessThan(before);
+            expect(read).not.toHaveBeenCalled();
+            // The control: an authored pose is still compared.
+            height.set(bodies[0], 50);
+            w.tick();
+            expect(read).toHaveBeenCalled();
+        } finally {
+            read.mockRestore();
+        }
+    } finally {
+        app.dispose();
+    }
+});
+
+test("a teleport written by a solver callback applies on the next step", async () => {
+    const app = await createApp({ defaults: false, plugins: [StandardPhysicsPlugin] });
+    try {
+        const w = app.world,
+            target = w.create();
+        w.add(target, Body);
+        for (const x of [0, 0.5]) {
+            const eid = w.create();
+            w.add(eid, Transform, { translation: [x, 0, 0] });
+            w.add(eid, Body, { type: BodyType.Dynamic });
+            w.add(eid, Shape, { kind: ShapeKind.Sphere, enableCustomFiltering: 1 });
+        }
+        let calls = 0;
+        w.resource(PhysicsWorldDefinition).customFilterCallback = () => {
+            if (calls++ === 0) w.storage(Transform).translation.set(target, 7, 8, 9);
+            return true;
+        };
+        w.tick();
+        expect(calls).toBeGreaterThan(0);
+        expect(pose(w, target).p.x).toBe(0);
+        w.tick();
+        expect(pose(w, target).p).toEqual({ x: 7, y: 8, z: 9 });
     } finally {
         app.dispose();
     }
