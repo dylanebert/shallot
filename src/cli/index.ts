@@ -25,7 +25,7 @@ const usage = `
     create <name>                create a project from minimal or an example
     publish [options]            build, publish and verify a public web game
     share [dir]                  share a built multiplayer game for device testing
-    dev --target <platform>      develop a desktop app
+    dev --target <platform>      develop a desktop app or run headless
     build --target <platform>    build a desktop app
     preview --target <platform>  launch a desktop build
 
@@ -158,9 +158,14 @@ const commandUsage = {
 `,
     dev: `
   shallot dev --target <platform> [dir] [Vite options]
+  shallot dev --target headless [dir]
+
+  Headless runs src/main.ts under Bun without a window. Install the optional
+  GPU peer with \`bun add webgpu\`. No desktop flags or Vite options apply.
+  On Windows, run the CLI with a copy of Bun named node.exe so Dawn can load.
 
   Develop with hot reload in a native desktop shell. Web projects run \`bun run dev\`.
-  The directory defaults to the current directory (.). Other arguments go to Vite unchanged.
+  The directory defaults to the current directory (.). For desktop targets, other arguments go to Vite unchanged.
 
   Common examples
     bun run dev
@@ -330,10 +335,22 @@ export function parseCliArgs(raw: string[]): CliArgs {
         }
     }
 
-    if (subcmd === "dev" && release) throw new Error("--release is not supported by dev");
-
-    // A leading positional is Vite's root, expressed as the command's working directory.
+    // The leading positional is the project's working directory.
     const dir = viteArgs[0] && !viteArgs[0].startsWith("-") ? viteArgs.shift()! : ".";
+    if (target === "headless") {
+        if (subcmd !== "dev") {
+            throw new Error(
+                `Headless does not support ${subcmd}; use \`shallot dev --target headless [dir]\`.`,
+            );
+        }
+        const extra = portable ? "--portable" : release ? "--release" : viteArgs[0];
+        if (extra !== undefined) {
+            throw new Error(
+                `Headless does not accept ${extra}; use \`shallot dev --target headless [dir]\`.`,
+            );
+        }
+    }
+    if (subcmd === "dev" && release) throw new Error("--release is not supported by dev");
     if (subcmd === "preview" && viteArgs.length)
         throw new Error(`unexpected argument: ${viteArgs[0]}`);
     return { kind: "run", subcmd, dir, target, release, portable, viteArgs };
@@ -417,6 +434,17 @@ export async function main(
         exit(0);
     }
     const target = parsed.target;
+    if (target === "headless") {
+        let status: number;
+        try {
+            const { runHeadless } = await import("./headless");
+            status = await runHeadless(resolve(parsed.dir));
+        } catch (error) {
+            console.error(error instanceof Error ? error.message : String(error));
+            exit(1);
+        }
+        exit(status);
+    }
     if (!target || target === "web") {
         console.error(
             `For web, run \`bun run ${parsed.subcmd}\`; for desktop, rerun with \`--target mac|windows|linux\`.`,

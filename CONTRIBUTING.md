@@ -36,6 +36,7 @@ Only `scripts/lavapipe.sh` needs Docker, running amd64 containers natively or un
 
 - A `shallot` command does only what Shallot knows: it may invoke project commands, but never owns processes Vite, Bun or Playwright own
 - Web runs through the project's Vite scripts (`bun run dev`, `bun run build`, `bun run preview`). `bunx shallot share` builds a multiplayer project at the origin root and prints one temporary public HTTPS link for device testing. Native dev and build add the shell, and native preview launches the existing build; all three take a native target
+- `shallot dev --target headless [dir]` runs `src/main.ts` under Bun after preloading the TypeGPU transform and Dawn. Install `webgpu` in the project. Headless runs from source, not through Vite, and has no build or preview.
 - A custom multiplayer `server.ts` can support `share` by accepting `--host 127.0.0.1 --port 0` and writing `Shallot server listening on port <port>` to stdout after binding. The client reads `VITE_SHALLOT_SERVER=/` as a same-origin WebSocket endpoint. Room reservations use the same origin at `/rooms`.
 - In the engine checkout, `bun run build` refreshes committed crate artifacts only when their input stamps are stale; running a crate build script directly forces regeneration
 - Package scripts are lifecycle hooks, the engine build, or:
@@ -99,7 +100,8 @@ Layers run from `engine` outward through `core`, `standard` and `extras`. Depend
 
 - CPU-only compositions build and step without a WebGPU backend; [Plugin.gpu and AppConfig.device](src/engine/app/index.ts) declare device needs
 - Native GPU apps require an identified hardware adapter before plugin preparation; `SHALLOT_ALLOW_SOFTWARE_GPU=1` at launch permits deliberate software use. Browser and headless apps have no such requirement
-- Headless Bun and Node GPU apps install the optional `webgpu` peer and call `setupGlobals` from `@dylanebert/shallot/webgpu` before building; browser GPU apps use the host's WebGPU
+- Headless GPU apps install the optional `webgpu` peer. The headless CLI calls `setupGlobals` before loading the game; direct Bun or Node tooling can call it from `@dylanebert/shallot/webgpu`. Browser GPU apps use the host's WebGPU
+- The package's `#platform` import selects headless under Bun and web by default. Headless frames use timers without a refresh-rate cap
 - Each app owns its world storage and allocations; disposing one releases its resources, not the device or a sibling's data
 - Builds serialize registration and warm-up; completed apps coexist
 - Components declare fields, not storage or GPU residency
@@ -112,7 +114,7 @@ Layers run from `engine` outward through `core`, `standard` and `extras`. Depend
 
 ### Frame schedule
 
-- `runApp` is clocked by `requestAnimationFrame` alone and requests the next callback before GPU work. A step's delta is the difference between rAF timestamps, never `now()`, whose CPU-sampled deltas jitter motion
+- On web, `runApp` is clocked by `requestAnimationFrame` alone and requests the next callback before GPU work. A step's delta is the difference between rAF timestamps, never `now()`, whose CPU-sampled deltas jitter motion
 - Simulation runs fixed 60 Hz ticks from an accumulator, at most four a step, and rendering interpolates by `fixedAlpha`. The rate is one constant; changing it rewrites tick-count tests, tuning and replays
 - Input is sampled once per callback into tick-addressed records, while camera look applies per frame. Fixed systems read tick records, never devices, and an instantaneous action stays latched until a tick consumes it
 - A callback is skipped only while six frames are pending: Chrome's rAF throttle can engage too late to bound queued GPU work, and a web callback cannot block like a native frame-latency cap

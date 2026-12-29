@@ -59,7 +59,7 @@ test("bare shallot presents the project map, loop, commands, targets and help co
     create <name>                create a project from minimal or an example
     publish [options]            build, publish and verify a public web game
     share [dir]                  share a built multiplayer game for device testing
-    dev --target <platform>      develop a desktop app
+    dev --target <platform>      develop a desktop app or run headless
     build --target <platform>    build a desktop app
     preview --target <platform>  launch a desktop build
 
@@ -169,9 +169,14 @@ test("shallot dev --help presents dev options without build-only options", async
     expect(result.stdout.trim()).toBe(
         `
   shallot dev --target <platform> [dir] [Vite options]
+  shallot dev --target headless [dir]
+
+  Headless runs src/main.ts under Bun without a window. Install the optional
+  GPU peer with \`bun add webgpu\`. No desktop flags or Vite options apply.
+  On Windows, run the CLI with a copy of Bun named node.exe so Dawn can load.
 
   Develop with hot reload in a native desktop shell. Web projects run \`bun run dev\`.
-  The directory defaults to the current directory (.). Other arguments go to Vite unchanged.
+  The directory defaults to the current directory (.). For desktop targets, other arguments go to Vite unchanged.
 
   Common examples
     bun run dev
@@ -331,6 +336,41 @@ test("dev refuses release and preview refuses arguments it cannot forward", asyn
         const parsed = parseCliArgs([command, "--target", "mac", ".", "--foo", "extra"]);
         expect(parsed.kind === "run" && parsed.viteArgs).toEqual(["--foo", "extra"]);
     }
+});
+
+test("headless dev accepts a directory but refuses desktop commands and Vite arguments", async () => {
+    expect(parseCliArgs(["dev", "--target=headless"])).toMatchObject({
+        kind: "run",
+        subcmd: "dev",
+        target: "headless",
+        dir: ".",
+    });
+    expect(parseCliArgs(["dev", "--target", "headless", "game"])).toMatchObject({ dir: "game" });
+    for (const [command, ...args] of [
+        ["build"],
+        ["preview"],
+        ["dev", "--portable"],
+        ["dev", "--release"],
+        ["dev", "--host"],
+        ["dev", "--", "--host"],
+        ["dev", "game", "extra"],
+    ]) {
+        const invocation = [command!, "--target", "headless", ...args];
+        const detail = args.at(-1) === "extra" ? "extra" : (args[0] ?? command);
+        expect(() => parseCliArgs(invocation)).toThrow(
+            `Headless does not ${args.length ? "accept" : "support"} ${detail}`,
+        );
+        expect(() => parseCliArgs(invocation)).toThrow("shallot dev --target headless [dir]");
+    }
+});
+
+test("headless dev names a missing src/main.ts", async () => {
+    const path = join(tmpdir(), `shallot-missing-project-${process.pid}`);
+    expectError(/^Headless requires a game entry at /);
+    const result = await cli("dev", "--target", "headless", path);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain(join(path, "src/main.ts"));
+    expect(result.stderr).toContain("Move the startup script into src/main.ts");
 });
 
 test("native commands name a missing project directory before looking for a build", async () => {

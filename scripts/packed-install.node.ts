@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { TIMEOUT } from "@dylanebert/shallot/testing";
 import { normalizePath } from "../src/project/paths";
+import { bunChild } from "./bun-child";
 import {
     assertCopiedNodeCase,
     assertCreatedExample,
@@ -184,6 +185,38 @@ for (const name of examples) {
                 ).toEqual([]);
             }
         });
+
+        if (name === "minimal") {
+            test("headless dev names the webgpu peer omitted by the created project", () => {
+                const { project, manifest } = example(name);
+                expect(manifest.devDependencies.webgpu).toBeUndefined();
+                // Bun may install an optional peer even when the scaffold doesn't declare it.
+                const peer = join(project, "node_modules/webgpu");
+                const installed = existsSync(peer);
+                if (installed) renameSync(peer, `${peer}.held`);
+                try {
+                    const bin = join(
+                        project,
+                        "node_modules/@dylanebert/shallot/dist/cli/shallot.js",
+                    );
+                    const args = [bin, "dev", "--target", "headless"];
+                    const result = Bun.spawnSync({
+                        ...(process.platform === "win32"
+                            ? bunChild(args)
+                            : { cmd: ["node", ...args] }),
+                        cwd: project,
+                        stderr: "pipe",
+                        timeout: TIMEOUT.node,
+                    });
+                    const stderr = result.stderr.toString();
+                    expect(result.exitCode, stderr).toBe(1);
+                    expect(stderr).toContain('The optional "webgpu" peer is missing');
+                    expect(stderr).toContain("bun add webgpu");
+                } finally {
+                    if (installed) renameSync(`${peer}.held`, peer);
+                }
+            });
+        }
 
         test(`${name} type-checks in its copy`, () => {
             const { project, manifest } = example(name);

@@ -64,6 +64,12 @@
     "bin": {
         "shallot": "./dist/cli/shallot.js"
     },
+    "imports": {
+        "#platform": {
+            "bun": "./src/engine/runtime/platform.headless.ts",
+            "default": "./src/engine/runtime/platform.web.ts"
+        }
+    },
     "files": [
         "src",
         "bin",
