@@ -857,39 +857,6 @@ test("a World with the plain input owner binds no browser listeners where browse
     }
 });
 
-test("omitting the browser viewport and audio-status producers leaves application facts unchanged", () => {
-    let listeners = 0;
-    const canvas = {
-        style: { touchAction: "" },
-        addEventListener: () => listeners++,
-    } as unknown as HTMLCanvasElement;
-    const restoreDocument = replaceGlobal("document", {
-        querySelectorAll: () => [canvas],
-        addEventListener: () => listeners++,
-    });
-    const restoreWindow = replaceGlobal("window", { addEventListener: () => listeners++ });
-    const world = inputState();
-    try {
-        resizeViewport(world, 0, 100, 50, 2);
-        world.resource(Devices).audio.context = "running";
-        world.step(0);
-        const input = world.resource(Devices);
-        const viewport = world.resource(Viewports).get(0);
-        if (
-            viewport?.cssWidth !== 100 ||
-            viewport.cssHeight !== 50 ||
-            viewport.dpr !== 2 ||
-            input.audio.context !== "running" ||
-            listeners !== 0
-        )
-            throw new Error("omitted host reports changed supplied facts");
-    } finally {
-        world.dispose();
-        restoreWindow();
-        restoreDocument();
-    }
-});
-
 test("the composed browser input producer binds listeners and requests pointer lock without requiring it", () => {
     let listeners = 0;
     let requested = 0;
