@@ -760,6 +760,7 @@ function releaseAll(d: DeviceRecord): void {
     clearTouch(d);
 }
 
+/** Suspend or resume one World's device producers. Suspension releases held inputs with normal edges. */
 export function setInputEnabled(world: World, on: boolean): void {
     const d = record(world);
     d.enabled = on;

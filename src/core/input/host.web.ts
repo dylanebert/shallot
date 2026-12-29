@@ -546,7 +546,6 @@ export function releasePointerLock(world: World): void {
     a.host.releasePointerLock(element);
 }
 
-/** Suspend or resume one World's device producers. Suspension releases held inputs with normal edges. */
 function defaultInputHost(): InputHost | null {
     if (typeof document === "undefined" || typeof window === "undefined") return null;
     return {
