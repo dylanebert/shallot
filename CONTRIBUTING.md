@@ -394,7 +394,7 @@ Examples are the outer loop: a user's problem exposes a missing mechanism, and t
 - Every public promise is owed an example whose answer depends on it
 - There are no duplicate demonstrations; the one showing the engine at its best stays
 - Each example has a check that fails when its answer breaks, or the example is removed
-- A change to an example also runs the engine tests that read it, `rg -l 'examples/<name>' src scripts diagnostics`, apart from manual oracles
+- A change to an example also runs the engine tests that read it, `rg -l 'examples/<name>' src scripts diagnostics`, apart from manual oracles, and the Node tests that copy a template through `shallot create`, `rg -l '"create"|runCreate\(' src scripts -g '*.node.ts'`
 
 ### How it looks
 
