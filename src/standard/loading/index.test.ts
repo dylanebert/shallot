@@ -60,6 +60,15 @@ class Element {
     replaceChildren(...children: Element[]): void {
         this.children = children;
     }
+    querySelector(selector: string): Element | null {
+        if (selector !== "[data-shallot-bootstrap]") return null;
+        for (const child of this.children) {
+            if (child.hasAttribute("data-shallot-bootstrap")) return child;
+            const match = child.querySelector(selector);
+            if (match) return match;
+        }
+        return null;
+    }
     remove(): void {
         if (this.parentElement)
             this.parentElement.children = this.parentElement.children.filter(
@@ -97,7 +106,7 @@ function withDocument(run: (body: Element) => void): void {
     const fake = {
         body,
         createElement: () => new Element(),
-        querySelector: () => null,
+        querySelector: body.querySelector.bind(body),
     } as unknown as Document;
     Object.defineProperty(globalThis, "document", { configurable: true, value: fake });
     Object.defineProperty(globalThis, "getComputedStyle", {
@@ -180,10 +189,35 @@ test("dark loading preserves progress colors, readable notices and errors, and c
     });
 });
 
+test("default loading takes over the page bootstrap", () => {
+    withDocument((body) => {
+        const bootstrap = body.appendChild(new Element());
+        bootstrap.setAttribute("data-shallot-bootstrap", "");
+        const cleanup = shallotDark().show();
+        expect(bootstrap.isConnected).toBe(false);
+        cleanup?.();
+    });
+});
+
+test("loading in a custom container leaves the page bootstrap alone", () => {
+    withDocument((body) => {
+        const pageBootstrap = body.appendChild(new Element());
+        pageBootstrap.setAttribute("data-shallot-bootstrap", "");
+        const container = body.appendChild(new Element());
+        const bootstrap = container.appendChild(new Element());
+        bootstrap.setAttribute("data-shallot-bootstrap", "");
+        const cleanup = shallotDark({ container: container as unknown as HTMLElement }).show();
+        expect(bootstrap.isConnected).toBe(false);
+        expect(pageBootstrap.isConnected).toBe(true);
+        cleanup?.();
+    });
+});
+
 test("loading takes over only the host bootstrap explicitly assigned to it", () => {
     withDocument((body) => {
         const bootstrap = body.appendChild(new Element());
         const embeddedSurface = body.appendChild(new Element());
+        embeddedSurface.setAttribute("data-shallot-bootstrap", "");
         const screen = shallotDark({ bootstrap: bootstrap as unknown as HTMLElement });
 
         const cleanup = screen.show();

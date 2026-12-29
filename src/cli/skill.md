@@ -5,7 +5,7 @@ description: Learn a Shallot project's API from the installed package and check 
 
 # Shallot project
 
-Start with this project's entry, plugins and tests. Use `bunx shallot create --help` to find the closest example. In `node_modules/@dylanebert/shallot/`, see `examples/` for working code and tests and `src/` for API documentation.
+Start with this project's entry, plugins and tests. In `minimal`, `index.html` loads `src/main.ts`, which calls `runApp`. Use `bunx shallot create --help` to find the closest example. In `node_modules/@dylanebert/shallot/`, see `examples/` for working code and tests and `src/` for API documentation.
 
 ## Testing
 

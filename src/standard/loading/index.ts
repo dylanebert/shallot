@@ -27,7 +27,7 @@ export interface SplashOptions {
     profile?: SplashProfile;
     /** parent for the startup overlay; omitted means the canvas parent or document body */
     container?: HTMLElement;
-    /** host-owned surface painted before imports; removed when this loading screen takes over */
+    /** surface removed on takeover; defaults to the first `[data-shallot-bootstrap]` in the container or document */
     bootstrap?: HTMLElement;
 }
 
@@ -472,9 +472,12 @@ function loading(theme: Theme, options: SplashOptions): Loading {
 
     const screen: Loading = {
         show() {
-            options.bootstrap?.remove();
             overlay = createOverlay(theme.bg, options.container);
             if (!overlay) return;
+            const bootstrap =
+                options.bootstrap ??
+                (options.container ?? document).querySelector("[data-shallot-bootstrap]");
+            bootstrap?.remove();
 
             content = panel(276, "center");
             const progressBar = createProgressBar(theme);

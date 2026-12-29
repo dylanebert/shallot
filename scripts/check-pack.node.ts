@@ -183,6 +183,7 @@ test("the npm package contains only declared files and required consumers", asyn
         "examples/minimal/index.html",
         "examples/minimal/playwright.config.ts",
         "examples/minimal/public/icon.svg",
+        "examples/minimal/src/main.ts",
         "examples/minimal/src/welcome/index.ts",
         "examples/minimal/tsconfig.json",
         "examples/minimal/vite.config.ts",
