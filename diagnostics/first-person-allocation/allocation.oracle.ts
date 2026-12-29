@@ -19,7 +19,7 @@ function table(
         ? `; page frame-counter bracket ${span.frames}–${span.framesAtMost} frames`
         : "";
     const admitted =
-        browser === undefined ? "" : `, beside ${browser} bytes admitted inside WebGPU and native then calls`;
+        browser === undefined ? "" : `, beside ${browser} bytes admitted inside WebGPU calls, devicePixelRatio reads and native then calls`;
     return [
         `${label}: ${bytes} bytes${bracket} at ${sites.length} sites${admitted}`,
         ...sites.map(
@@ -58,12 +58,12 @@ function traceReport(sample: PageSample): string {
     ].join("\n");
 }
 
-test("a warm requestAnimationFrame frame of a production web build of the first-person example's plugins without its profiler, stepped by its own page loop in a headed browser on a real adapter, allocates no JavaScript heap in any steady window outside WebGPU calls, the harness's wrapper included, and native then calls, with nothing surviving a full collection", async () => {
-    // 5400 warm frames reach past the last first optimization of per-frame code: on a 240 Hz seat
-    // flushMeshes, which returns at its first check most frames, first optimizes near frame 5000, and
-    // per-tick functions after the 500 invocations V8 waits following a type-feedback change. That warm
-    // and 120-frame windows fit the build, headed launch and six profiled spans inside the budget on a page
-    // presenting at its display's rate. A host that cannot sustain the frame budget fails by name rather
+test("a warm requestAnimationFrame frame of a production web build of the first-person example's plugins without its profiler, stepped by its own page loop in a headed browser on a real adapter, allocates no JavaScript heap in any steady window outside WebGPU calls and devicePixelRatio reads, the harness's wrappers included, and native then calls, with nothing surviving a full collection", async () => {
+    // 5400 warm frames reach past the first optimization of nearly all per-frame code, so few windows are
+    // retaken: on a 240 Hz seat flushMeshes, which returns at its first check most frames, first optimizes near
+    // frame 5000, and per-tick functions after the 500 invocations V8 waits following a type-feedback change.
+    // That warm and 120-frame windows fit the build, headed launch and six profiled spans inside the budget on
+    // a page presenting at its display's rate. A host that cannot sustain the frame budget fails by name rather
     // than trimming the warm.
     const sample = await samplePage(resolve(import.meta.dir, "page"), {
         warm: 5400,

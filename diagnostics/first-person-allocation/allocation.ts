@@ -85,8 +85,8 @@ const ALLOCATION_BUNDLE_ASSETS: readonly string[] = [
  * Wrappers tier up on their first call: a JS-to-Wasm or Wasm-to-JS wrapper tiers up after a call budget,
  * allocating on the JavaScript heap outside the optimization trace, so a rarely called import, such as the
  * solver's spin pause, would otherwise tier up inside a window.
- * Chromium receives these timing flags except the pretenuring one, without the Node trace refusal. The Node
- * sampler also starts with DEFERRED_TURBOFAN_FLAGS and enables Turbofan once the subject is created.
+ * Chromium receives these timing flags except the pretenuring one, and its page sampler takes a window again
+ * when the trace shows an optimization in it. The Node sampler also starts with DEFERRED_TURBOFAN_FLAGS and enables Turbofan once the subject is created.
  */
 export const TIER_FLAGS = [
     "--no-concurrent-recompilation",

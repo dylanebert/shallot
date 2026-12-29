@@ -6,8 +6,9 @@ import { browserAllocated } from "./display";
 type PageFrame = { name: string; url: string };
 const engine = (name: string): PageFrame => ({ name, url: "http://page/assets/index.js" });
 const native = (name: string): PageFrame => ({ name, url: "" });
-// The harness's forwarding function at each WebGPU method, injected by init script and so without a URL.
-const boundary = native("shallotWebGpuBoundary");
+// The harness's forwarding function at each WebGPU method and the devicePixelRatio getter, injected by init
+// script and so without a URL.
+const boundary = native("shallotBrowserBoundary");
 type ProfileNode = Parameters<typeof attribute>[0]["head"];
 
 /** Whether `browserAllocated` admits one sample whose frames below the page's run frame are `frames`. */
@@ -38,23 +39,23 @@ function admitted(...frames: PageFrame[]): boolean {
     return browserAllocated(rows[0]);
 }
 
-test("a sample with only native frames below the WebGPU boundary, or made by the boundary itself, is the browser's", () => {
+test("a sample with only native frames below the browser boundary, or made by the boundary itself, is the browser's", () => {
     expect(admitted(engine("submitDrawEncoder"), boundary, native("submit"))).toBe(true);
     // the boundary's own arguments object
     expect(admitted(engine("submitDrawEncoder"), boundary)).toBe(true);
 });
 
-test("a sample in a JavaScript frame the browser calls back into below the WebGPU boundary is the engine's", () => {
+test("a sample in a JavaScript frame the browser calls back into below the browser boundary is the engine's", () => {
     expect(admitted(engine("record"), boundary, engine("callback"))).toBe(false);
     expect(admitted(engine("record"), boundary, engine("callback"), native("Array"))).toBe(false);
 });
 
-test("an all-native sample with no WebGPU boundary on its stack is the engine's", () => {
+test("an all-native sample with no browser boundary on its stack is the engine's", () => {
     expect(admitted(native("requestAnimationFrame"))).toBe(false);
     expect(admitted(engine("step"), native("submit"))).toBe(false);
 });
 
-test("under nested WebGPU boundaries, only the frames below the innermost one decide", () => {
+test("under nested browser boundaries, only the frames below the innermost one decide", () => {
     expect(
         admitted(engine("record"), boundary, engine("callback"), boundary, native("createBindGroup")),
     ).toBe(true);

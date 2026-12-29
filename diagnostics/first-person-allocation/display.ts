@@ -107,8 +107,8 @@ const FRAME_LOOP = {
     name: "frame",
 };
 
-/** the name of the harness's frame at each WebGPU method */
-const WEBGPU_BOUNDARY = "shallotWebGpuBoundary";
+/** the name of the harness's frame at each WebGPU method and at the `devicePixelRatio` getter */
+const BROWSER_BOUNDARY = "shallotBrowserBoundary";
 
 /**
  * The harness's frame at the WebGPU API, injected into every document before the page's scripts. The sampler
@@ -117,11 +117,12 @@ const WEBGPU_BOUNDARY = "shallotWebGpuBoundary";
  * forwarding function V8 never optimizes, and so never inlines, which stays on the stack between the engine's
  * caller and the browser. It forwards exactly the caller's arguments, so every call behaves as it does
  * unwrapped; its arguments object is allocated beneath the boundary and admitted with the browser's work. The
- * engine's argument expressions still run in the engine's frame.
+ * engine's argument expressions still run in the engine's frame. The `devicePixelRatio` getter takes the same
+ * frame: at a fractional ratio, each read returns a heap number the browser allocates.
  */
-const WEBGPU_BOUNDARY_SCRIPT = `(() => {
+const BROWSER_BOUNDARY_SCRIPT = `(() => {
     const forward = (original) =>
-        function ${WEBGPU_BOUNDARY}(a, b, c, d, e, f, g) {
+        function ${BROWSER_BOUNDARY}(a, b, c, d, e, f, g) {
             switch (arguments.length) {
                 case 0: return original.call(this);
                 case 1: return original.call(this, a);
@@ -148,13 +149,17 @@ const WEBGPU_BOUNDARY_SCRIPT = `(() => {
             methods++;
         }
     }
-    window.__shallotWebGpuMethods = methods;
+    const ratio = Object.getOwnPropertyDescriptor(window, "devicePixelRatio");
+    const get = forward(ratio.get);
+    %NeverOptimizeFunction(get);
+    Object.defineProperty(window, "devicePixelRatio", { ...ratio, get });
+    window.__shallotBoundaryMethods = methods;
 })();
 `;
 
 /**
- * True for a sample admitted as the browser's: one whose frames from the innermost WebGPU boundary down are all
- * native, so the harness's boundary frame is admitted with the WebGPU call it wraps, or whose innermost frame is
+ * True for a sample admitted as the browser's: one whose frames from the innermost browser boundary down are all
+ * native, so the harness's boundary frame is admitted with the browser call it wraps, or whose innermost frame is
  * any native `then`.
  */
 export function browserAllocated(row: AllocationSite): boolean {
@@ -162,7 +167,7 @@ export function browserAllocated(row: AllocationSite): boolean {
     const last = stack[stack.length - 1];
     if (last?.native && last.functionName === "then") return true;
     const boundary = stack.findLastIndex(
-        (frame) => frame.native && frame.functionName === WEBGPU_BOUNDARY,
+        (frame) => frame.native && frame.functionName === BROWSER_BOUNDARY,
     );
     return boundary >= 0 && stack.slice(boundary + 1).every((frame) => frame.native);
 }
@@ -202,8 +207,25 @@ const RATE_SPAN_MS = 250;
 /** how often a frame wait re-reads the page's frame count; each wait can overshoot by this much. */
 const ADVANCE_POLL_MS = 50;
 
-/** the trace categories the GC and frame-pacing evidence is read from. */
-const TRACE_CATEGORIES = ["devtools.timeline", "disabled-by-default-v8.gc"];
+/** the trace categories the GC, frame-pacing and optimization evidence is read from. */
+const TRACE_CATEGORIES = [
+    "devtools.timeline",
+    "disabled-by-default-v8.gc",
+    "disabled-by-default-v8.compile",
+];
+
+/**
+ * V8's events for installing new code for a function. The code's metadata is heap-allocated, and the sampler
+ * charges it to the function or its caller, so a window holding one is no reading of what the page allocates.
+ */
+const TIER_EVENTS = [
+    "V8.OptimizeCode",
+    "V8.MaglevPrepare",
+    "V8.FinalizeBaselineConcurrentCompilation",
+];
+
+/** how many times a window is taken before a page that compiles in every one fails. */
+const WINDOW_ATTEMPTS = 24;
 
 /** a long frame is a presentation interval above this multiple of the measured refresh period. */
 const LONG_FRAME = 1.5;
@@ -234,13 +256,14 @@ type TraceEvent = {
 };
 
 /**
- * the collections, presented frames and long frames in `events`. `MinorGC` and `MajorGC` carry the pause
- * on the devtools timeline; `V8.GCTraceGCNVP` carries the same collection's reason and promoted bytes,
+ * the collections, presented frames and long frames in `segments`, each one unbroken trace. `MinorGC` and
+ * `MajorGC` carry the pause on the devtools timeline; `V8.GCTraceGCNVP` carries the same collection's reason and promoted bytes,
  * matched by order. {@link FRAME_EVENT} is the page's own presented frame, in the same trace clock, so a
  * long frame and a collection are compared without crossing clocks. Every read is restricted to the one
  * thread the collections ran on, so another process's frames never enter the correlation.
  */
-function readTrace(events: readonly TraceEvent[]): PlayTrace {
+function readTrace(segments: readonly (readonly TraceEvent[])[]): PlayTrace {
+    const events = segments.flat();
     const gc = events.find((event) => event.name === "MinorGC" || event.name === "MajorGC");
     const onThread = (event: TraceEvent) =>
         gc === undefined || (event.pid === gc.pid && event.tid === gc.tid);
@@ -269,27 +292,25 @@ function readTrace(events: readonly TraceEvent[]): PlayTrace {
             forced: FORCED_REASONS.includes(detail?.reason ?? ""),
         });
     }
-    const presented = events
-        .filter((event) => event.name === FRAME_EVENT && onThread(event))
-        .sort((a, b) => a.ts - b.ts);
-    const gaps: number[] = [];
-    for (let i = 1; i < presented.length; i++)
-        gaps.push((presented[i].ts - presented[i - 1].ts) / 1000);
-    const sorted = [...gaps].sort((a, b) => a - b);
+    const intervals = segments.flatMap((segment) => {
+        const presented = segment
+            .filter((event) => event.name === FRAME_EVENT && onThread(event))
+            .sort((a, b) => a.ts - b.ts);
+        return presented.slice(1).map((event, i) => ({ from: presented[i].ts, to: event.ts }));
+    });
+    const sorted = intervals.map(({ from, to }) => (to - from) / 1000).sort((a, b) => a - b);
     const period = sorted.length > 0 ? sorted[Math.floor(sorted.length / 2)] : 0;
     const longFrames: LongFrame[] = [];
-    for (let i = 1; i < presented.length; i++) {
-        const gap = (presented[i].ts - presented[i - 1].ts) / 1000;
+    for (const { from, to } of intervals) {
+        const gap = (to - from) / 1000;
         if (period === 0 || gap <= LONG_FRAME * period) continue;
-        const from = presented[i - 1].ts;
-        const to = presented[i].ts;
         longFrames.push({
             at: from,
             gap,
             collection: collections.find((row) => row.at >= from && row.at <= to) ?? null,
         });
     }
-    return { period, frames: gaps.length, collections, longFrames };
+    return { period, frames: intervals.length, collections, longFrames };
 }
 
 /** the control's one literal per frame, allocated where the frame loop begins and never breaking. */
@@ -373,8 +394,8 @@ async function startPreview(
  * headed Chromium, resolving the seat on the adapter the page reaches. The page's own
  * frame loop is the run frame, attributed by the same rule as {@link sampleAllocation}, and what
  * {@link browserAllocated} admits is counted, not listed. Once the loop runs, wait `warm` frames, then sample
- * `frames` after warm, after twice that, and an A/A repeat, each after a collection. The control runs last,
- * over {@link CONTROL_FRAMES} frames: a conditional breakpoint where the frame loop begins allocates one
+ * `frames` after warm, after twice that, and an A/A repeat, each after a collection, retaking a window V8
+ * installed code in. The control runs last, over {@link CONTROL_FRAMES} frames: a conditional breakpoint where the frame loop begins allocates one
  * literal per frame. Halfway through the warm, the page's presented rate is read under both of those
  * conditions and reported in `runtime`, and the calls that step no frame are timed once; a page that cannot
  * supply the frames still to come and that reserve before `deadline` refuses its premise before any sampled
@@ -485,17 +506,17 @@ export async function samplePage(
         // The harness's frame count and its per-frame sentinel: its own rAF callback, outside the run frame,
         // never wrapping the engine's.
         await page.addInitScript({ content: FRAME_TICK_SCRIPT });
-        await page.addInitScript({ content: WEBGPU_BOUNDARY_SCRIPT });
+        await page.addInitScript({ content: BROWSER_BOUNDARY_SCRIPT });
         const cdp = await bounded("newCDPSession", page.context().newCDPSession(page));
         await bounded("goto", page.goto(`${origin}/`, { waitUntil: "load", timeout: remaining() }));
         const boundaryMethods = await bounded(
-            "the WebGPU boundary",
+            "the browser boundary",
             page.evaluate(
-                () => (window as unknown as { __shallotWebGpuMethods?: number }).__shallotWebGpuMethods,
+                () => (window as unknown as { __shallotBoundaryMethods?: number }).__shallotBoundaryMethods,
             ),
         );
         if (!boundaryMethods)
-            throw new Error("the WebGPU boundary was not installed: no GPU* method has a harness frame");
+            throw new Error("the browser boundary was not installed: no GPU* method has a harness frame");
         const facts = await bounded("adapterFacts", adapterFacts(page));
         const seat = resolveSeat("display", {
             display: { source: declared, browser: { launch: plan, adapter: facts } },
@@ -593,6 +614,41 @@ export async function samplePage(
             const { profile } = await stopSampling();
             return admitBrowser(attribute(profile, runSite, siteOf));
         };
+        const trace = async <T>(work: () => Promise<T>): Promise<[T, TraceEvent[]]> => {
+            const events: TraceEvent[] = [];
+            const onTrace = (batch: { value: unknown[] }) => {
+                events.push(...(batch.value as TraceEvent[]));
+            };
+            cdp.on("Tracing.dataCollected", onTrace);
+            const complete = new Promise<void>((resolve) =>
+                cdp.once("Tracing.tracingComplete", () => resolve()),
+            );
+            await bounded(
+                "Tracing.start",
+                cdp.send("Tracing.start", {
+                    traceConfig: {
+                        recordMode: "recordContinuously",
+                        includedCategories: TRACE_CATEGORIES,
+                    },
+                }),
+            );
+            const value = await work();
+            await bounded("Tracing.end", cdp.send("Tracing.end"));
+            await bounded("the trace", complete);
+            cdp.off("Tracing.dataCollected", onTrace);
+            return [value, events];
+        };
+        // V8 first optimizes some per-tick and rarely taken code long after any warm that fits the budget, so
+        // a window it installs code in is taken again. Steady allocation is in every window, so none escapes.
+        const withoutTiering = async <T>(work: () => Promise<T>): Promise<[T, TraceEvent[]]> => {
+            for (let attempt = 0; attempt < WINDOW_ATTEMPTS; attempt++) {
+                const [value, events] = await trace(work);
+                if (!events.some((event) => TIER_EVENTS.includes(event.name))) return [value, events];
+            }
+            throw new Error(
+                `V8 installed code in each of ${WINDOW_ATTEMPTS} windows in a row, so none reads what the page allocates`,
+            );
+        };
         const timed = async <T>(work: () => Promise<T>): Promise<[T, number]> => {
             const at = performance.now();
             const value = await work();
@@ -635,8 +691,8 @@ export async function samplePage(
         // above ran one whole sampling cycle and one whole debugger cycle and timed each call in them. What
         // remains is four sampling cycles — the three windows and the control — one more debugger cycle, and
         // seven frame waits, each of which may overshoot the target by one poll. `HeapProfiler.enable` is not
-        // in it: the probe paid it once, for the row. The rest of the warm runs unsampled, and is budgeted at
-        // the sampled rate.
+        // in it: the probe paid it once, for the row. Nor is a window taken again: one that runs past the
+        // deadline fails by name. The rest of the warm runs unsampled, and is budgeted at the sampled rate.
         const reserve =
             5 * (collectMs + startMs + stopMs) +
             collectMs +
@@ -660,38 +716,17 @@ export async function samplePage(
         // The remaining frame sample runs against the same wall-clock deadline and fails if it overruns.
         await advance(restWarm);
 
-        // the GC and frame-pacing trace spans the three steady windows: the collections, their pauses and
-        // promoted bytes, and the rAF intervals, all on one trace clock
-        const events: TraceEvent[] = [];
-        const onTrace = (batch: { value: unknown[] }) => {
-            events.push(...(batch.value as TraceEvent[]));
-        };
-        cdp.on("Tracing.dataCollected", onTrace);
-        const traced = new Promise<void>((resolve) =>
-            cdp.once("Tracing.tracingComplete", () => resolve()),
-        );
-        await bounded(
-            "Tracing.start",
-            cdp.send("Tracing.start", {
-                traceConfig: {
-                    recordMode: "recordContinuously",
-                    includedCategories: TRACE_CATEGORIES,
-                },
-            }),
-        );
-        const atWarm = await sample(frames);
-        await advance(warm - frames);
-        const atDoubleWarm = await sample(frames);
-        const repeat = await sample(frames);
-        await bounded("Tracing.end", cdp.send("Tracing.end"));
-        await bounded("the trace", traced);
-        cdp.off("Tracing.dataCollected", onTrace);
-        const trace = readTrace(events);
+        // the GC and frame-pacing evidence spans the three steady windows and the warm between them
+        const [atWarm, warmEvents] = await withoutTiering(() => sample(frames));
+        const [, betweenEvents] = await trace(() => advance(warm - frames));
+        const [atDoubleWarm, doubleWarmEvents] = await withoutTiering(() => sample(frames));
+        const [repeat, repeatEvents] = await withoutTiering(() => sample(frames));
+        const play = readTrace([warmEvents, betweenEvents, doubleWarmEvents, repeatEvents]);
         // The person uses this desktop while the row runs. A window dragged away, or a workspace switched on
         // the declared monitor, means the windows just measured were not all presented there, so the test
         // fails rather than recording a seat it only partly held.
         await pinned.stillThere("after the three steady windows");
-        const survivors = await sampleSurvivors(frames);
+        const [survivors] = await withoutTiering(() => sampleSurvivors(frames));
 
         await debuggerEnable();
         const { breakpointId } = await setLoopBreakpoint();
@@ -709,12 +744,12 @@ export async function samplePage(
             display: {
                 declared: pinned.monitor.name,
                 refreshRate: pinned.monitor.refreshRate,
-                presented: trace.period > 0 ? 1000 / trace.period : 0,
+                presented: play.period > 0 ? 1000 / play.period : 0,
             },
             loopSite,
             survivors: survivors.sites,
             survivorsBrowser: survivors.browser,
-            trace,
+            trace: play,
             warm,
             frames,
             windows: [
