@@ -580,8 +580,9 @@ function sizeTarget(world: World, eid: number, view: View): void {
         inputs[4] === ratio &&
         inputs[5] === (bottom ? 1 : 0)
     ) {
-        view.width = inputs[6]!;
-        view.height = inputs[7]!;
+        // Integers: V8 boxes a float-typed width or height each time a per-frame call receives it.
+        view.width = inputs[6]! | 0;
+        view.height = inputs[7]! | 0;
         return;
     }
     if (!inputs) {
@@ -595,8 +596,10 @@ function sizeTarget(world: World, eid: number, view: View): void {
     inputs[4] = ratio;
     inputs[5] = bottom ? 1 : 0;
     const { w, h, pixelated } = backingSize(resW, resH, view.clientWidth, view.clientHeight, ratio);
-    view.width = inputs[6] = w;
-    view.height = inputs[7] = h;
+    inputs[6] = w;
+    view.width = w | 0;
+    inputs[7] = h;
+    view.height = h | 0;
     if (!bottom) return;
     const ir = pixelated ? "pixelated" : "auto";
     if (canvas.style.imageRendering !== ir) canvas.style.imageRendering = ir;
