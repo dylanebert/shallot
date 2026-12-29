@@ -28,18 +28,10 @@ let standardPng: Buffer<ArrayBuffer>;
 let standardHtml: string;
 const target =
     process.platform === "darwin" ? "mac" : process.platform === "win32" ? "windows" : "linux";
-const portable = target === "linux";
-const buildArgs = [
-    "build",
-    "--target",
-    target,
-    ...(portable ? ["--portable"] : []),
-    "--base",
-    "/nested/",
-];
+const buildArgs = ["build", "--target", target, "--portable", "--base", "/nested/"];
 const out = resolve(
     project,
-    `build/${target}/debug-${portable ? "portable" : "system"}`,
+    `build/${target}/debug-portable`,
     ...(target === "mac" ? ["game.app/Contents/Resources"] : []),
 );
 const run = (args: string[], cwd = project) => {
@@ -85,11 +77,17 @@ beforeAll(() => {
     const runtime = resolve(root, "cef");
     mkdirSync(tools);
     mkdirSync(runtime);
-    writeFileSync(resolve(runtime, "libcef.so"), "fixture CEF library, never launched");
+    if (target === "mac") mkdirSync(resolve(runtime, "Chromium Embedded Framework.framework"));
+    else
+        writeFileSync(
+            resolve(runtime, target === "windows" ? "libcef.dll" : "libcef.so"),
+            "fixture CEF library, never launched",
+        );
     const cargoSource = `const fs=require('node:fs'),path=require('node:path');
 const args=process.argv.slice(2),target=args[args.indexOf('--target')+1];
 const out=path.join(process.env.CARGO_TARGET_DIR,target,'debug');fs.mkdirSync(out,{recursive:true});
 fs.writeFileSync(path.join(out,'shallot-native'+(target.includes('windows')?'.exe':'')),'fixture shell, never launched');
+fs.writeFileSync(path.join(out,'shallot-helper'),'fixture helper, never launched');
 console.log(JSON.stringify({reason:'build-script-executed',package_id:'path+file:///fixture#shallot-native@0.10.0',env:[['SHALLOT_CEF_DIR',process.env.FIXTURE_RUNTIME]]}));`;
     if (process.platform === "win32") {
         writeFileSync(resolve(tools, "cargo.js"), cargoSource);

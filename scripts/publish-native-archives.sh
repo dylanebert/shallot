@@ -17,19 +17,17 @@ has_asset() {
 
 read_assets > "$work/assets"
 for target in x86_64-pc-windows-msvc x86_64-unknown-linux-gnu; do
-  for mode in portable system; do
-    name=shallot-native-$target-$mode.tar.gz
-    if ! has_asset "$name"; then
-      found=false
-      for archive in "$@"; do
-        if [[ ${archive##*/} == "$name" && -f "$archive" ]]; then found=true; fi
-      done
-      if ! $found; then
-        echo "Missing hosted archive: $name" >&2
-        exit 1
-      fi
+  name=shallot-native-$target-portable.tar.gz
+  if ! has_asset "$name"; then
+    found=false
+    for archive in "$@"; do
+      if [[ ${archive##*/} == "$name" && -f "$archive" ]]; then found=true; fi
+    done
+    if ! $found; then
+      echo "Missing hosted archive: $name" >&2
+      exit 1
     fi
-  done
+  fi
 done
 
 for archive in "$@"; do
@@ -45,7 +43,7 @@ for archive in "$@"; do
   fi
 done
 awk -F '\t' '
-  $1 ~ /^shallot-native-(aarch64-apple-darwin|x86_64-pc-windows-msvc|x86_64-unknown-linux-gnu)-(portable|system)\.tar\.gz$/ {
+  $1 ~ /^shallot-native-(aarch64-apple-darwin|x86_64-pc-windows-msvc|x86_64-unknown-linux-gnu)-portable\.tar\.gz$/ {
     if ($2 !~ /^sha256:[0-9a-f]+$/ || length($2) != 71) {
       print "Missing SHA-256 digest for " $1 > "/dev/stderr"
       exit 1

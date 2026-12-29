@@ -18,7 +18,7 @@ for (const [host, hostName] of [
             );
         });
     }
-    test(`windows keeps its native, xwin and WSL paths on ${host}`, () => {
+    test(`windows is not refused before its prebuilt shell is tried on ${host}`, () => {
         expect(nativeHostDiagnostic("windows", host)).toBeNull();
     });
 }

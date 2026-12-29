@@ -35,7 +35,7 @@ test("a native debug process receives the Vite URL instead of its packaged asset
     const name = basename(project);
     // The host's own target: a Windows host launches an .exe, others a Linux executable script.
     const windows = process.platform === "win32";
-    const output = nativeOutDir(project, windows ? "windows" : "linux", false, false, true);
+    const output = nativeOutDir(project, windows ? "windows" : "linux", false, true);
     mkdirSync(output, { recursive: true });
     const observed = join(project, "observed-url.txt");
     if (windows) {
@@ -67,23 +67,20 @@ test("a native debug process receives the Vite URL instead of its packaged asset
     }
 });
 
-test("native preview retains its platform launch command and portable Linux library path", () => {
+test("native preview retains its platform launch command and Linux library path", () => {
     expect(windowsPreviewCommand("C:\\game folder", "my-game")).toBe(
         "cd 'C:\\game folder'; .\\my-game.exe",
     );
-    expect(
-        linuxPreviewEnv("/games/app", true, { LD_LIBRARY_PATH: "/system" }).LD_LIBRARY_PATH,
-    ).toBe("/games/app/cef:/system");
-    expect(
-        linuxPreviewEnv("/games/app", false, { LD_LIBRARY_PATH: "/system" }).LD_LIBRARY_PATH,
-    ).toBe("/system");
+    expect(linuxPreviewEnv("/games/app", { LD_LIBRARY_PATH: "/system" }).LD_LIBRARY_PATH).toBe(
+        "/games/app/cef:/system",
+    );
 });
 
 test("native preview streams the shell's output while the shell runs", async () => {
     const project = mkdtempSync(join(tmpdir(), "shallot-native-preview-stream-"));
     const name = basename(project);
     const windows = process.platform === "win32";
-    const output = nativeOutDir(project, windows ? "windows" : "linux", false, false, false);
+    const output = nativeOutDir(project, windows ? "windows" : "linux", false);
     mkdirSync(output, { recursive: true });
     const release = join(project, "release");
     const source = join(project, "app.ts");

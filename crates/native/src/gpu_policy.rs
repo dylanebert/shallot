@@ -6,7 +6,7 @@ pub fn require_hardware() -> bool {
     parse_require_hardware(std::env::var("SHALLOT_ALLOW_SOFTWARE_GPU").ok().as_deref())
 }
 
-pub fn initialization_script() -> &'static str {
+fn initialization_script() -> &'static str {
     script(require_hardware())
 }
 
@@ -18,7 +18,7 @@ fn script(require_hardware: bool) -> &'static str {
     }
 }
 
-#[cfg(all(target_os = "linux", feature = "portable"))]
+#[cfg(target_os = "linux")]
 pub fn configure_linux(
     cmd: &mut cef::CommandLine,
     platform: Option<&str>,
@@ -62,8 +62,7 @@ pub fn configure_linux(
     }
 }
 
-#[cfg(feature = "portable")]
-mod cef_context {
+pub mod cef_context {
     use cef::*;
 
     wrap_app! {
@@ -103,14 +102,9 @@ mod cef_context {
     }
 }
 
-#[cfg(all(target_os = "macos", feature = "portable"))]
-pub use cef_context::PolicyApp;
-#[cfg(feature = "portable")]
-pub use cef_context::PolicyHandler;
-
 #[cfg(test)]
 mod tests {
-    #[cfg(all(target_os = "linux", feature = "portable"))]
+    #[cfg(target_os = "linux")]
     #[test]
     fn linux_launch_preserves_features_and_platform_across_callbacks() {
         use cef::*;
@@ -175,7 +169,7 @@ mod tests {
         }
     }
 
-    #[cfg(all(target_os = "linux", feature = "portable"))]
+    #[cfg(target_os = "linux")]
     #[test]
     fn existing_vulkan_feature_parameters_survive() {
         use cef::*;
@@ -210,7 +204,6 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "portable")]
     #[test]
     fn portable_helper_app_installs_context_handler() {
         use cef::ImplApp;

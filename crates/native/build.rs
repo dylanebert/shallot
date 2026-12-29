@@ -41,22 +41,15 @@ fn main() {
     )
     .unwrap();
 
-    // The icon is compiled by rc.exe on a native MSVC build (→ .res) and by mingw windres on a
-    // cargo-xwin cross build (→ .o); link.exe and lld-link each take their own resource format. Try
-    // the MSVC tool first, fall back to windres. An explicit replacement must never silently
-    // compile as the default; the RC stays in OUT_DIR and names the invocation-owned ICO.
+    // An explicit replacement must never silently compile as the default; the RC stays in OUT_DIR
+    // and names the invocation-owned ICO.
     let res = format!("{out}/icon.res");
     if try_run("rc.exe", &["/nologo", "/I", &manifest, "/fo", &res, &rc]) {
         println!("cargo:rustc-link-arg={res}");
         return;
     }
-    let obj = format!("{out}/icon.o");
-    if try_run("x86_64-w64-mingw32-windres", &[&rc, &obj]) {
-        println!("cargo:rustc-link-arg={obj}");
-        return;
-    }
-    assert!(custom.is_none(), "cannot compile requested Windows ICO resource {}: rc.exe and windres failed or are unavailable; install the Windows resource toolchain", icon.display());
-    println!("cargo:warning=no resource compiler (rc.exe / windres) found — building without an exe icon");
+    assert!(custom.is_none(), "cannot compile requested Windows ICO resource {}: rc.exe failed or is unavailable; install the Windows resource toolchain", icon.display());
+    println!("cargo:warning=no resource compiler (rc.exe) found — building without an exe icon");
 }
 
 fn try_run(prog: &str, args: &[&str]) -> bool {

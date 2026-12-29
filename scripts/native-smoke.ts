@@ -120,15 +120,13 @@ function parseArgs(args: string[]) {
         staleRuntime?: string;
         plantStale: boolean;
         hardware: boolean;
-        portableOnly: boolean;
         help: boolean;
-    } = { plantStale: false, hardware: false, portableOnly: false, help: false };
+    } = { plantStale: false, hardware: false, help: false };
     for (let index = 0; index < args.length; index++) {
         const arg = args[index];
         if (arg === "--help" || arg === "-h") options.help = true;
         else if (arg === "--hardware") options.hardware = true;
         else if (arg === "--plant-stale") options.plantStale = true;
-        else if (arg === "--portable-only") options.portableOnly = true;
         else if (["--consumer", "--logs", "--tarball", "--stale-runtime"].includes(arg)) {
             const value = args[++index];
             if (!value || value.startsWith("--")) throw new Error(`${arg} requires a path`);
@@ -881,7 +879,6 @@ async function launchAndObserve(
     mac?: {
         executable: string;
         app?: string;
-        portable: boolean;
         cwd?: string;
         windows?: boolean;
         direct?: boolean;
@@ -1071,11 +1068,7 @@ async function launchAndObserve(
             );
     } else {
         try {
-            if (mac?.windows && !mac.portable) {
-                if (new URL(report.href).origin !== "http://shallot.localhost")
-                    throw new Error(`unexpected WebView2 origin: ${report.href}`);
-            } else if (mac && !mac.portable) assertSystemOrigin(report.href);
-            else assertStandaloneOrigin(report.href, origin, viteOrigin);
+            assertStandaloneOrigin(report.href, origin, viteOrigin);
         } catch (error) {
             throw new SmokeFailure(
                 step,
@@ -1475,12 +1468,6 @@ async function runSmoke(options: ReturnType<typeof parseArgs>, icd: string): Pro
     }
 }
 
-export function assertSystemOrigin(href: string): void {
-    const url = new URL(href);
-    if (url.protocol !== "shallot:" || url.host !== "localhost")
-        throw new Error(`page ran at ${href}, not shallot://localhost/`);
-}
-
 /** The debug preview's bundled page; release builds embed theirs. */
 export function standaloneIndex(
     project: string,
@@ -1496,11 +1483,11 @@ export function standaloneIndex(
         : resolve(project, "build/linux/debug-portable/dist/index.html");
 }
 
-export function macApp(project: string, portable: boolean, release: boolean, dev = false): string {
+export function macApp(project: string, release: boolean, dev = false): string {
     return resolve(
         project,
         "build/mac",
-        `${release ? "release" : "debug"}-${portable ? "portable" : "system"}${dev ? "-dev" : ""}`,
+        `${release ? "release" : "debug"}-portable${dev ? "-dev" : ""}`,
         `${basename(project)}.app`,
     );
 }
@@ -1529,164 +1516,132 @@ async function runMacSmoke(options: ReturnType<typeof parseArgs>): Promise<void>
     const tarball = await prepareTarball(consumer, logs, options.tarball, env);
     const { project } = await createConsumer(consumer, logs, tarball, env);
     const observer = await startObserver(logs);
-    const findings: string[] = [];
     try {
-        if (options.portableOnly) console.info("WKWebView: not run (--portable-only)");
-        for (const portable of options.portableOnly ? [true] : [false, true]) {
-            const backend = portable ? "CEF" : "WKWebView";
-            const flags = ["--target", "mac", ...(portable ? ["--portable"] : [])];
-            let viteOrigin: string | null = null;
-            try {
-                for (const mode of ["dev", "debug-preview", "release-preview"] as const) {
-                    const nonce = randomUUID();
-                    writePage(project, observer.origin, mode, nonce, true);
-                    if (process.env.SHALLOT_SMOKE_WITHHOLD_MARKER === "1")
-                        writeFileSync(
-                            resolve(project, "index.html"),
-                            "<!doctype html><title>Withheld marker</title>",
-                        );
-                    const release = mode === "release-preview";
-                    if (mode !== "dev") {
-                        const build = await runLogged(
-                            `${backend} build ${mode}`,
-                            "bunx",
-                            ["shallot", "build", ...flags, ...(release ? ["--release"] : [])],
-                            project,
-                            env,
-                            logs,
-                        );
-                        if (
-                            release &&
-                            !/prebuilt:\s+(?:no matching release|offline|source checkout|checksum mismatch|extract failed|cache error)/i.test(
-                                build.output,
-                            )
-                        )
-                            throw new Error("release did not prove a source fallback");
-                    }
-                    const app = macApp(project, portable, release, mode === "dev");
-                    const executable = resolve(app, "Contents/MacOS", basename(project));
-                    const result = await launchAndObserve(
-                        `${backend} launch ${mode}`,
+        const flags = ["--target", "mac", "--portable"];
+        let viteOrigin: string | null = null;
+        for (const mode of ["dev", "debug-preview", "release-preview"] as const) {
+            const nonce = randomUUID();
+            writePage(project, observer.origin, mode, nonce, true);
+            if (process.env.SHALLOT_SMOKE_WITHHOLD_MARKER === "1")
+                writeFileSync(
+                    resolve(project, "index.html"),
+                    "<!doctype html><title>Withheld marker</title>",
+                );
+            const release = mode === "release-preview";
+            if (mode !== "dev") {
+                const build = await runLogged(
+                    `CEF build ${mode}`,
+                    "bunx",
+                    ["shallot", "build", ...flags, ...(release ? ["--release"] : [])],
+                    project,
+                    env,
+                    logs,
+                );
+                if (
+                    release &&
+                    !/prebuilt:\s+(?:no matching release|offline|source checkout|checksum mismatch|extract failed|cache error)/i.test(
+                        build.output,
+                    )
+                )
+                    throw new Error("release did not prove a source fallback");
+            }
+            const app = macApp(project, release, mode === "dev");
+            const executable = resolve(app, "Contents/MacOS", basename(project));
+            const result = await launchAndObserve(
+                `CEF launch ${mode}`,
+                project,
+                logs,
+                observer,
+                env,
+                mode,
+                nonce,
+                [mode === "dev" ? "dev" : "preview", ...flags, ...(release ? ["--release"] : [])],
+                viteOrigin,
+                mode === "dev" ? "vite" : "asset-server",
+                true,
+                { executable },
+            );
+            const plist = resolve(
+                app,
+                "Contents/Frameworks/Chromium Embedded Framework.framework/Resources/Info.plist",
+            );
+            const identity = await runLogged(
+                `CEF ${mode} runtime identity`,
+                "/usr/libexec/PlistBuddy",
+                ["-c", "Print :CFBundleShortVersionString", plist],
+                project,
+                env,
+                logs,
+            );
+            console.info(`CEF ${mode} runtime version: ${identity.output.trim()}`);
+            if (mode === "dev") viteOrigin = result.viteOrigin;
+            if (release) {
+                const copy = resolve(consumer, "installed-CEF", `${basename(project)}.app`);
+                mkdirSync(dirname(copy), { recursive: true });
+                rmSync(copy, { recursive: true, force: true });
+                await runLogged("CEF copy release", "ditto", [app, copy], project, env, logs);
+                const copiedExecutable = resolve(copy, "Contents/MacOS", basename(project));
+                const cwd = resolve(consumer, "unrelated-launch-directory");
+                mkdirSync(cwd, { recursive: true });
+                const launchCopy = (step: string) =>
+                    launchAndObserve(
+                        step,
                         project,
                         logs,
                         observer,
                         env,
                         mode,
                         nonce,
-                        [
-                            mode === "dev" ? "dev" : "preview",
-                            ...flags,
-                            ...(release ? ["--release"] : []),
-                        ],
+                        [],
                         viteOrigin,
-                        mode === "dev" ? "vite" : "asset-server",
+                        "asset-server",
                         true,
-                        { executable, portable },
+                        { executable: copiedExecutable, app: copy, cwd },
                     );
-                    const plist = portable
-                        ? resolve(
-                              app,
-                              "Contents/Frameworks/Chromium Embedded Framework.framework/Resources/Info.plist",
-                          )
-                        : "/System/Library/Frameworks/WebKit.framework/Resources/Info.plist";
-                    const identity = await runLogged(
-                        `${backend} ${mode} runtime identity`,
-                        "/usr/libexec/PlistBuddy",
-                        ["-c", "Print :CFBundleShortVersionString", plist],
-                        project,
-                        env,
-                        logs,
+                await withoutProject(project, async () => {
+                    console.info(
+                        `CEF copied release: original project/build/assets unavailable; cwd=${cwd}`,
                     );
-                    console.info(`${backend} ${mode} runtime version: ${identity.output.trim()}`);
-                    if (mode === "dev") viteOrigin = result.viteOrigin;
-                    if (release) {
-                        const copy = resolve(
-                            consumer,
-                            `installed-${backend}`,
-                            `${basename(project)}.app`,
+                    await launchCopy("CEF open copied release");
+                });
+                const savedExecutable = `${copiedExecutable}.independent`;
+                renameSync(copiedExecutable, savedExecutable);
+                symlinkSync(executable, copiedExecutable);
+                try {
+                    if (realpathSync.native(copiedExecutable) !== realpathSync.native(executable))
+                        throw new Error(
+                            "dependent-copy control does not point to source executable",
                         );
-                        mkdirSync(dirname(copy), { recursive: true });
-                        rmSync(copy, { recursive: true, force: true });
-                        await runLogged(
-                            `${backend} copy release`,
-                            "ditto",
-                            [app, copy],
-                            project,
-                            env,
-                            logs,
-                        );
-                        const copiedExecutable = resolve(copy, "Contents/MacOS", basename(project));
-                        const cwd = resolve(consumer, "unrelated-launch-directory");
-                        mkdirSync(cwd, { recursive: true });
-                        const launchCopy = (step: string) =>
-                            launchAndObserve(
-                                step,
-                                project,
-                                logs,
-                                observer,
-                                env,
-                                mode,
-                                nonce,
-                                [],
-                                viteOrigin,
-                                "asset-server",
-                                true,
-                                { executable: copiedExecutable, app: copy, portable, cwd },
-                            );
-                        await withoutProject(project, async () => {
-                            console.info(
-                                `${backend} copied release: original project/build/assets unavailable; cwd=${cwd}`,
-                            );
-                            await launchCopy(`${backend} open copied release`);
-                        });
-                        const savedExecutable = `${copiedExecutable}.independent`;
-                        renameSync(copiedExecutable, savedExecutable);
-                        symlinkSync(executable, copiedExecutable);
+                    await withoutProject(project, async () => {
+                        if (existsSync(copiedExecutable))
+                            throw new Error("dependent executable remained available");
                         try {
+                            await launchCopy("CEF dependent copy negative control");
+                        } catch (error) {
                             if (
-                                realpathSync.native(copiedExecutable) !==
-                                realpathSync.native(executable)
+                                !(error instanceof SmokeFailure) ||
+                                !/CLI exited before the page marker/.test(error.message)
                             )
-                                throw new Error(
-                                    "dependent-copy control does not point to source executable",
-                                );
-                            await withoutProject(project, async () => {
-                                if (existsSync(copiedExecutable))
-                                    throw new Error("dependent executable remained available");
-                                try {
-                                    await launchCopy(`${backend} dependent copy negative control`);
-                                } catch (error) {
-                                    if (
-                                        !(error instanceof SmokeFailure) ||
-                                        !/CLI exited before the page marker/.test(error.message)
-                                    )
-                                        throw error;
-                                    console.info(
-                                        `${backend} dependent copy negative control: expected RED: ${error.message}`,
-                                    );
-                                    return;
-                                }
-                                throw new Error("build-tree-dependent copy unexpectedly passed");
-                            });
-                        } finally {
-                            rmSync(copiedExecutable, { force: true });
-                            renameSync(savedExecutable, copiedExecutable);
+                                throw error;
+                            console.info(
+                                `CEF dependent copy negative control: expected RED: ${error.message}`,
+                            );
+                            return;
                         }
-                    }
+                        throw new Error("build-tree-dependent copy unexpectedly passed");
+                    });
+                } finally {
+                    rmSync(copiedExecutable, { force: true });
+                    renameSync(savedExecutable, copiedExecutable);
                 }
-            } catch (error) {
-                const finding = `${backend}: ${error instanceof Error ? error.message : String(error)}`;
-                findings.push(finding);
-                console.error(finding);
             }
         }
     } finally {
         await observer.close();
     }
     assertNoSmokeProcesses(macSmokePids(consumer));
-    if (findings.length) throw new Error(findings.join("\n"));
     console.info(
-        `Mac packed native smoke passed: hardware startup and canvas readback in ${options.portableOnly ? "CEF" : "both backends"}, dev, debug/release preview and copied release via open.`,
+        "Mac packed native smoke passed: hardware startup and canvas readback in dev, debug/release preview and copied release via open.",
     );
 }
 
@@ -1732,16 +1687,11 @@ async function stopWindowsProcesses(consumer: string): Promise<void> {
     assertNoSmokeProcesses(windowsSmokePids(consumer));
 }
 
-export function windowsOutput(
-    project: string,
-    portable: boolean,
-    release: boolean,
-    dev = false,
-): string {
+export function windowsOutput(project: string, release: boolean, dev = false): string {
     return resolve(
         project,
         "build/windows",
-        `${release ? "release" : "debug"}-${portable ? "portable" : "system"}${dev ? "-dev" : ""}`,
+        `${release ? "release" : "debug"}-portable${dev ? "-dev" : ""}`,
     );
 }
 
@@ -1763,109 +1713,95 @@ async function runWindowsSmoke(options: ReturnType<typeof parseArgs>): Promise<v
     const { project } = await createConsumer(consumer, logs, tarball, env);
     const observer = await startObserver(logs);
     try {
-        if (options.portableOnly) console.info("WebView2: not run (--portable-only)");
-        for (const portable of options.portableOnly ? [true] : [false, true]) {
-            const backend = portable ? "CEF" : "WebView2";
-            const flags = ["--target", "windows", ...(portable ? ["--portable"] : [])];
-            let viteOrigin: string | null = null;
-            for (const mode of ["dev", "debug-preview", "release-preview"] as const) {
-                const nonce = randomUUID();
-                writePage(project, observer.origin, mode, nonce);
-                if (process.env.SHALLOT_SMOKE_WITHHOLD_MARKER === "1")
-                    writeFileSync(
-                        resolve(project, "index.html"),
-                        "<!doctype html><title>Withheld marker</title>",
-                    );
-                const release = mode === "release-preview";
-                if (mode !== "dev") {
-                    const build = await runLogged(
-                        `${backend} build ${mode}`,
-                        "bunx",
-                        ["shallot", "build", ...flags, ...(release ? ["--release"] : [])],
-                        project,
-                        env,
-                        logs,
-                    );
-                    if (
-                        release &&
-                        !/prebuilt:\s+(?:no matching release|offline|source checkout|checksum mismatch|extract failed|cache error)/i.test(
-                            build.output,
-                        )
-                    )
-                        throw new Error("release did not prove a source fallback");
-                }
-                const output = windowsOutput(project, portable, release, mode === "dev");
-                const executable = resolve(output, `${basename(project)}.exe`);
-                const result = await launchAndObserve(
-                    `${backend} launch ${mode}`,
-                    project,
-                    logs,
-                    observer,
-                    env,
-                    mode,
-                    nonce,
-                    [
-                        mode === "dev" ? "dev" : "preview",
-                        ...flags,
-                        ...(release ? ["--release"] : []),
-                    ],
-                    viteOrigin,
-                    mode === "dev" ? "vite" : "asset-server",
-                    false,
-                    { executable, portable, windows: true },
+        const flags = ["--target", "windows", "--portable"];
+        let viteOrigin: string | null = null;
+        for (const mode of ["dev", "debug-preview", "release-preview"] as const) {
+            const nonce = randomUUID();
+            writePage(project, observer.origin, mode, nonce);
+            if (process.env.SHALLOT_SMOKE_WITHHOLD_MARKER === "1")
+                writeFileSync(
+                    resolve(project, "index.html"),
+                    "<!doctype html><title>Withheld marker</title>",
                 );
-                if (mode === "dev") {
-                    viteOrigin = result.viteOrigin;
-                    if (portable) {
-                        const identity = await runLogged(
-                            "CEF runtime identity",
-                            "powershell.exe",
-                            [
-                                "-NoProfile",
-                                "-Command",
-                                "(Get-Item -LiteralPath $env:SHALLOT_SMOKE_CEF_DLL).VersionInfo.ProductVersion",
-                            ],
-                            project,
-                            { ...env, SHALLOT_SMOKE_CEF_DLL: resolve(output, "libcef.dll") },
-                            logs,
-                        );
-                        if (!identity.output.trim())
-                            throw new Error("libcef.dll has no product version");
-                        console.info(`CEF runtime version: ${identity.output.trim()}`);
-                    }
-                }
-                if (release) {
-                    const copy = resolve(consumer, `installed-${backend}`);
-                    rmSync(copy, { recursive: true, force: true });
-                    cpSync(output, copy, { recursive: true });
-                    const cwd = resolve(consumer, "unrelated-launch-directory");
-                    mkdirSync(cwd, { recursive: true });
-                    await withoutProject(project, async () => {
-                        console.info(
-                            `${backend} copied release: source project unavailable; cwd=${cwd}`,
-                        );
-                        await launchAndObserve(
-                            `${backend} copied release`,
-                            project,
-                            logs,
-                            observer,
-                            env,
-                            mode,
-                            nonce,
-                            [],
-                            viteOrigin,
-                            "asset-server",
-                            false,
-                            {
-                                executable: resolve(copy, `${basename(project)}.exe`),
-                                portable,
-                                windows: true,
-                                direct: true,
-                                cwd,
-                            },
-                        );
-                    });
-                }
+            const release = mode === "release-preview";
+            if (mode !== "dev") {
+                const build = await runLogged(
+                    `CEF build ${mode}`,
+                    "bunx",
+                    ["shallot", "build", ...flags, ...(release ? ["--release"] : [])],
+                    project,
+                    env,
+                    logs,
+                );
+                if (
+                    release &&
+                    !/prebuilt:\s+(?:no matching release|offline|source checkout|checksum mismatch|extract failed|cache error)/i.test(
+                        build.output,
+                    )
+                )
+                    throw new Error("release did not prove a source fallback");
+            }
+            const output = windowsOutput(project, release, mode === "dev");
+            const executable = resolve(output, `${basename(project)}.exe`);
+            const result = await launchAndObserve(
+                `CEF launch ${mode}`,
+                project,
+                logs,
+                observer,
+                env,
+                mode,
+                nonce,
+                [mode === "dev" ? "dev" : "preview", ...flags, ...(release ? ["--release"] : [])],
+                viteOrigin,
+                mode === "dev" ? "vite" : "asset-server",
+                false,
+                { executable, windows: true },
+            );
+            if (mode === "dev") {
+                viteOrigin = result.viteOrigin;
+                const identity = await runLogged(
+                    "CEF runtime identity",
+                    "powershell.exe",
+                    [
+                        "-NoProfile",
+                        "-Command",
+                        "(Get-Item -LiteralPath $env:SHALLOT_SMOKE_CEF_DLL).VersionInfo.ProductVersion",
+                    ],
+                    project,
+                    { ...env, SHALLOT_SMOKE_CEF_DLL: resolve(output, "libcef.dll") },
+                    logs,
+                );
+                if (!identity.output.trim()) throw new Error("libcef.dll has no product version");
+                console.info(`CEF runtime version: ${identity.output.trim()}`);
+            }
+            if (release) {
+                const copy = resolve(consumer, "installed-CEF");
+                rmSync(copy, { recursive: true, force: true });
+                cpSync(output, copy, { recursive: true });
+                const cwd = resolve(consumer, "unrelated-launch-directory");
+                mkdirSync(cwd, { recursive: true });
+                await withoutProject(project, async () => {
+                    console.info(`CEF copied release: source project unavailable; cwd=${cwd}`);
+                    await launchAndObserve(
+                        "CEF copied release",
+                        project,
+                        logs,
+                        observer,
+                        env,
+                        mode,
+                        nonce,
+                        [],
+                        viteOrigin,
+                        "asset-server",
+                        false,
+                        {
+                            executable: resolve(copy, `${basename(project)}.exe`),
+                            windows: true,
+                            direct: true,
+                            cwd,
+                        },
+                    );
+                });
             }
         }
     } finally {
@@ -1879,7 +1815,7 @@ async function runWindowsSmoke(options: ReturnType<typeof parseArgs>): Promise<v
 }
 
 function usage(): string {
-    return `Usage: bun scripts/native-smoke.ts --consumer <directory> [options]\n\nOptions:\n  --consumer <directory>  Scratch consumer/cache root, outside the checkout (required)\n  --logs <directory>      Retained step logs (default: <consumer>/logs)\n  --tarball <path>        Test an existing Shallot npm tarball instead of packing this checkout\n  --hardware              Require hardware on Linux's owned Xvfb display (Mac always requires hardware)\n  --portable-only         Mac/Windows: run CEF alone; the log names the omitted system backend\n  --plant-stale           Plant stale runtimes and bundles to exercise warm-cache selection\n  --stale-runtime <path>  Copy an older libcef.so tree into the release-profile Cargo output\n  --help                  Show this help\n\nLinux setup: ${SETUP_COMMAND}\nMac: Apple Silicon; system WKWebView and portable CEF, copied release via open.\nWindows: x86_64-pc-windows-msvc; system WebView2 and portable CEF, copied release with source unavailable. Software GPU explicitly allowed.\nSet SHALLOT_SMOKE_WITHHOLD_MARKER=1 on Mac/Windows to plant a missing-marker failure.\n`;
+    return `Usage: bun scripts/native-smoke.ts --consumer <directory> [options]\n\nOptions:\n  --consumer <directory>  Scratch consumer/cache root, outside the checkout (required)\n  --logs <directory>      Retained step logs (default: <consumer>/logs)\n  --tarball <path>        Test an existing Shallot npm tarball instead of packing this checkout\n  --hardware              Require hardware on Linux's owned Xvfb display (Mac always requires hardware)\n  --plant-stale           Plant stale runtimes and bundles to exercise warm-cache selection\n  --stale-runtime <path>  Copy an older libcef.so tree into the release-profile Cargo output\n  --help                  Show this help\n\nLinux setup: ${SETUP_COMMAND}\nMac: Apple Silicon; copied release via open.\nWindows: x86_64-pc-windows-msvc; copied release with source unavailable. Software GPU explicitly allowed.\nSet SHALLOT_SMOKE_WITHHOLD_MARKER=1 on Mac/Windows to plant a missing-marker failure.\n`;
 }
 
 async function main(): Promise<void> {

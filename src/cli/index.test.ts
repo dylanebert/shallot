@@ -66,7 +66,7 @@ test("bare shallot presents the project map, loop, commands, targets and help co
   Desktop options
     --target <platform>          windows, mac, linux
     --release                    optimized native build
-    --portable                   bundle the Chromium runtime (CEF)
+    --portable                   bundle the Chromium runtime (CEF); required
     Desktop targets are experimental; see \`shallot build --help\` for status.
 
   Help
@@ -168,7 +168,7 @@ test("shallot dev --help presents dev options without build-only options", async
     expect(result.code).toBe(0);
     expect(result.stdout.trim()).toBe(
         `
-  shallot dev --target <platform> [dir] [Vite options]
+  shallot dev --target <platform> --portable [dir] [Vite options]
   shallot dev --target headless [dir]
 
   Headless runs src/main.ts under Bun without a window. Install the optional
@@ -180,18 +180,17 @@ test("shallot dev --help presents dev options without build-only options", async
 
   Common examples
     bun run dev
-    shallot dev --target mac
     shallot dev --target mac --portable
 
   Shallot options
     --target <platform>   windows, mac, linux, headless
-    --portable            Bundle the Chromium runtime (CEF)
+    --portable            Bundle the Chromium runtime (CEF); required for desktop
     -h, --help            Show this help
 
   Desktop status (experimental)
-    linux x86_64   Use --portable; WebKitGTK does not enable WebGPU by default.
-    mac arm64      Without --portable, needs macOS 26 for WebGPU.
-    windows x64    --portable is checked only on a software GPU; without it, unchecked.
+    linux x86_64   Checked on a hardware GPU.
+    mac arm64      Checked on a hardware GPU.
+    windows x64    Checked only on a software GPU.
 `.trim(),
     );
     expect(result.stderr).toBe("");
@@ -200,7 +199,9 @@ test("shallot dev --help presents dev options without build-only options", async
 test("shallot build --help presents build options without dev-only options", async () => {
     const result = await cli("build", "--help");
     expect(result.code).toBe(0);
-    expect(result.stdout).toContain("shallot build --target <platform> [dir] [Vite options]");
+    expect(result.stdout).toContain(
+        "shallot build --target <platform> --portable [dir] [Vite options]",
+    );
     expect(result.stdout).toContain("--target <platform>   windows, mac, linux");
     expect(result.stdout).toContain("--release");
     expect(result.stdout).toContain("Native requirements");
@@ -208,8 +209,8 @@ test("shallot build --help presents build options without dev-only options", asy
     expect(result.stdout).toContain("source checkout");
     expect(result.stdout).toContain("Rust toolchain");
     expect(result.stdout).toContain("macOS host with Xcode command line tools");
-    expect(result.stdout).toContain("Linux host; --portable only");
-    expect(result.stdout).toContain("cargo-xwin");
+    expect(result.stdout).toContain("Linux host with libx11-dev");
+    expect(result.stdout).toContain("Windows host with Visual Studio");
     expect(result.stdout).toContain("CEF_PATH");
     expect(result.stderr).toBe("");
 });
@@ -217,7 +218,7 @@ test("shallot build --help presents build options without dev-only options", asy
 test("shallot preview --help presents launch options without rebuilding or dev-only options", async () => {
     const result = await cli("preview", "--help");
     expect(result.code).toBe(0);
-    expect(result.stdout).toContain("shallot preview --target <platform> [dir]");
+    expect(result.stdout).toContain("shallot preview --target <platform> --portable [dir]");
     expect(result.stdout).toContain("--target <platform>   windows, mac, linux");
     expect(result.stdout).toContain("Launch an existing native desktop build.");
     expect(result.stdout).toContain("Web projects run `bun run preview`.");
@@ -230,15 +231,15 @@ test("web commands refuse to shadow project scripts and name the desktop target 
     const commands = [
         [
             "dev",
-            "For web, run `bun run dev`; for desktop, rerun with `--target mac|windows|linux`; without a window, with `--target headless`.",
+            "For web, run `bun run dev`; for desktop, rerun with `--target mac|windows|linux --portable`; without a window, with `--target headless`.",
         ],
         [
             "build",
-            "For web, run `bun run build`; for desktop, rerun with `--target mac|windows|linux`.",
+            "For web, run `bun run build`; for desktop, rerun with `--target mac|windows|linux --portable`.",
         ],
         [
             "preview",
-            "For web, run `bun run preview`; for desktop, rerun with `--target mac|windows|linux`.",
+            "For web, run `bun run preview`; for desktop, rerun with `--target mac|windows|linux --portable`.",
         ],
     ] as const;
     const expectedErrors = [
@@ -379,9 +380,19 @@ test("native commands name a missing project directory before looking for a buil
     const escaped = path.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
     for (const command of ["preview", "dev", "build"]) {
         expectError(new RegExp(`^no project directory at ${escaped}$`));
-        const result = await cli(command, "--target", "windows", path);
+        const result = await cli(command, "--target", "windows", "--portable", path);
         expect(result.code).toBe(1);
         expect(result.stderr).toBe(`no project directory at ${path}`);
+    }
+});
+
+test("desktop commands without --portable refuse and name the command that works", async () => {
+    for (const command of ["dev", "build", "preview"]) {
+        expectError(/^Desktop targets need --portable/);
+        const result = await cli(command, "--target", "windows");
+        expect(result.code).toBe(1);
+        expect(result.stdout).toBe("");
+        expect(result.stderr).toContain(`shallot ${command} --target windows --portable`);
     }
 });
 

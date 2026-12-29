@@ -9,7 +9,7 @@ for manifest in crates/*/Cargo.toml; do
     git diff --quiet "$base" -- "$crate" && continue
     package=shallot-${crate##*/}
     cargo clippy -p "$package" --all-targets -- -D warnings
-    # Native declares shell binaries, no library, and OS-specific webview dependencies.
+    # Native declares shell binaries, no library, and CEF dependencies.
     # The other crates build WASM libraries.
     if [ "$crate" != crates/native ]; then
         cargo clippy -p "$package" --lib --target wasm32-unknown-unknown -- -D warnings

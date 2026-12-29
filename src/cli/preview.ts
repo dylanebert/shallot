@@ -18,19 +18,14 @@ export function resolvePreviewTarget(target: string): PreviewTarget {
     return { kind: "unknown", target };
 }
 
-/** the linux launch env: portable builds resolve `libcef.so` from their bundled `cef/` dir. */
+/** the linux launch env: builds resolve `libcef.so` from their bundled `cef/` dir. */
 export function linuxPreviewEnv(
     outputDir: string,
-    portable: boolean,
     baseEnv: Record<string, string | undefined>,
 ): Record<string, string | undefined> {
-    const env = { ...baseEnv };
-    if (portable) {
-        // LD_LIBRARY_PATH is Linux syntax whatever host computes it.
-        const cefLibDir = posix.join(outputDir, "cef");
-        env.LD_LIBRARY_PATH = `${cefLibDir}:${env.LD_LIBRARY_PATH || ""}`;
-    }
-    return env;
+    // LD_LIBRARY_PATH is Linux syntax whatever host computes it.
+    const cefLibDir = posix.join(outputDir, "cef");
+    return { ...baseEnv, LD_LIBRARY_PATH: `${cefLibDir}:${baseEnv.LD_LIBRARY_PATH || ""}` };
 }
 
 /** the powershell.exe command line that launches a windows build from WSL, given its host path. */
@@ -41,17 +36,16 @@ export function windowsPreviewCommand(winPath: string, projectName: string): str
 function requireBuild(projectDir: string, target: string, artifact: string): void {
     if (existsSync(artifact)) return;
     throw new Error(
-        `no ${target} build found at ${normalizePath(relative(projectDir, artifact))}; run \`shallot build --target ${target}\` first.`,
+        `no ${target} build found at ${normalizePath(relative(projectDir, artifact))}; run \`shallot build --target ${target} --portable\` first.`,
     );
 }
 
 export async function previewProject(
     projectDir: string,
-    opts: { target: string; release?: boolean; portable?: boolean; devUrl?: string },
+    opts: { target: string; release?: boolean; devUrl?: string },
 ): Promise<number> {
     const target = resolvePreviewTarget(opts.target);
     const release = opts.release ?? false;
-    const portable = opts.portable ?? false;
 
     if (target.kind === "unknown") {
         console.error(`unknown target: ${target.target}`);
@@ -60,13 +54,7 @@ export async function previewProject(
     }
 
     const name = basename(projectDir);
-    const outputDir = nativeOutDir(
-        projectDir,
-        target.kind,
-        release,
-        portable,
-        Boolean(opts.devUrl),
-    );
+    const outputDir = nativeOutDir(projectDir, target.kind, release, Boolean(opts.devUrl));
     const artifact =
         target.kind === "mac"
             ? resolve(outputDir, `${name}.app`)
@@ -87,7 +75,7 @@ export async function previewProject(
 
     if (target.kind === "linux") {
         console.log(`\n  running ${name}...\n`);
-        const launchEnv = linuxPreviewEnv(outputDir, portable, env);
+        const launchEnv = linuxPreviewEnv(outputDir, env);
         return run([artifact], { env: launchEnv });
     }
 

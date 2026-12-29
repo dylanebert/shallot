@@ -1,23 +1,12 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-// Backend by build mode (not by platform). `portable` ships the Chromium runtime (CEF) and runs
-// anywhere; the default uses the platform's system webview via wry (WebView2 on Windows, WKWebView
-// on macOS, WebKitGTK on Linux). A system-webview build is small but depends on the host — and
-// WebKitGTK has no usable WebGPU, so a default Linux build reaches the engine's diagnostic tier at
-// launch. macOS WKWebView lacks subgroup support, so a physics app there needs `--portable`.
-#[cfg(feature = "portable")]
 mod cef_backend;
 mod gpu_policy;
-#[cfg(all(feature = "portable", target_os = "macos"))]
+#[cfg(target_os = "macos")]
 mod mac;
-#[cfg(not(feature = "portable"))]
-mod wry_backend;
 
 use std::borrow::Cow;
 use std::path::PathBuf;
-
-#[cfg(not(feature = "portable"))]
-pub(crate) const BG: (u8, u8, u8) = (14, 13, 12); // #0e0d0c
 
 #[cfg(windows)]
 fn local_app_data() -> PathBuf {
@@ -164,10 +153,7 @@ pub(crate) fn content_type(path: &str) -> &'static str {
 }
 
 fn main() {
-    #[cfg(feature = "portable")]
     cef_backend::run();
-    #[cfg(not(feature = "portable"))]
-    wry_backend::run();
 }
 
 #[cfg(test)]
@@ -236,13 +222,13 @@ mod tests {
         assert_eq!(
             launch_url(
                 Some("http://localhost:5173/".into()),
-                "shallot://localhost/".into()
+                "http://127.0.0.1:20000/".into()
             ),
             "http://localhost:5173/"
         );
         assert_eq!(
-            launch_url(None, "shallot://localhost/".into()),
-            "shallot://localhost/"
+            launch_url(None, "http://127.0.0.1:20000/".into()),
+            "http://127.0.0.1:20000/"
         );
     }
 }
