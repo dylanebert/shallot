@@ -58,14 +58,14 @@ function traceReport(sample: PageSample): string {
     ].join("\n");
 }
 
-test("a warm requestAnimationFrame frame of the production first-person web build, stepped by its own page loop in a headed browser on a real adapter, allocates no JavaScript heap in any steady window outside WebGPU calls, the harness's wrapper included, and native then calls, with nothing surviving a full collection", async () => {
+test("a warm requestAnimationFrame frame of a production web build of the first-person example's plugins without its profiler, stepped by its own page loop in a headed browser on a real adapter, allocates no JavaScript heap in any steady window outside WebGPU calls, the harness's wrapper included, and native then calls, with nothing surviving a full collection", async () => {
     // 5400 warm frames reach past the last first optimization of per-frame code: on a 240 Hz seat
     // flushMeshes, which returns at its first check most frames, first optimizes near frame 5000, and
     // per-tick functions after the 500 invocations V8 waits following a type-feedback change. That warm
     // and 120-frame windows fit the build, headed launch and six profiled spans inside the budget on a page
     // presenting at its display's rate. A host that cannot sustain the frame budget fails by name rather
     // than trimming the warm.
-    const sample = await samplePage(resolve(import.meta.dir, "../../examples/first-person"), {
+    const sample = await samplePage(resolve(import.meta.dir, "page"), {
         warm: 5400,
         frames: 120,
         deadline: performance.now() + 110_000,

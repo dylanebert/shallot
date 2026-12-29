@@ -333,9 +333,11 @@ export class Scheduler {
             this._cacheVersion = this._systemsVersion;
         }
 
-        const cached = this._cache.get(group);
-        if (cached) return cached;
+        return this._cache.get(group) ?? this.sortGroup(group);
+    }
 
+    /** Apart from getSorted because V8 allocates the context these closures share on entry, even on a cache hit. */
+    private sortGroup(group: SystemGroup): System[] {
         const all = Array.from(this._systems);
         const filtered = all.filter((s) => systemGroup(s) === group);
         validate(filtered, all, this._boundaries);
