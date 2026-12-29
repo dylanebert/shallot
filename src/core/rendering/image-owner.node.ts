@@ -1,6 +1,7 @@
 import { expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { TIMEOUT } from "@dylanebert/shallot/testing";
 import { setupGlobals } from "@dylanebert/shallot/webgpu";
+import { useWebRenderingHost } from "../../../scripts/web-host.fixture";
 import { createApp, probeTexture } from "../../engine";
 import { type Image, Images, imageTextures } from "./image";
 import {
@@ -124,6 +125,7 @@ for (const operation of ["replace", "dispose"] as const)
         let closed = 0;
         globalThis.createImageBitmap = (() => bitmap.promise) as typeof createImageBitmap;
         const app = await createApp({ defaults: false, plugins: [RenderingPlugin] });
+        const restoreHost = useWebRenderingHost();
         try {
             const id = registerImage(app.world, new Blob(["decode"]));
             const pending = prepareImages(app.world);
@@ -139,6 +141,7 @@ for (const operation of ["replace", "dispose"] as const)
             expect(closed).toBe(1);
             expect(state.textures[0][id]).toBe(current);
         } finally {
+            restoreHost();
             app.dispose();
             globalThis.createImageBitmap = original;
         }

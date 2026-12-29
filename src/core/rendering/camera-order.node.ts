@@ -2,6 +2,7 @@ import { expect, setDefaultTimeout, test } from "bun:test";
 import { TIMEOUT } from "@dylanebert/shallot/testing";
 import { createTestGpuApp, disposeGpuApps, gpuApps } from "../../../scripts/gpu.fixture";
 import { expectWarning } from "../../../scripts/test-console";
+import { useWebRenderingHost } from "../../../scripts/web-host.fixture";
 import type { World } from "../../engine";
 import { CanvasContext } from "../../engine/app/canvas.fixture";
 import { Transform } from "../transform";
@@ -196,6 +197,7 @@ test("a camera without a target joins the first canvas's stack, and the stack fo
         previous.set(name, Object.getOwnPropertyDescriptor(globalThis, name));
         Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
     }
+    const restoreHost = useWebRenderingHost();
     try {
         const lower = lowerCamera(world, 0);
         const upper = upperCamera(world, 0);
@@ -238,6 +240,7 @@ test("a camera without a target joins the first canvas's stack, and the stack fo
         for (const eid of [lower, upper, lowerReference, upperReference]) world.destroy(eid);
         world.step(0);
     } finally {
+        restoreHost();
         for (const [name, descriptor] of previous) {
             if (descriptor) Object.defineProperty(globalThis, name, descriptor);
             else Reflect.deleteProperty(globalThis, name);

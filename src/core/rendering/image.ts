@@ -1,6 +1,7 @@
 import tgpu, { type TgpuRenderPipeline } from "typegpu";
 import * as d from "typegpu/data";
 import * as std from "typegpu/std";
+import { imageDecoder } from "#rendering-host";
 import { checkTextureLimits, precompile, Registry, type World } from "../../engine";
 import { fullscreenVertex } from "./tonemapping";
 
@@ -237,7 +238,7 @@ export async function warmImages(world: World): Promise<void> {
     }
     state.warm = true;
     for (const [role, images] of [world.resource(Images), world.resource(DataImages)].entries()) {
-        if (typeof createImageBitmap === "undefined") state.undecoded[role] = images.size;
+        if (!imageDecoder()) state.undecoded[role] = images.size;
         for (let id = 0; id < images.size; id++) startImage(world, id, role);
     }
     await prepareImages(world);
@@ -350,13 +351,9 @@ async function loadImage(
         await uploadImage(world, id, role, image, formats, signal);
         return;
     }
-    if (typeof createImageBitmap === "undefined") return;
-    const decode = (blob: Blob) =>
-        createImageBitmap(blob, {
-            premultiplyAlpha: "none",
-            colorSpaceConversion: "none",
-        });
-    let bitmap: ImageBitmap;
+    const decode = imageDecoder();
+    if (!decode) return;
+    let bitmap: Awaited<ReturnType<typeof decode>>;
     try {
         let blob: Blob;
         if (typeof source === "string") {
@@ -365,7 +362,6 @@ async function loadImage(
             blob = await response.blob();
         } else blob = source;
         if (world.disposed || signal.aborted) return;
-        // glTF bytes define the color values; straight alpha preserves cutout and blend edges.
         bitmap = await decode(blob);
     } catch (error) {
         if (world.disposed || signal.aborted) return;

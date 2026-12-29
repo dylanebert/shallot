@@ -1,6 +1,7 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { TIMEOUT } from "@dylanebert/shallot/testing";
 import { createTestGpuApp, disposeGpuApps } from "../../../scripts/gpu.fixture";
+import { useWebRenderingHost } from "../../../scripts/web-host.fixture";
 import { Viewports } from "../../engine";
 import { CanvasContext } from "../../engine/app/canvas.fixture";
 import { Transform } from "../transform";
@@ -42,9 +43,9 @@ test("a canvas DPR change is sampled by the next frame when its CSS size is unch
     const camera = world.create();
     world.add(camera, Transform);
     world.add(camera, Camera);
-    attachCanvas(world, camera, canvas);
-
+    const restoreHost = useWebRenderingHost();
     try {
+        attachCanvas(world, camera, canvas);
         world.step(0);
         const view = world.resource(Views).get(camera)!;
         expect([view.width, view.height]).toEqual([32, 24]);
@@ -56,6 +57,7 @@ test("a canvas DPR change is sampled by the next frame when its CSS size is unch
         expect([view.width, view.height]).toEqual([64, 48]);
         expect(world.resource(Viewports).get(view.viewportIndex)?.dpr).toBe(2);
     } finally {
+        restoreHost();
         await disposeGpuApps([app]);
         if (previousWindow) Object.defineProperty(globalThis, "window", previousWindow);
         else Reflect.deleteProperty(globalThis, "window");

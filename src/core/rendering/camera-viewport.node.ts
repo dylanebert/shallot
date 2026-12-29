@@ -2,6 +2,7 @@ import { expect, setDefaultTimeout, test } from "bun:test";
 import { TIMEOUT } from "@dylanebert/shallot/testing";
 import { setupGlobals } from "@dylanebert/shallot/webgpu";
 import { gpuApps } from "../../../scripts/gpu.fixture";
+import { useWebRenderingHost } from "../../../scripts/web-host.fixture";
 import { type Plugin, precompile, type World } from "../../engine";
 import { CanvasContext } from "../../engine/app/canvas.fixture";
 import { Transform } from "../transform";
@@ -115,7 +116,8 @@ for (const canvasTarget of [false, true]) {
             }) as HTMLCanvasElement & { clientWidth: number; clientHeight: number };
             context = new CanvasContext(canvas, 64, 48);
             const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
-            if (claim === "CSS pixels ignore pixelRatio")
+            const restoreHost = claim === "CSS pixels ignore pixelRatio" && useWebRenderingHost();
+            if (restoreHost)
                 Object.defineProperty(globalThis, "window", {
                     configurable: true,
                     value: { devicePixelRatio: 2 },
@@ -246,6 +248,7 @@ for (const canvasTarget of [false, true]) {
                 world.destroy(lower);
                 world.destroy(upper);
                 world.step(0);
+                if (restoreHost) restoreHost();
                 if (previousWindow) Object.defineProperty(globalThis, "window", previousWindow);
                 else Reflect.deleteProperty(globalThis, "window");
                 if (previous) Object.defineProperty(globalThis, "HTMLCanvasElement", previous);

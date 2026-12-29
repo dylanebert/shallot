@@ -9,6 +9,7 @@
         "src/cli",
         "src/native",
         "src/project",
+        "src/core/rendering/host.headless.ts",
         "**/*.entry.ts",
         "**/oracle",
         "**/*.test.ts",

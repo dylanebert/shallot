@@ -1,6 +1,7 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { TIMEOUT } from "@dylanebert/shallot/testing";
 import { gpuApps } from "../../../scripts/gpu.fixture";
+import { useWebRenderingHost } from "../../../scripts/web-host.fixture";
 import {
     attachCanvas,
     attachTexture,
@@ -56,6 +57,7 @@ for (const binding of ["attached", "auto-bound", "late-mounted"])
                         querySelectorAll: () => (mounted ? [canvas] : []),
                     },
                 });
+                const restoreHost = binding === "attached" ? undefined : useWebRenderingHost();
                 try {
                     for (const eid of [camera, reference]) {
                         world.add(eid, Transform, { translation: [0, 2, 10, 0] });
@@ -91,6 +93,7 @@ for (const binding of ["attached", "auto-bound", "late-mounted"])
                         expect(actual).toEqual([...cascadeCovers(world)]);
                     }
                 } finally {
+                    restoreHost?.();
                     for (const eid of [camera, reference, sun]) world.destroy(eid);
                     mounted = false;
                     world.step(0);

@@ -1,3 +1,4 @@
+import { captureUnboundCanvas } from "#rendering-host";
 import type { World } from "../../engine";
 import { deviceFailure, observedDeviceError, probeTexture } from "../../engine/runtime";
 import { cameraView, canvasFrameBinding, type View } from "./view";
@@ -211,28 +212,5 @@ export async function captureFrame(canvas: HTMLCanvasElement): Promise<Capture> 
         }
     }
 
-    const url = await new Promise<string>((done) =>
-        requestAnimationFrame(() => done(canvas.toDataURL("image/png"))),
-    );
-    const bitmap = await createImageBitmap(await (await fetch(url)).blob());
-    try {
-        const surface = new OffscreenCanvas(bitmap.width, bitmap.height);
-        const context = surface.getContext("2d");
-        if (!context) throw new Error("capture refused: no 2d context for the capture surface");
-        context.drawImage(bitmap, 0, 0);
-        const image = context.getImageData(0, 0, surface.width, surface.height);
-        return {
-            rgba: image.data,
-            width: image.width,
-            height: image.height,
-            identity: {
-                width: image.width,
-                height: image.height,
-                surface: "final-canvas",
-                encoding: "rgba8-tight",
-            },
-        };
-    } finally {
-        bitmap.close();
-    }
+    return captureUnboundCanvas(canvas);
 }

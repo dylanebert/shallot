@@ -74,6 +74,10 @@
             "bun": "./src/core/input/host.headless.ts",
             "default": "./src/core/input/host.web.ts"
         },
+        "#rendering-host": {
+            "bun": "./src/core/rendering/host.headless.ts",
+            "default": "./src/core/rendering/host.web.ts"
+        },
         "#platform": {
             "bun": "./src/engine/runtime/platform.headless.ts",
             "default": "./src/engine/runtime/platform.web.ts"

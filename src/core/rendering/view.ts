@@ -1,6 +1,7 @@
 import tgpu from "typegpu";
 import * as d from "typegpu/data";
 import * as std from "typegpu/std";
+import { canvasIndex, deviceScale, firstCanvas } from "#rendering-host";
 import type { EntityRef, World } from "../../engine";
 import { resizeViewport, Viewports } from "../../engine";
 import {
@@ -364,7 +365,7 @@ export function attachCanvas(world: World, eid: number, canvas: HTMLCanvasElemen
         return;
     }
 
-    const context = canvas.getContext("webgpu") as unknown as GPUCanvasContext | null;
+    const context = canvas.getContext("webgpu");
     if (!context) throw new Error("attachCanvas: WebGPU canvas context unavailable");
 
     // record ownership only after the attach is validated — a failed attach must not claim the canvas, or a
@@ -372,11 +373,8 @@ export function attachCanvas(world: World, eid: number, canvas: HTMLCanvasElemen
     if (devEnabled()) trackCanvasOwner(canvas, world);
 
     const rect = canvas.getBoundingClientRect();
-    const viewportIndex =
-        typeof document === "undefined"
-            ? 0
-            : Math.max(0, Array.from(document.querySelectorAll("canvas")).indexOf(canvas));
-    const dpr = (typeof window === "undefined" ? 1 : window.devicePixelRatio) || 1;
+    const viewportIndex = canvasIndex(canvas);
+    const dpr = deviceScale();
     resizeViewport(world, viewportIndex, rect.width, rect.height, dpr);
     const view: View = {
         canvas,
@@ -538,7 +536,7 @@ function sizeTarget(world: World, eid: number, view: View): void {
     // This read forces current layout before swapchain acquisition can use a stale display size.
     const clientWidth = canvas.clientWidth;
     const clientHeight = canvas.clientHeight;
-    const dpr = (typeof window === "undefined" ? 1 : window.devicePixelRatio) || 1;
+    const dpr = deviceScale();
     if (
         clientWidth !== view.sampledClientWidth ||
         clientHeight !== view.sampledClientHeight ||
@@ -958,9 +956,8 @@ export function bindCamera(eid: number, world: World): View | undefined {
 
     const existing = _views.get(eid);
     if (existing) return existing;
-    if (typeof document === "undefined") return undefined;
-    const canvas = document.querySelector("canvas");
-    if (!(canvas instanceof HTMLCanvasElement)) return undefined;
+    const canvas = firstCanvas();
+    if (!canvas) return undefined;
     attachCanvas(world, eid, canvas);
     return _views.get(eid);
 }

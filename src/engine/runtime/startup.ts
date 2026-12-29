@@ -1,5 +1,5 @@
-/** Emit a browser `shallot:startup` observation; no state is retained. @internal */
+/** Emit a `shallot:startup` observation when the host supplies a window event target. @internal */
 export function reportStartup(detail: { kind: string; [field: string]: unknown }): void {
-    if (typeof window !== "undefined")
-        window.dispatchEvent(new CustomEvent("shallot:startup", { detail }));
+    const { window } = globalThis as typeof globalThis & { window?: EventTarget };
+    window?.dispatchEvent(new CustomEvent("shallot:startup", { detail }));
 }

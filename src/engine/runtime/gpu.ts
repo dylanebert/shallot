@@ -60,7 +60,7 @@ const PIPELINE_STAGES = [
 
 /** Count storage-buffer declarations across every group, once for each visible shader stage. */
 export function countPipelineStorageBindings(
-    groups: readonly (readonly GPUBindGroupLayoutEntry[])[],
+    groups: readonly Iterable<GPUBindGroupLayoutEntry>[],
 ): PipelineStorageBindingCounts {
     const counts: PipelineStorageBindingCounts = { vertex: 0, fragment: 0, compute: 0 };
     for (const group of groups) {
@@ -1380,7 +1380,7 @@ export async function requestGPU(
                   };
                   let known = true;
                   for (const bindGroup of descriptor.bindGroupLayouts) {
-                      if (bindGroup === null) continue;
+                      if (!bindGroup) continue;
                       const groupCounts = bindGroupLayouts.get(bindGroup);
                       if (!groupCounts) {
                           known = false;

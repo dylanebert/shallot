@@ -90,8 +90,8 @@ interface ClusterGpuState {
     zSlicePass: GPUComputePassDescriptor;
     allocationLocalPass: GPUComputePassDescriptor;
     allocationGlobalPass: GPUComputePassDescriptor;
-    countPass: GPURenderPassDescriptor;
-    populatePass: GPURenderPassDescriptor;
+    countPass: GPURenderPassDescriptor & { colorAttachments: GPURenderPassColorAttachment[] };
+    populatePass: GPURenderPassDescriptor & { colorAttachments: GPURenderPassColorAttachment[] };
 }
 
 export const clusterGpuKey = { create: createClusterGpuState };
