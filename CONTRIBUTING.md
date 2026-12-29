@@ -36,7 +36,7 @@ Only `scripts/lavapipe.sh` needs Docker, running amd64 containers natively or un
 
 - A `shallot` command does only what Shallot knows: it may invoke project commands, but never owns processes Vite, Bun or Playwright own
 - Web runs through the project's Vite scripts (`bun run dev`, `bun run build`, `bun run preview`). `bunx shallot share` builds a multiplayer project at the origin root and prints one temporary public HTTPS link for device testing. Native dev and build add the shell, and native preview launches the existing build; all three take a native target
-- `shallot dev --target headless [dir]` runs `src/main.ts` under Bun after preloading the TypeGPU transform and Dawn. Install `webgpu` in the project. Headless runs from source, not through Vite, and has no build or preview.
+- `shallot dev --target headless [dir]` runs `src/main.ts` from source under Bun, not through Vite, and has no build or preview
 - A custom multiplayer `server.ts` can support `share` by accepting `--host 127.0.0.1 --port 0` and writing `Shallot server listening on port <port>` to stdout after binding. The client reads `VITE_SHALLOT_SERVER=/` as a same-origin WebSocket endpoint. Room reservations use the same origin at `/rooms`.
 - In the engine checkout, `bun run build` refreshes committed crate artifacts only when their input stamps are stale; running a crate build script directly forces regeneration
 - Package scripts are lifecycle hooks, the engine build, or:
@@ -388,7 +388,7 @@ Examples are the outer loop: a user's problem exposes a missing mechanism, and t
 - Each example lives in its promise's repository, under `examples/<name>`, in the shape of a copied user project, and its `index.html` carries one `<meta name="description">` describing it
 - Each example's `<title>` is its directory name
 - `minimal` starts the game in `src/main.ts`; `index.html` loads that module without configuring `runApp`
-- Each example paints `[data-shallot-bootstrap]` before its module loads and uses `minimal`'s `public/startup.js` for errors before handoff. The standard loading screen removes the marker when it takes over, looking within its container if supplied; `bootstrap` overrides the lookup. An example with its own loading is named with its reason in `scripts/check-example-ui.node.ts`
+- Each example paints `[data-shallot-bootstrap]` before its module loads and uses `minimal`'s `public/startup.js` for errors before handoff. The standard loading screen removes it on takeover. An example with its own loading is named with its reason in `scripts/check-example-ui.node.ts`
 - One problem per example; only `first-person` and `physics` compose many
 - An example takes the view its problem needs; a scene seen from outside orbits with `OrbitPlugin`
 - Every public promise is owed an example whose answer depends on it
