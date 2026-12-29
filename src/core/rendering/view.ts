@@ -551,15 +551,19 @@ function sizeTarget(world: World, eid: number, view: View): void {
         resizeViewport(world, view.viewportIndex, rect.width, rect.height, dpr);
     }
     const viewport = world.resource(Viewports).get(view.viewportIndex);
-    view.clientWidth = viewport?.cssWidth ?? 0;
-    view.clientHeight = viewport?.cssHeight ?? 0;
     if (!viewport || viewport.cssWidth <= 0 || viewport.cssHeight <= 0) {
+        view.clientWidth = viewport?.cssWidth ?? 0;
+        view.clientHeight = viewport?.cssHeight ?? 0;
         view.width = 0;
         view.height = 0;
         return;
     }
-    const ratio =
-        world.pixelRatio === "auto" ? Math.min(Math.max(viewport.dpr, 1), 2) : world.pixelRatio;
+    // V8 boxes a fractional value that shares a variable or expression with a non-number, so neither
+    // the missing viewport's fallback nor the "auto" setting joins one here.
+    view.clientWidth = viewport.cssWidth;
+    view.clientHeight = viewport.cssHeight;
+    const setting = world.pixelRatio;
+    const ratio = setting === "auto" ? Math.min(Math.max(viewport.dpr, 1), 2) : +setting;
     const pinned = world.has(eid, Resolution);
     const bottom = !view.sortedIndexForTarget;
     if (!bottom && !pinned) {
