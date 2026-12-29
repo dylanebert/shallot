@@ -61,6 +61,8 @@ const launchOptions =
 /** @satisfies {import("playwright/test").PlaywrightTestConfig} */
 export const BROWSER_CONFIG = {
     testMatch: "**/*.e2e.ts",
+    // Resolved beside each config: a starting run deletes its output directory, so subjects cannot share one.
+    outputDir: "test-results",
     retries: process.env.CI ? 1 : 0,
     // Input, locators and the frame loop all wait on browser frames, which a software adapter spaces by seconds.
     ...(process.env.CI && {
