@@ -454,8 +454,11 @@ export async function samplePage(
         const placement = await bounded("the display placement", openOnDisplay(declared));
 
         const { chromium } = await import("playwright");
-        // Natives syntax lets the WebGPU boundary keep its frame; it changes nothing V8 optimizes.
-        const tiers = `--js-flags=${[...TIER_FLAGS, "--allow-natives-syntax"].join(" ")}`;
+        // V8 15.9 removed allocation-site pretenuring and its flag, which Node's V8 still needs.
+        const timing = TIER_FLAGS.filter((flag) => flag !== "--no-allocation-site-pretenuring");
+        // Natives syntax lets the WebGPU boundary keep its frame; it changes nothing V8 optimizes. It goes last:
+        // V8 drops every flag after one it does not know, and without this one the boundary is not installed.
+        const tiers = `--js-flags=${[...timing, "--allow-natives-syntax"].join(" ")}`;
         // The browser tier's Linux flags select SwiftShader GL, under which Chromium reports WebGPU as
         // software only (gpu/config/gpu_util.cc, GetWebGPUFeatureStatus), so this seat would see only the
         // fallback adapter. On Linux it takes Chrome's documented WebGPU flags: unsafe WebGPU and Vulkan.
