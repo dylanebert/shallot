@@ -5,6 +5,7 @@ import { TIMEOUT } from "@dylanebert/shallot/testing";
 import manifest from "../../../examples/gltf/assets.json";
 import { syncFiles } from "../../../examples/gltf/sync";
 import { bunChild } from "../../../scripts/bun-child";
+import { syncCodecInputs } from "../../../scripts/codec-inputs";
 import { type GltfJson, type GltfMesh, type GltfScene, parseGltf } from "./gltf";
 import { loadGltf, resolveGltf } from "./load";
 
@@ -39,22 +40,7 @@ await syncFiles(
     assets,
 );
 // Google's shipped glTF decoder at the unit's pin, the oracle for each stream's quantization.
-const pin = "554628821c3448319d7d4ae48db170b8c63e1aaf";
-const oracle = fileURLToPath(new URL("../../../test-results/draco-oracle/", import.meta.url));
-await syncFiles(
-    [
-        {
-            path: "draco_wasm_wrapper_gltf.js",
-            sha256: "9927d2886d34906aec5258d091a162f3d9f59ab7e84fd6a81961987bca3c363f",
-        },
-        {
-            path: "draco_decoder_gltf.wasm",
-            sha256: "39b78cec9398af525d76f7eecf336ccf829891cec9524905e55fe686499834bf",
-        },
-    ],
-    new URL(`https://raw.githubusercontent.com/google/draco/${pin}/javascript/`),
-    oracle,
-);
+const oracle = await syncCodecInputs("dracoDecoder");
 const wrapper = { exports: {} as unknown };
 // The wrapper is CommonJS; the worktree's package.json would load it as a module.
 new Function(

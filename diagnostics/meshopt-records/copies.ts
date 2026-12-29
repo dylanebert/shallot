@@ -2,14 +2,14 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { GltfJson } from "../../src/extras/gltf/gltf";
-import { loadRecords, readInput, referenceOutput } from "./records";
+import { syncCodecInputs } from "../../scripts/codec-inputs";
+import { loadRecords, referenceOutput } from "./records";
 
 /** Writes standalone decompressed copies using only the pinned reference decoder and corpus. */
 export async function decompressedCopies() {
     const records = await loadRecords();
-    await readInput({ path: "MeshoptCubeTest/glTF/MeshoptCubeTestFallback.bin", sha256: "8d3d779653780e85a75eda988110ab235ea85cd3d174361ffb318c6b657dee07" });
+    const cache = await syncCodecInputs("meshopt");
     const assets = [...new Set(records.map((record) => record.asset))];
-    const cache = resolve(import.meta.dir, "../../test-results/meshopt-assets");
     const destination = resolve(import.meta.dir, "../../test-results/meshopt-copies");
     const copies: { asset: string; compressed: URL; decompressed: URL }[] = [];
     for (const asset of assets) {

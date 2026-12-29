@@ -3,20 +3,17 @@ import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { resolve, join, dirname } from "node:path";
 import { pathToFileURL } from "node:url";
 import { syncFiles, type AssetFile } from "../../examples/gltf/sync";
+import { codecInputs, syncCodecInputs } from "../../scripts/codec-inputs";
 import { referenceDecoder } from "./reference";
 import inputs from "../../crates/gltf/tests/meshopt/inputs.json";
 import { normalizePath } from "../../src/project/paths";
 
 const root = resolve(import.meta.dir, "../..");
-const cache = join(root, "test-results/meshopt-assets");
-const source = process.env.GLTF_SAMPLE_MODELS
-    ? pathToFileURL(`${resolve(process.env.GLTF_SAMPLE_MODELS)}/`)
-    : new URL(`https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/${inputs.commit}/Models/`);
 export const modes = ["ATTRIBUTES", "TRIANGLES", "INDICES"];
 export const filters = ["NONE", "OCTAHEDRAL", "QUATERNION", "EXPONENTIAL", "COLOR"];
 export const digest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
-export async function readInput(file: AssetFile, destination = cache, origin = source): Promise<Buffer> {
+export async function readInput(file: AssetFile, destination = codecInputs.meshopt.destination, origin = codecInputs.meshopt.source): Promise<Buffer> {
     try {
         await syncFiles([file], origin, destination);
         return readFileSync(join(destination, file.path));
@@ -50,8 +47,7 @@ export type Record = Awaited<ReturnType<typeof loadRecords>>[number];
 
 async function oracle() {
     if (process.env.MESHOPTIMIZER) return referenceDecoder();
-    const destination = join(root, "test-results/meshopt-oracle");
-    await syncFiles([inputs.oracle], new URL(`https://raw.githubusercontent.com/zeux/meshoptimizer/${inputs.decoder}/`), destination);
+    const destination = await syncCodecInputs("meshoptDecoder");
     const { MeshoptDecoder } = await import(pathToFileURL(join(destination, inputs.oracle.path)).href);
     await MeshoptDecoder.ready;
     return MeshoptDecoder;

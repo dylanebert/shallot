@@ -3,23 +3,15 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { TIMEOUT } from "@dylanebert/shallot/testing";
-import inputs from "../../../crates/basisu/tests/records/inputs.json";
-import { syncFiles } from "../../../examples/gltf/sync";
+import { syncCodecInputs } from "../../../scripts/codec-inputs";
 import { type BasisTarget, openBasisImage } from "./basisu";
 
 setDefaultTimeout(TIMEOUT.node);
 
 const root = resolve(import.meta.dir, "../../..");
-const corpus = resolve(root, "test-results/basisu-assets");
 
 test("JavaScript entry copies every recorded ETC1S and UASTC target bit-equal to the pinned reference", async () => {
-    await syncFiles(
-        inputs.files,
-        new URL(
-            `https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/${inputs.commit}/Models/`,
-        ),
-        corpus,
-    );
+    const corpus = await syncCodecInputs("basisu");
     const records = (
         await Promise.all(
             ["etc1s", "uastc"].map((name) =>

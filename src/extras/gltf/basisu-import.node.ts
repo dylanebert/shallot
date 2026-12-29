@@ -1,12 +1,10 @@
 import { expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { TIMEOUT } from "@dylanebert/shallot/testing";
 import { setupGlobals } from "@dylanebert/shallot/webgpu";
-import inputs from "../../../crates/basisu/tests/records/inputs.json";
-import { syncFiles } from "../../../examples/gltf/sync";
 import { bunChild } from "../../../scripts/bun-child";
+import { syncCodecInputs } from "../../../scripts/codec-inputs";
 import { MeshPlugin } from "../../core/mesh";
 import { imageTexture, prepareImages, RenderingPlugin, registerImage } from "../../core/rendering";
 import { createApp } from "../../engine";
@@ -34,13 +32,7 @@ test("a scene without KTX2 imports no transcoder", async () => {
     });
     expect(await child.exited, await new Response(child.stderr).text()).toBe(0);
 });
-await syncFiles(
-    inputs.files,
-    new URL(
-        `https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/${inputs.commit}/Models/`,
-    ),
-    fileURLToPath(new URL("../../../test-results/basisu-assets/", import.meta.url)),
-);
+await syncCodecInputs("basisu");
 await setupGlobals();
 const adapter = await navigator.gpu.requestAdapter();
 if (!adapter) throw new Error("Headless Dawn adapter required");

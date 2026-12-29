@@ -2,10 +2,9 @@ import { expect, setDefaultTimeout, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import { TIMEOUT } from "@dylanebert/shallot/testing";
 import inputs from "../../../crates/draco/tests/records/inputs.json";
-import { syncFiles } from "../../../examples/gltf/sync";
+import { syncCodecInputs } from "../../../scripts/codec-inputs";
 import { type DracoType, decodeDraco } from "./draco";
 
 setDefaultTimeout(TIMEOUT.node);
@@ -36,16 +35,7 @@ const rows = async (name: string) =>
         .map((line) => line.split("\t"));
 
 test("JavaScript entry decodes every recorded stream equal to its record", async () => {
-    const assets = resolve(root, "test-results/draco-assets");
-    await syncFiles(
-        inputs.files,
-        process.env.GLTF_SAMPLE_MODELS
-            ? pathToFileURL(`${resolve(process.env.GLTF_SAMPLE_MODELS)}/`)
-            : new URL(
-                  `https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/${inputs.commit}/Models/`,
-              ),
-        assets,
-    );
+    const assets = await syncCodecInputs("draco");
     const ranges = new Map(inputs.streams.map((stream) => [stream.name, stream]));
     const attributes = await rows("attributes");
     let outputs = 0;

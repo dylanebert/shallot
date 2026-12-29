@@ -68,13 +68,19 @@ jobs:
         with:
           path: examples/gltf/public/assets
           key: gltf-assets-${{ hashFiles('examples/gltf/assets.json') }}
-      # diagnostics/meshopt-records downloads these inside its tests, where GitHub's 503s failed them.
+      # raw.githubusercontent.com answers 503 for minutes at a time, so tests read what an earlier run fetched.
+      # An entry is never rewritten, so every input is fetched before it is saved, not only those this job's tests read.
       - uses: actions/cache@v5
         with:
           path: |
+            test-results/basisu-assets
+            test-results/draco-assets
+            test-results/draco-oracle
             test-results/meshopt-assets
             test-results/meshopt-oracle
-          key: meshopt-inputs-${{ hashFiles('crates/gltf/tests/meshopt/inputs.json') }}
+          key: codec-inputs-${{ hashFiles('crates/basisu/tests/records/inputs.json', 'crates/draco/tests/records/inputs.json', 'crates/gltf/tests/meshopt/inputs.json', 'scripts/codec-inputs.ts') }}
+      - name: fetch codec inputs
+        run: bun scripts/codec-inputs.ts
       - name: sync glTF assets
         run: bun examples/gltf/sync.ts
       - name: Type check
@@ -255,22 +261,21 @@ jobs:
         with:
           path: examples/gltf/public/assets
           key: gltf-assets-${{ hashFiles('examples/gltf/assets.json') }}
-      - uses: actions/cache@v5
-        with:
-          path: |
-            test-results/meshopt-assets
-            test-results/meshopt-oracle
-          key: meshopt-inputs-${{ hashFiles('crates/gltf/tests/meshopt/inputs.json') }}
       - name: sync glTF assets
         run: bun examples/gltf/sync.ts
       # raw.githubusercontent.com answers 503 for minutes at a time, so tests read what an earlier run fetched.
+      # An entry is never rewritten, so every input is fetched before it is saved, not only those this job's tests read.
       - uses: actions/cache@v5
         with:
           path: |
             test-results/basisu-assets
             test-results/draco-assets
             test-results/draco-oracle
-          key: codec-assets-${{ runner.os }}-${{ matrix.shard }}-${{ hashFiles('crates/basisu/tests/records/inputs.json', 'crates/draco/tests/records/inputs.json', 'src/extras/gltf/draco-import.node.ts') }}
+            test-results/meshopt-assets
+            test-results/meshopt-oracle
+          key: codec-inputs-${{ hashFiles('crates/basisu/tests/records/inputs.json', 'crates/draco/tests/records/inputs.json', 'crates/gltf/tests/meshopt/inputs.json', 'scripts/codec-inputs.ts') }}
+      - name: fetch codec inputs
+        run: bun scripts/codec-inputs.ts
       - name: install Playwright Chromium
         run: bunx playwright install --with-deps chromium
       - name: fetch the pinned butler
@@ -365,13 +370,18 @@ jobs:
       - name: sync glTF assets
         run: bun examples/gltf/sync.ts
       # raw.githubusercontent.com answers 503 for minutes at a time, so tests read what an earlier run fetched.
+      # An entry is never rewritten, so every input is fetched before it is saved, not only those this job's tests read.
       - uses: actions/cache@v5
         with:
           path: |
             test-results/basisu-assets
             test-results/draco-assets
             test-results/draco-oracle
-          key: codec-assets-${{ runner.os }}-${{ matrix.shard }}-${{ hashFiles('crates/basisu/tests/records/inputs.json', 'crates/draco/tests/records/inputs.json', 'src/extras/gltf/draco-import.node.ts') }}
+            test-results/meshopt-assets
+            test-results/meshopt-oracle
+          key: codec-inputs-${{ hashFiles('crates/basisu/tests/records/inputs.json', 'crates/draco/tests/records/inputs.json', 'crates/gltf/tests/meshopt/inputs.json', 'scripts/codec-inputs.ts') }}
+      - name: fetch codec inputs
+        run: bun scripts/codec-inputs.ts
       - name: install Playwright Chromium
         run: bunx playwright install --with-deps chromium
       - name: fetch locked crates
