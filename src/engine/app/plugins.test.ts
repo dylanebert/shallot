@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { AudioPlugin } from "../../core/audio";
-import { BrowserInputPlugin, createBrowserInputPlugin, InputPlugin } from "../../core/input";
+import { InputPlugin } from "../../core/input";
 import { MeshPlugin } from "../../core/mesh";
 import { PhysicsPlugin } from "../../core/physics";
 import { CorePipelinePlugin, RenderingPlugin } from "../../core/rendering";
@@ -45,8 +45,6 @@ const needsGpu = new Set<Plugin>([
 const publicPlugins = [
     ...DEFAULT_PLUGINS,
     InputPlugin,
-    BrowserInputPlugin,
-    createBrowserInputPlugin(),
     MeshPlugin,
     PhysicsPlugin,
     RenderingPlugin,

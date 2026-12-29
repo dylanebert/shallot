@@ -1,5 +1,5 @@
-import { OverlayCanvases } from "../core/input/overlay-canvases";
 import type { World } from "../engine";
+import { OverlayCanvases } from "./overlay-canvases";
 
 /**
  * Mount an overlay filling the canvas's parent, or document.body when there is no parent.

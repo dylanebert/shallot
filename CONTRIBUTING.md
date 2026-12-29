@@ -117,6 +117,7 @@ Layers run from `engine` outward through `core`, `standard` and `extras`. Depend
 
 - On web, `runApp` is clocked by `requestAnimationFrame` alone and requests the next callback before GPU work. A step's delta is the difference between rAF timestamps, never `now()`, whose CPU-sampled deltas jitter motion
 - Simulation runs fixed 60 Hz ticks from an accumulator, at most four a step, and rendering interpolates by `fixedAlpha`. The rate is one constant; changing it rewrites tick-count tests, tuning and replays
+- `InputPlugin` owns `Devices` and their frame reset. It selects the browser producer on web through package `imports`; Bun has no host producer
 - Input is sampled once per callback into tick-addressed records, while camera look applies per frame. Fixed systems read tick records, never devices, and an instantaneous action stays latched until a tick consumes it
 - A callback is skipped only while six frames are pending: Chrome's rAF throttle can engage too late to bound queued GPU work, and a web callback cannot block like a native frame-latency cap
 - No callback is skipped for landing early: a skipped refresh shows one image twice

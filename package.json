@@ -67,8 +67,12 @@
     },
     "imports": {
         "#default-loading": {
-            "bun": "./src/standard/loading.bun.ts",
+            "bun": "./src/standard/loading.headless.ts",
             "default": "./src/standard/loading.web.ts"
+        },
+        "#input-host": {
+            "bun": "./src/core/input/host.headless.ts",
+            "default": "./src/core/input/host.web.ts"
         },
         "#platform": {
             "bun": "./src/engine/runtime/platform.headless.ts",

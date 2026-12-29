@@ -69,7 +69,7 @@ export {
 } from "./rendering";
 
 import { defaultLoading } from "#default-loading";
-import { BrowserInputPlugin, InputPlugin } from "../core/input";
+import { InputPlugin } from "../core/input";
 import { CorePipelinePlugin, RenderingPlugin } from "../core/rendering";
 import type { Plugin } from "../engine";
 import { setDefaultLoading, setDefaultPlugins } from "../engine/app";
@@ -77,7 +77,6 @@ import { MeshRenderPlugin, StandardRenderingPlugin } from "./rendering";
 
 export const DEFAULT_PLUGINS: readonly Plugin[] = [
     InputPlugin,
-    BrowserInputPlugin,
     RenderingPlugin,
     MeshRenderPlugin,
     StandardRenderingPlugin,

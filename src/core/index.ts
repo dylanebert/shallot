@@ -2,13 +2,10 @@ export * from "./audio";
 export {
     type AudioContextState,
     type AudioDevice,
-    BrowserInputPlugin,
     blurCanvas,
     cancelTouch,
-    createBrowserInputPlugin,
     Devices,
     focusCanvas,
-    type InputHost,
     InputPlugin,
     type Keys,
     type Pointer,

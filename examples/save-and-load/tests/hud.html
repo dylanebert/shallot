@@ -3,10 +3,10 @@
 <link rel="stylesheet" href="../src/hud.css"/></head>
 <body style="margin:0"><canvas style="display:block;width:100%;height:100dvh"></canvas>
 <script type="module">
-import { createApp, BrowserInputPlugin, MeshInstance, Transform } from '@dylanebert/shallot';
+import { createApp, InputPlugin, MeshInstance, Transform } from '@dylanebert/shallot';
 import { addCoin, Game, GamePlugin } from '../src/game';
 import { HudPlugin } from '../src/hud';
-const app=await createApp({plugins:[HudPlugin, BrowserInputPlugin,GamePlugin,{name:'HudFixture',components:[MeshInstance,Transform]}]});
+const app=await createApp({plugins:[HudPlugin, InputPlugin,GamePlugin,{name:'HudFixture',components:[MeshInstance,Transform]}]});
 const world=app.world;
 world.resource(Game).storage=localStorage;
 world.step(0);

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { createBrowserInputPlugin, Devices, focusCanvas, InputPlugin } from "../../core/input";
+import { Devices, focusCanvas, InputPlugin } from "../../core/input";
+import { createBrowserInputPlugin } from "../../core/input/host.web";
 import { World } from "../../engine";
 import { DiagnosticsOverlayPlugin, registerDebugChord, showProfiler } from ".";
 

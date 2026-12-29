@@ -1,12 +1,10 @@
 import { expect, test } from "bun:test";
 import {
-    BrowserInputPlugin,
     blurCanvas,
     cancelTouch,
-    createBrowserInputPlugin,
+    createApp,
     Devices,
     focusCanvas,
-    type InputHost,
     InputPlugin,
     pointerLockChanged,
     pointerMove,
@@ -15,8 +13,6 @@ import {
     pressKey,
     releaseButton,
     releaseKey,
-    releasePointerLock,
-    requestPointerLock,
     requirePointerLock,
     resizeViewport,
     type System,
@@ -27,7 +23,14 @@ import {
     World,
 } from "@dylanebert/shallot";
 import { sizeView, type View } from "@dylanebert/shallot/rendering";
-import { OverlayCanvases } from "./overlay-canvases";
+import { OverlayCanvases } from "../../dom/overlay-canvases";
+import {
+    BrowserInputPlugin,
+    createBrowserInputPlugin,
+    type InputHost,
+    releasePointerLock,
+    requestPointerLock,
+} from "./host.web";
 
 function inputState(): World {
     const world = new World();
@@ -584,6 +587,41 @@ test("disabling input releases the pointer lock, and an enabled World keeps its 
             throw new Error("disabling input did not release the lock");
     } finally {
         world.dispose();
+    }
+});
+
+test("a game simulation system disabling input releases pointer lock in the same step", async () => {
+    const fixture = declaredHost();
+    const browser = createBrowserInputPlugin(fixture.host);
+    let disable = false;
+    const app = await createApp({
+        defaults: false,
+        plugins: [
+            { ...InputPlugin, systems: [...InputPlugin.systems!, ...browser.systems] },
+            {
+                name: "Game",
+                systems: [
+                    {
+                        group: "simulation",
+                        update: (world) => {
+                            if (disable) setInputEnabled(world, false);
+                        },
+                    },
+                ],
+            },
+        ],
+    });
+    try {
+        app.world.step(0);
+        requestPointerLock(app.world);
+        fixture.emitLockChange();
+        expect(app.world.resource(Devices).pointer.lock.status).toBe("locked");
+        disable = true;
+        app.world.step(0);
+        expect(fixture.lock.element).toBeNull();
+        expect(fixture.releaseCount).toBe(1);
+    } finally {
+        app.dispose();
     }
 });
 
