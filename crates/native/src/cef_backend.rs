@@ -18,8 +18,24 @@ mod policy;
 
 static ORIGIN: OnceLock<String> = OnceLock::new();
 
+/// The page's origin includes its port and keys localStorage, so each app keeps one port across
+/// launches. The range sits below every platform's ephemeral ports.
+fn app_port(name: &str) -> u16 {
+    let hash = name.bytes().fold(0x811c_9dc5_u32, |hash, byte| {
+        (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
+    });
+    20_000 + (hash % 12_000) as u16
+}
+
+fn bind_asset_server(port: u16) -> TcpListener {
+    TcpListener::bind(("127.0.0.1", port)).unwrap_or_else(|error| {
+        eprintln!("[shallot] port {port} is unavailable ({error}); this launch cannot see saved browser storage");
+        TcpListener::bind("127.0.0.1:0").expect("failed to bind asset server")
+    })
+}
+
 fn start_asset_server() -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("failed to bind asset server");
+    let listener = bind_asset_server(app_port(&app_name()));
     let port = listener.local_addr().unwrap().port();
     let origin = format!("http://127.0.0.1:{}", port);
     eprintln!("[shallot] asset server on {}", origin);
@@ -348,6 +364,17 @@ mod tests {
                 ]
             )
         });
+    }
+
+    #[test]
+    fn asset_server_keeps_an_apps_port_and_still_starts_when_it_is_taken() {
+        assert_eq!(app_port("save-and-load"), 20_055);
+        assert_ne!(app_port("save-and-load"), app_port("first-person"));
+        let taken = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = taken.local_addr().unwrap().port();
+        assert_ne!(bind_asset_server(port).local_addr().unwrap().port(), port);
+        drop(taken);
+        assert_eq!(bind_asset_server(port).local_addr().unwrap().port(), port);
     }
 
     #[test]
