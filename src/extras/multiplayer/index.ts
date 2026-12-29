@@ -959,7 +959,7 @@ export class ReplicationReceiver {
             return [];
         }
         if (messages) for (const message of messages) this._messages.push(message);
-        if (this.confirmed > previous && typeof window !== "undefined")
+        if (this.confirmed > previous && (globalThis as { window?: EventTarget }).window)
             reportStartup({
                 kind: "server-state",
                 tick: this.confirmed,

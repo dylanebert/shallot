@@ -1,5 +1,5 @@
 {
     "extends": "./tsconfig.base.json",
     "files": [],
-    "references": [{ "path": "./tsconfig.src.json" }, { "path": "./tsconfig.tools.json" }]
+    "references": [{ "path": "./tsconfig.src.json" }, { "path": "./tsconfig.tools.json" }, { "path": "./tsconfig.game.json" }]
 }

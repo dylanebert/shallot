@@ -66,6 +66,14 @@
         "shallot": "./dist/cli/shallot.js"
     },
     "imports": {
+        "#audio-host": {
+            "bun": "./src/standard/audio/host.headless.ts",
+            "default": "./src/standard/audio/host.web.ts"
+        },
+        "#profile-host": {
+            "bun": "./src/extras/profile/host.headless.ts",
+            "default": "./src/extras/profile/host.web.ts"
+        },
         "#default-loading": {
             "bun": "./src/standard/loading.headless.ts",
             "default": "./src/standard/loading.web.ts"

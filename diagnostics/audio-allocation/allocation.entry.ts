@@ -1,3 +1,5 @@
+import { AudioOutput } from "../../src/core/audio/output";
+import { startAudio } from "../../src/standard/audio/host.web";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { runInNewContext } from "node:vm";
@@ -221,6 +223,7 @@ export default async function create() {
     let app: Awaited<ReturnType<typeof createApp>> | undefined;
     try {
         app = await createApp({ defaults: false, plugins: [StandardAudioPlugin] });
+        await startAudio(app.world);
         const world = app.world;
         const loopingPcm = new Float32Array(4096);
         loopingPcm.fill(0.1);
@@ -237,7 +240,7 @@ export default async function create() {
         play(world, onceClip);
 
         const runtime = world.resource(AudioRuntime);
-        const node = runtime.node as unknown as FakeAudioWorkletNode;
+        const node = world.resource(AudioOutput).bus as unknown as FakeAudioWorkletNode;
         if (!node) throw new Error("StandardAudioPlugin did not create its fake worklet");
         let frame = 0;
         let framesSinceWait = 0;

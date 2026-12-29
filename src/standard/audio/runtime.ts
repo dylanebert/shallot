@@ -1,7 +1,6 @@
-import loadAudioWasm from "../../../crates/audio/pkg/shallot_audio.js";
-import { AudioPlugin, Clips, Listener, registerClip, Sound } from "../../core/audio";
-import { AudioOutput } from "../../core/audio/output";
-import { type AudioContextState, Devices } from "../../core/input";
+import { decodeClip, startAudio } from "#audio-host";
+import { AudioPlugin, Clips, Listener, Sound } from "../../core/audio";
+import { Devices } from "../../core/input";
 import {
     composeRenderGlobalTransform,
     observeRenderTransformHistory,
@@ -10,16 +9,7 @@ import {
 } from "../../core/rendering";
 import { GlobalTransform, PrepareGlobalTransformSystem } from "../../core/transform";
 import type { EntityRef, Plugin, Resource, System, World } from "../../engine";
-import {
-    createWorkletURL,
-    FINISHED_OFFSET,
-    MAX_VOICES,
-    PAUSE,
-    PLAY,
-    STOP,
-    STRIDE,
-    UPDATE,
-} from "./worklet";
+import { FINISHED_OFFSET, MAX_VOICES, PAUSE, PLAY, STOP, STRIDE, UPDATE } from "./worklet";
 
 const BUFFER_LENGTH = FINISHED_OFFSET + MAX_VOICES;
 const MATRIX = new Float32Array(16);
@@ -39,9 +29,10 @@ interface Voice {
 }
 
 interface Runtime {
-    context: AudioContext | null;
-    node: AudioWorkletNode | null;
-    keepalive: ConstantSourceNode | null;
+    output: {
+        sampleRate: number;
+        port: { postMessage(message: unknown, transfer: ArrayBuffer[]): void };
+    } | null;
     free: number[];
     generations: Uint32Array;
     voicePool: Voice[];
@@ -50,21 +41,13 @@ interface Runtime {
     buffer: Float64Array | null;
     batchMessage: { type: "batch"; buffer: Float64Array | null };
     batchTransfer: ArrayBuffer[];
-    resume: ((event: Event) => void) | null;
-    onState: (() => void) | null;
-    onVisibility: (() => void) | null;
-    onDevice: (() => void) | null;
-    heartbeat: ReturnType<typeof setInterval> | null;
     lastHeartbeat: number;
-    suspended: boolean;
     serial: number;
 }
 
 export const AudioRuntime: Resource<Runtime> = {
     create: () => ({
-        context: null,
-        node: null,
-        keepalive: null,
+        output: null,
         free: freeSlots(),
         generations: new Uint32Array(MAX_VOICES),
         voicePool: createVoicePool(),
@@ -73,13 +56,7 @@ export const AudioRuntime: Resource<Runtime> = {
         buffer: new Float64Array(BUFFER_LENGTH),
         batchMessage: { type: "batch", buffer: null },
         batchTransfer: [new ArrayBuffer(0)],
-        resume: null,
-        onState: null,
-        onVisibility: null,
-        onDevice: null,
-        heartbeat: null,
         lastHeartbeat: 0,
-        suspended: false,
         serial: 0,
     }),
 };
@@ -137,7 +114,7 @@ function discardRestoredOnceSounds(world: World, runtime: Runtime): void {
 }
 
 // A suspended context cannot play a once sound, so it is discarded rather than started late.
-function discardOnceSounds(world: World): void {
+export function discardOnceSounds(world: World): void {
     for (const eid of world.query(SOUND_QUERY)) {
         if (world.storage(Sound).loop.get(eid) === 0) world.destroy(eid);
     }
@@ -153,212 +130,23 @@ export function installAudioRestore(world: World, runtime = world.resource(Audio
     });
 }
 
-function stateOf(context: globalThis.AudioContextState): AudioContextState {
-    return context === "running" || context === "closed" ? context : "suspended";
-}
-
-function browserAudioContext(): typeof AudioContext | undefined {
-    const globals = globalThis as typeof globalThis & { webkitAudioContext?: typeof AudioContext };
-    return globals.AudioContext ?? globals.webkitAudioContext;
-}
-
-function connectOutput(world: World, runtime: Runtime): void {
-    if (world.disposed || !runtime.context || !runtime.node) return;
-    try {
-        runtime.node.disconnect(runtime.context.destination);
-    } catch {}
-    runtime.node.connect(runtime.context.destination);
-    const output = world.resource(AudioOutput);
-    output.context = runtime.context;
-    output.bus = runtime.node;
-}
-
-function resetVoices(runtime: Runtime): void {
+export function resetAudioTransport(runtime: Runtime, resetClips = true): void {
     runtime.slots.fill(null);
     runtime.free = freeSlots();
-}
-
-function installResume(runtime: Runtime): void {
-    if (
-        runtime.resume ||
-        !runtime.context ||
-        runtime.context.state !== "suspended" ||
-        typeof document === "undefined"
-    )
-        return;
-    const context = runtime.context;
-    const resume = (event: Event) => {
-        if (event.type === "pointerdown" && (event as PointerEvent).pointerType !== "mouse") return;
-        void context
-            .resume()
-            .catch((error) => console.error("audio context resume failed:", error));
-    };
-    document.addEventListener("pointerdown", resume);
-    document.addEventListener("keydown", resume);
-    document.addEventListener("click", resume);
-    document.addEventListener("pointerup", resume);
-    document.addEventListener("touchend", resume);
-    runtime.resume = resume;
-}
-
-function removeResume(runtime: Runtime): void {
-    if (!runtime.resume || typeof document === "undefined") return;
-    document.removeEventListener("pointerdown", runtime.resume);
-    document.removeEventListener("keydown", runtime.resume);
-    document.removeEventListener("click", runtime.resume);
-    document.removeEventListener("pointerup", runtime.resume);
-    document.removeEventListener("touchend", runtime.resume);
-    runtime.resume = null;
-}
-
-/** Starts a World-owned context and worklet; silently does nothing without Web Audio globals. */
-export async function initializeAudio(world: World): Promise<void> {
-    const runtime = world.resource(AudioRuntime);
-    const Ctor = browserAudioContext();
-    if (!Ctor || typeof AudioWorkletNode === "undefined") return;
-    await disposeAudio(world, runtime);
-    resetVoices(runtime);
-    runtime.sentClips = 0;
-
-    const context = new Ctor();
-    runtime.context = context;
-    const devices = world.resource(Devices).audio;
-    devices.context = stateOf(context.state);
-    const bytes = await loadAudioWasm();
-    const module = await WebAssembly.compile(bytes);
-    const url = createWorkletURL();
-    try {
-        await context.audioWorklet.addModule(url);
-    } finally {
-        URL.revokeObjectURL(url);
-    }
-
-    const node = new AudioWorkletNode(context, "shallot-audio", {
-        numberOfInputs: 1,
-        numberOfOutputs: 1,
-        outputChannelCount: [2],
-        channelCount: 2,
-        channelCountMode: "explicit",
-        processorOptions: { module },
-    });
-    runtime.node = node;
-    const keepalive = context.createConstantSource();
-    keepalive.offset.value = 0;
-    keepalive.connect(node);
-    keepalive.start();
-    runtime.keepalive = keepalive;
-    connectOutput(world, runtime);
-    await new Promise<void>((resolve, reject) => {
-        node.onprocessorerror = () => reject(new Error("audio worklet processor failed"));
-        node.port.onmessageerror = () =>
-            reject(new Error("audio worklet message failed to deserialize"));
-        node.port.onmessage = (event: MessageEvent) => {
-            if (event.data?.type === "ready") {
-                node.port.onmessage = (message: MessageEvent) =>
-                    receiveAudioMessage(world, message.data, runtime);
-                resolve();
-                return;
-            }
-            if (event.data?.type === "init-error") {
-                reject(new Error(`audio worklet initialization failed: ${event.data.message}`));
-                return;
-            }
-            receiveAudioMessage(world, event.data, runtime);
-        };
-    });
-
-    runtime.suspended = context.state !== "running";
-    devices.context = stateOf(context.state);
-    installResume(runtime);
-    runtime.onState = () => {
-        if (world.disposed) return;
-        const next = stateOf(context.state);
-        world.resource(Devices).audio.context = next;
-        if (next === "suspended") discardOnceSounds(world);
-        if (next === "running" && runtime.suspended) {
-            node.port.postMessage({ type: "reset" });
-            resetVoices(runtime);
-            runtime.buffer = new Float64Array(BUFFER_LENGTH);
-            connectOutput(world, runtime);
-        }
-        runtime.suspended = next !== "running";
-        if (next === "running") removeResume(runtime);
-        if (next === "suspended") installResume(runtime);
-    };
-    context.addEventListener("statechange", runtime.onState);
-    runtime.onVisibility = () => {
-        if (world.disposed) return;
-        if (document.visibilityState === "visible") {
-            void context.resume();
-            connectOutput(world, runtime);
-        }
-    };
-    if (typeof document !== "undefined")
-        document.addEventListener("visibilitychange", runtime.onVisibility);
-    runtime.onDevice = () => connectOutput(world, runtime);
-    if (typeof navigator !== "undefined")
-        navigator.mediaDevices?.addEventListener("devicechange", runtime.onDevice);
-    runtime.lastHeartbeat = performance.now();
-    runtime.heartbeat = setInterval(() => {
-        if (world.disposed || context.state !== "running") return;
-        if (performance.now() - runtime.lastHeartbeat > 3000) {
-            connectOutput(world, runtime);
-            runtime.lastHeartbeat = performance.now();
-        }
-    }, 2000);
-}
-
-export async function disposeAudio(
-    world: World,
-    runtime = world.resource(AudioRuntime),
-    output = world.resource(AudioOutput),
-    devices = world.resource(Devices),
-): Promise<void> {
-    const context = runtime.context;
-    const node = runtime.node;
-    if (runtime.heartbeat !== null) clearInterval(runtime.heartbeat);
-    runtime.heartbeat = null;
-    removeResume(runtime);
-    if (runtime.onState && context) context.removeEventListener("statechange", runtime.onState);
-    if (runtime.onVisibility && typeof document !== "undefined")
-        document.removeEventListener("visibilitychange", runtime.onVisibility);
-    if (runtime.onDevice && typeof navigator !== "undefined")
-        navigator.mediaDevices?.removeEventListener("devicechange", runtime.onDevice);
-    runtime.resume = runtime.onState = runtime.onVisibility = runtime.onDevice = null;
-    runtime.keepalive?.disconnect();
-    try {
-        runtime.keepalive?.stop();
-    } catch {}
-    runtime.keepalive = null;
-    if (node) {
-        node.port.onmessage = null;
-        node.port.onmessageerror = null;
-        node.onprocessorerror = null;
-        node.disconnect();
-    }
-    if (context) await context.close();
-    runtime.context = null;
-    runtime.node = null;
     runtime.buffer = new Float64Array(BUFFER_LENGTH);
-    resetVoices(runtime);
-    runtime.sentClips = 0;
-    output.context = null;
-    output.bus = null;
-    if (context) devices.audio.context = "closed";
+    if (resetClips) runtime.sentClips = 0;
 }
 
 function uploadClips(world: World, runtime: Runtime): void {
-    const context = runtime.context;
-    const node = runtime.node;
-    if (!context || !node) return;
+    const output = runtime.output!;
     const clips = world.resource(Clips);
     for (let id = runtime.sentClips; id < clips.length; id++) {
         const clip = clips[id];
         const channels = clip.channels.map((channel) =>
-            resample(channel, clip.sampleRate, context.sampleRate),
+            resample(channel, clip.sampleRate, output.sampleRate),
         );
         const transfer = channels.map((channel) => channel.buffer as ArrayBuffer);
-        node.port.postMessage({ type: "clip", id, channels }, transfer);
+        output.port.postMessage({ type: "clip", id, channels }, transfer);
         runtime.sentClips = id + 1;
     }
 }
@@ -494,7 +282,7 @@ export function reconcileAudio(world: World): void {
         if (state === "suspended") discardOnceSounds(world);
         return;
     }
-    if (!runtime.node || !runtime.buffer) return;
+    if (!runtime.output || !runtime.buffer) return;
     uploadClips(world, runtime);
 
     const buffer = runtime.buffer;
@@ -552,7 +340,7 @@ export function reconcileAudio(world: World): void {
     runtime.buffer = null;
     runtime.batchMessage.buffer = buffer;
     runtime.batchTransfer[0] = buffer.buffer as ArrayBuffer;
-    runtime.node.port.postMessage(runtime.batchMessage, runtime.batchTransfer);
+    runtime.output.port.postMessage(runtime.batchMessage, runtime.batchTransfer);
 }
 
 function releaseFinished(world: World, runtime: Runtime, handle: number): void {
@@ -616,19 +404,9 @@ export const StandardAudioPlugin: Plugin = {
     async initialize(world) {
         observeRenderTransformHistory(world, Sound);
         observeRenderTransformHistory(world, Listener);
-        const runtime = world.resource(AudioRuntime);
-        const output = world.resource(AudioOutput);
-        const devices = world.resource(Devices);
-        installAudioRestore(world, runtime);
-        world.onDispose(() => {
-            void disposeAudio(world, runtime, output, devices);
-        });
-        try {
-            await initializeAudio(world);
-        } catch (error) {
-            console.error("audio initialization failed:", error);
-            await disposeAudio(world, runtime, output, devices);
-        }
+        world.resource(Devices);
+        installAudioRestore(world);
+        await startAudio(world);
     },
 };
 
@@ -637,41 +415,24 @@ const ClipLoads: Resource<Map<string, Promise<number>>> = { create: () => new Ma
 /** Load a URL once per World, sharing its handle and in-flight fetch. Failed loads may be retried.
  * Rejects without an AudioContext or on fetch/decode failure; closes a temporary decoding context,
  * never the World's output context. For bytes, pass a URL created with URL.createObjectURL. */
-export function loadClip(world: World, url: string): Promise<number> {
-    const loads = world.resource(ClipLoads);
-    const existing = loads.get(url);
-    if (existing) return existing;
-    const pending = decodeClip(world, url).then(
-        (handle) => {
-            if (handle < 0) loads.delete(url);
-            return handle;
-        },
-        (error) => {
-            loads.delete(url);
-            throw error;
-        },
-    );
-    loads.set(url, pending);
-    return pending;
-}
+export const loadClip = cachedClipLoader(decodeClip);
 
-async function decodeClip(world: World, url: string): Promise<number> {
-    const output = world.resource(AudioOutput);
-    const Ctor = browserAudioContext();
-    if (!output.context && !Ctor) throw new Error("AudioContext is not available to decode clips");
-    const context = output.context ?? new Ctor!();
-    const owned = context !== output.context;
-    try {
-        const response = await fetch(url);
-        if (!response.ok)
-            throw new Error(`failed to fetch clip: ${response.status} ${response.statusText}`);
-        const bytes = await response.arrayBuffer();
-        const decoded = await context.decodeAudioData(bytes);
-        const channels: Float32Array[] = [];
-        for (let channel = 0; channel < decoded.numberOfChannels; channel++)
-            channels.push(decoded.getChannelData(channel).slice());
-        return registerClip(world, channels, decoded.sampleRate);
-    } finally {
-        if (owned) await context.close();
-    }
+export function cachedClipLoader(decode: (world: World, url: string) => Promise<number>) {
+    return (world: World, url: string): Promise<number> => {
+        const loads = world.resource(ClipLoads);
+        const existing = loads.get(url);
+        if (existing) return existing;
+        const pending = decode(world, url).then(
+            (handle) => {
+                if (handle < 0) loads.delete(url);
+                return handle;
+            },
+            (error) => {
+                loads.delete(url);
+                throw error;
+            },
+        );
+        loads.set(url, pending);
+        return pending;
+    };
 }

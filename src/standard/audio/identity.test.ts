@@ -3,7 +3,8 @@ import { Clips, play, registerClip, Sound } from "../../core/audio";
 import { AudioOutput } from "../../core/audio/output";
 import { Devices } from "../../core/input";
 import { World } from "../../engine";
-import { AudioRuntime, loadClip, reconcileAudio } from "./runtime";
+import { decodeClip } from "./host.web";
+import { AudioRuntime, cachedClipLoader, reconcileAudio } from "./runtime";
 
 test("clips with the same display label keep distinct handles and PCM for an existing Sound", () => {
     const world = new World();
@@ -20,14 +21,14 @@ test("clips with the same display label keep distinct handles and PCM for an exi
         );
         const uploads: { id: number; channels: Float32Array[] }[] = [];
         const runtime = world.resource(AudioRuntime);
-        runtime.context = { sampleRate: 48000 } as AudioContext;
-        runtime.node = {
+        runtime.output = {
+            sampleRate: 48000,
             port: {
                 postMessage: (message: { type: string; id: number; channels: Float32Array[] }) => {
                     if (message.type === "clip") uploads.push(message);
                 },
             },
-        } as unknown as AudioWorkletNode;
+        };
         world.resource(Devices).audio.context = "running";
         reconcileAudio(world);
         const voice = runtime.slots.find((entry) => entry?.eid === sound)!;
@@ -40,6 +41,7 @@ test("clips with the same display label keep distinct handles and PCM for an exi
 
 test("loading one URL concurrently and again returns one handle with one fetch", async () => {
     const world = new World();
+    const loadClip = cachedClipLoader(decodeClip);
     const originalFetch = globalThis.fetch;
     let fetches = 0;
     globalThis.fetch = (async () => {

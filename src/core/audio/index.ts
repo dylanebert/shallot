@@ -1,8 +1,6 @@
 import { component, f32, i32, type Plugin, type Resource, u8, type World } from "../../engine";
 import { GlobalTransform, Transform, TransformPlugin } from "../transform";
 
-import { AudioOutput } from "./output";
-
 const MAX_CLIPS = 256;
 
 /** Decoded mono or stereo PCM owned by one World's clip registry. */
@@ -110,6 +108,5 @@ export const AudioPlugin: Plugin = {
     components: [Sound, Listener],
     initialize(world) {
         world.resource(Clips);
-        world.resource(AudioOutput);
     },
 };

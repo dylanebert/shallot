@@ -88,7 +88,8 @@ Layers run from `engine` outward through `core`, `standard` and `extras`. Depend
 - Layer indexes re-export their modules, the root barrel re-exports every game layer, `standard/index.ts` sets the default plugins, and `package.json` declares public subpaths
 - Provider-specific observation belongs in optional application integrations, outside Shallot
 - `src/extras/multiplayer` is the optional multiplayer extra (`/multiplayer`); its Bun server transport is `/multiplayer/bun`
-- `src/dom` is the explicit browser-page import (`/dom`), not part of the root barrel. Built-in platform defaults select their implementation through package `imports` conditions
+- Shared code names no browser types; `bun check` checks the game exports without them in `tsconfig.game.json`. Import `/dom` explicitly for browser-page features
+- In a platform-aware module, select `host.headless.ts` with `bun` and `host.web.ts` with `default` under a role-named `#` entry in package `imports`
 
 ### Core and standard
 

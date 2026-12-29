@@ -1,0 +1,10 @@
+{
+    "extends": "./tsconfig.base.json",
+    "compilerOptions": {
+        "lib": ["ES2022"],
+        "types": ["@webgpu/types", "bun"],
+        "customConditions": ["bun"],
+        "noUncheckedSideEffectImports": true
+    },
+    "files": ["examples/minimal/src/main.ts", "scripts/game-imports.ts"]
+}

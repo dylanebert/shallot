@@ -5,14 +5,8 @@ import { Devices } from "../../core/input";
 import { VisualCorrection } from "../../core/rendering";
 import { GlobalTransform, Transform } from "../../core/transform";
 import { World } from "../../engine";
-import {
-    AudioRuntime,
-    disposeAudio,
-    initializeAudio,
-    installAudioRestore,
-    reconcileAudio,
-    returnAudioBuffer,
-} from "./runtime";
+import { disposeAudio, initializeAudio } from "./host.web";
+import { AudioRuntime, installAudioRestore, reconcileAudio, returnAudioBuffer } from "./runtime";
 
 interface Message {
     type: string;
@@ -28,15 +22,14 @@ function setup(world: World): Message[] {
     const messages: Message[] = [];
     const runtime = world.resource(AudioRuntime);
     installAudioRestore(world, runtime);
-    runtime.context = { sampleRate: 48000 } as AudioContext;
-    runtime.node = {
+    runtime.output = {
+        sampleRate: 48000,
         port: {
             postMessage(message: Message) {
                 messages.push(message);
             },
         },
-    } as unknown as AudioWorkletNode;
-    world.resource(AudioOutput).context = runtime.context;
+    };
     world.resource(Devices).audio.context = "running";
     return messages;
 }
@@ -395,7 +388,7 @@ test("a context suspending drops a once Sound at its statechange, before the nex
     const world = new World();
     try {
         await initializeAudio(world);
-        const context = world.resource(AudioRuntime).context as unknown as FakeContext;
+        const context = world.resource(AudioOutput).context as unknown as FakeContext;
         const clip = registerClip(world, new Float32Array([0.25]));
         const once = play(world, clip);
         const loop = play(world, clip, { loop: true });

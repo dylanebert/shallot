@@ -282,15 +282,7 @@ export function checkImports(
                 (sourceTier || sourcePath === "index.ts") &&
                 targetPath.startsWith("dom/") &&
                 !fixtureSource &&
-                !(
-                    sourcePath === "standard/loading.web.ts" &&
-                    targetPath === "dom/loading/index.ts"
-                ) &&
-                !(
-                    sourcePath === "core/input/host.web.ts" &&
-                    targetPath === "dom/overlay-canvases.ts"
-                ) &&
-                !(sourcePath === "extras/profile/index.ts" && targetPath === "dom/overlay.ts") &&
+                !sourcePath.endsWith(".web.ts") &&
                 !(sourcePath === "standard/audio/browser/main.ts" && targetPath === "dom/index.ts")
             ) {
                 violations.push(

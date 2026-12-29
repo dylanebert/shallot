@@ -512,7 +512,10 @@ export function client(
         async initialize(world) {
             let url: URL;
             try {
-                url = new URL(options.url, globalThis.location?.href);
+                url = new URL(
+                    options.url,
+                    (globalThis as { location?: { href: string } }).location?.href,
+                );
             } catch {
                 throw new Error("Invalid multiplayer WebSocket URL.");
             }
