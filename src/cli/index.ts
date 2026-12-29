@@ -173,7 +173,7 @@ const commandUsage = {
     shallot dev --target mac --portable
 
   Shallot options
-    --target <platform>   windows, mac, linux
+    --target <platform>   windows, mac, linux, headless
     --portable            Bundle the Chromium runtime (CEF)
     -h, --help            Show this help
 ${desktopStatus}`,
@@ -447,7 +447,9 @@ export async function main(
     }
     if (!target || target === "web") {
         console.error(
-            `For web, run \`bun run ${parsed.subcmd}\`; for desktop, rerun with \`--target mac|windows|linux\`.`,
+            `For web, run \`bun run ${parsed.subcmd}\`; for desktop, rerun with \`--target mac|windows|linux\`${
+                parsed.subcmd === "dev" ? "; without a window, with `--target headless`" : ""
+            }.`,
         );
         exit(1);
     }

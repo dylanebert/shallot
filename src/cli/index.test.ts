@@ -184,7 +184,7 @@ test("shallot dev --help presents dev options without build-only options", async
     shallot dev --target mac --portable
 
   Shallot options
-    --target <platform>   windows, mac, linux
+    --target <platform>   windows, mac, linux, headless
     --portable            Bundle the Chromium runtime (CEF)
     -h, --help            Show this help
 
@@ -230,7 +230,7 @@ test("web commands refuse to shadow project scripts and name the desktop target 
     const commands = [
         [
             "dev",
-            "For web, run `bun run dev`; for desktop, rerun with `--target mac|windows|linux`.",
+            "For web, run `bun run dev`; for desktop, rerun with `--target mac|windows|linux`; without a window, with `--target headless`.",
         ],
         [
             "build",
