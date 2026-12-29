@@ -48,6 +48,7 @@ export async function startAudio(world: World): Promise<void> {
     try {
         await initializeAudio(world);
     } catch (error) {
+        if (world.disposed) return;
         console.error("audio initialization failed:", error);
         await disposeAudio(world, host, runtime, output, devices);
     }
@@ -126,6 +127,7 @@ export async function initializeAudio(world: World): Promise<void> {
     } finally {
         URL.revokeObjectURL(url);
     }
+    if (world.disposed) return;
 
     const node = new AudioWorkletNode(context, "shallot-audio", {
         numberOfInputs: 1,
@@ -144,6 +146,7 @@ export async function initializeAudio(world: World): Promise<void> {
     runtime.keepalive = keepalive;
     connectOutput(world, runtime);
     await new Promise<void>((resolve, reject) => {
+        world.onDispose(resolve); // Disposal removes the handlers that would settle this wait.
         node.onprocessorerror = () => reject(new Error("audio worklet processor failed"));
         node.port.onmessageerror = () =>
             reject(new Error("audio worklet message failed to deserialize"));
@@ -161,6 +164,7 @@ export async function initializeAudio(world: World): Promise<void> {
             receiveAudioMessage(world, event.data, voices);
         };
     });
+    if (world.disposed) return;
 
     runtime.suspended = context.state !== "running";
     devices.context = stateOf(context.state);

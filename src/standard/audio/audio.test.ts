@@ -4,8 +4,8 @@ import { AudioOutput } from "../../core/audio/output";
 import { Devices } from "../../core/input";
 import { VisualCorrection } from "../../core/rendering";
 import { GlobalTransform, Transform } from "../../core/transform";
-import { World } from "../../engine";
-import { disposeAudio, initializeAudio } from "./host.web";
+import { createApp, World } from "../../engine";
+import { disposeAudio, initializeAudio, startAudio } from "./host.web";
 import { AudioRuntime, installAudioRestore, reconcileAudio, returnAudioBuffer } from "./runtime";
 
 interface Message {
@@ -416,3 +416,98 @@ test("a context suspending drops a once Sound at its statechange, before the nex
         globals.document = previous.document;
     }
 });
+
+/** Web Audio globals whose worklet never answers and whose module load settles only through `module`. */
+function silentWebAudio() {
+    const globals = globalThis as Record<string, unknown>;
+    const { AudioContext, AudioWorkletNode } = globals;
+    const module = Promise.withResolvers<void>();
+    const loading = Promise.withResolvers<void>();
+    const constructed = Promise.withResolvers<void>();
+    const counts = { nodes: 0 };
+    const node = () => ({ connect() {}, disconnect() {} });
+    globals.AudioContext = class {
+        state = "running";
+        destination = node();
+        audioWorklet = {
+            addModule() {
+                loading.resolve();
+                return module.promise;
+            },
+        };
+        createConstantSource() {
+            return { ...node(), offset: { value: 1 }, start() {}, stop() {} };
+        }
+        async close() {}
+    };
+    globals.AudioWorkletNode = class {
+        port = {};
+        constructor() {
+            counts.nodes++;
+            constructed.resolve();
+        }
+        connect() {}
+        disconnect() {}
+    };
+    const restore = () => Object.assign(globals, { AudioContext, AudioWorkletNode });
+    return { module, loading: loading.promise, constructed: constructed.promise, counts, restore };
+}
+
+const settled = (pending: Promise<unknown>) =>
+    Promise.race([
+        pending.then(
+            () => true,
+            () => true,
+        ),
+        Bun.sleep(100).then(() => false),
+    ]);
+
+test("disposing a World whose audio worklet has not answered lets the next app build", async () => {
+    const audio = silentWebAudio();
+    let world: World | undefined;
+    try {
+        audio.module.resolve();
+        const first = createApp({
+            defaults: false,
+            plugins: [
+                {
+                    name: "Audio",
+                    initialize(built) {
+                        world = built;
+                        return startAudio(built);
+                    },
+                },
+            ],
+        });
+        await audio.constructed;
+        world!.dispose();
+        const next = createApp({ defaults: false, plugins: [] });
+        expect(await settled(first)).toBe(true);
+        expect(await settled(next)).toBe(true);
+        (await next).dispose();
+    } finally {
+        audio.restore();
+    }
+});
+
+for (const outcome of ["loads", "fails"] as const)
+    test(`a World disposed before its audio module ${outcome} starts no worklet and reports no error`, async () => {
+        const audio = silentWebAudio();
+        const originalError = console.error;
+        const errors: unknown[] = [];
+        console.error = (...args: unknown[]) => errors.push(args);
+        const world = new World();
+        try {
+            const starting = startAudio(world);
+            await audio.loading;
+            world.dispose();
+            if (outcome === "loads") audio.module.resolve();
+            else audio.module.reject(new Error("context closed"));
+            expect(await settled(starting)).toBe(true);
+            expect(audio.counts.nodes).toBe(0);
+            expect(errors).toEqual([]);
+        } finally {
+            console.error = originalError;
+            audio.restore();
+        }
+    });
