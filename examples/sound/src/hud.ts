@@ -32,10 +32,6 @@ export const HudPlugin: Plugin = {
                     },
                 };
                 world.addSystem(read);
-                world.onDispose(() => {
-                    world.removeSystem(read);
-                    root.remove();
-                });
             },
         },
     ],

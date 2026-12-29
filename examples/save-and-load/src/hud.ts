@@ -40,10 +40,6 @@ export const HudPlugin: Plugin = {
                 container.append(root);
                 world.addSystem(read);
                 read.update!(world);
-                world.onDispose(() => {
-                    world.removeSystem(read);
-                    root.remove();
-                });
             },
         },
     ],

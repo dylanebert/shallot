@@ -105,11 +105,6 @@ export const HudPlugin: Plugin = {
                 const system: System = { name: "NetworkHud", group: "draw", last: true, update };
                 world.addSystem(system);
                 update();
-                world.onDispose(() => {
-                    world.removeSystem(system);
-                    panel.remove();
-                    reticle.remove();
-                });
             },
         },
     ],
