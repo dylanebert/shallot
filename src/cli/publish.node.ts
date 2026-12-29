@@ -153,26 +153,21 @@ test("a packed minimal scaffold with physics starts through pinned Wrangler asse
     const cli = join(project, "node_modules/@dylanebert/shallot/dist/cli/shallot.js");
     const scaffold = join(root, "scaffold");
     run([cli, "create", scaffold]);
-    const html = join(scaffold, "index.html");
     writeFileSync(
-        html,
-        readFileSync(html, "utf8")
-            .replace("runApp, shallotDark", "runApp, shallotDark, StandardPhysicsPlugin")
-            .replace("plugins: [Welcome]", "plugins: [StandardPhysicsPlugin, Welcome]")
-            .replace(
-                'from "@dylanebert/shallot";',
-                'from "@dylanebert/shallot"; import { PhysicsWorldDefinition } from "@dylanebert/shallot/standard/physics";',
-            )
-            .replace(
-                "await runApp({",
-                "const app = await runApp({ setup: world => { world.resource(PhysicsWorldDefinition).workerCount = 2; },",
-            )
-            .replace(
-                "loading: shallotDark({ bootstrap }) });",
-                "loading: shallotDark({ bootstrap }) });\n            app.world.tick();",
-            ),
+        join(scaffold, "src/main.ts"),
+        `import { runApp, StandardPhysicsPlugin } from "@dylanebert/shallot";
+import { PhysicsWorldDefinition } from "@dylanebert/shallot/standard/physics";
+import { Welcome } from "./welcome";
+
+const app = await runApp({
+    plugins: [StandardPhysicsPlugin, Welcome],
+    setup: (world) => {
+        world.resource(PhysicsWorldDefinition).workerCount = 2;
+    },
+});
+app.world.tick();
+`,
     );
-    expect(readFileSync(html, "utf8")).toContain("app.world.tick();");
     const path = join(scaffold, "package.json");
     const manifest = JSON.parse(readFileSync(path, "utf8"));
     manifest.dependencies["@dylanebert/shallot"] = spec;
