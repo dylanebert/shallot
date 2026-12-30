@@ -41,10 +41,10 @@ interface BrowserAdapter {
     readonly canvases: Map<HTMLCanvasElement, number>;
     readonly listeners: ListenerRegistration[];
     readonly canvasStyles: Map<HTMLCanvasElement, string>;
-    readonly pendingLocks: Set<HTMLCanvasElement>;
+    /** requests the host has not settled, per canvas */
+    readonly pendingLocks: Map<HTMLCanvasElement, number>;
     readonly ownedCanvases: Set<HTMLCanvasElement>;
     activeCanvas: HTMLCanvasElement | null;
-    lockCanvas: HTMLCanvasElement | null;
     disposed: boolean;
     lastPointerX: number;
     lastPointerY: number;
@@ -81,7 +81,6 @@ function ownLock(a: BrowserAdapter, canvas: HTMLCanvasElement): void {
 function releaseOwnedLock(a: BrowserAdapter, canvas: HTMLCanvasElement): void {
     a.ownedCanvases.delete(canvas);
     if (lockOwners.get(canvas) === a) lockOwners.delete(canvas);
-    if (a.lockCanvas === canvas) a.lockCanvas = null;
 }
 
 function adapter(world: World, host: InputHost, d: DeviceRecord): BrowserAdapter {
@@ -92,10 +91,9 @@ function adapter(world: World, host: InputHost, d: DeviceRecord): BrowserAdapter
         canvases: new Map(),
         listeners: [],
         canvasStyles: new Map(),
-        pendingLocks: new Set(),
+        pendingLocks: new Map(),
         ownedCanvases: new Set(),
         activeCanvas: null,
-        lockCanvas: null,
         disposed: false,
         lastPointerX: 0,
         lastPointerY: 0,
@@ -205,7 +203,6 @@ function createHandlers(a: BrowserAdapter, d: DeviceRecord, world: World): void 
         const target = e.target as HTMLCanvasElement;
         const canvasIndex = a.canvases.get(target);
         if (canvasIndex === undefined) return;
-        if (e.pointerType !== "touch") a.mouseButtons = e.buttons;
         window.focus();
         if (e.pointerType === "touch") {
             if (d.touchPoints.size === 0) {
@@ -215,6 +212,7 @@ function createHandlers(a: BrowserAdapter, d: DeviceRecord, world: World): void 
             const at = touchPosition(a, target, e);
             setTouchPoint(world, d, e.pointerId, at.x, at.y);
         } else if (a.activePointerId === null || a.activePointerId === e.pointerId) {
+            a.mouseButtons = e.buttons;
             a.pointerHover(e);
             pointerButtons(world, gatedButtons(d, e.buttons), e);
         }
@@ -252,19 +250,14 @@ function createHandlers(a: BrowserAdapter, d: DeviceRecord, world: World): void 
     a.pointerLockChange = () => {
         if (a.disposed) return;
         const element = document.pointerLockElement as HTMLCanvasElement | null;
-        if (element && a.canvases.has(element)) {
-            const owner = lockOwners.get(element);
-            if (owner && owner !== a) return;
-            if (!owner && !a.pendingLocks.has(element)) return;
+        if (element && lockOwners.get(element) === a) {
             for (const canvas of a.ownedCanvases) {
                 if (canvas !== element && !a.pendingLocks.has(canvas)) releaseOwnedLock(a, canvas);
             }
-            ownLock(a, element);
-            a.lockCanvas = element;
             pointerLockChanged(world, true);
             if (!d.enabled) return;
             // Engagement restores held levels, not the press that requested the lock.
-            d.pointer.left = (a.mouseButtons & 1) !== 0;
+            d.pointer.left = (a.mouseButtons & 1) !== 0 || d.touchPress;
             d.pointer.right = (a.mouseButtons & 2) !== 0;
             d.pointer.middle = (a.mouseButtons & 4) !== 0;
         } else {
@@ -275,10 +268,12 @@ function createHandlers(a: BrowserAdapter, d: DeviceRecord, world: World): void 
         }
     };
     a.pointerLockError = () => {
-        if (a.disposed || a.ownedCanvases.size === 0) return;
-        pointerLockChanged(world, false, "the browser rejected pointer lock");
+        if (a.disposed) return;
         for (const canvas of a.ownedCanvases) {
-            if (a.host.document.pointerLockElement !== canvas) releaseOwnedLock(a, canvas);
+            // A promise settles its own request, and names its canvas and reason.
+            if (document.pointerLockElement === canvas || a.pendingLocks.has(canvas)) continue;
+            refuseLock(world, d, "the browser rejected pointer lock");
+            releaseOwnedLock(a, canvas);
         }
     };
     a.lockMove = (e) => {
@@ -433,7 +428,6 @@ function disposeAdapter(a: BrowserAdapter): void {
     a.pendingLocks.clear();
     a.ownedCanvases.clear();
     releaseCapture(a);
-    a.lockCanvas = null;
 }
 
 function setup(world: World, canvasElements: readonly HTMLCanvasElement[], host: InputHost): void {
@@ -487,34 +481,38 @@ export function requestPointerLock(world: World): void {
     const owner = lockOwners.get(canvas);
     if (owner && owner !== a) return;
     ownLock(a, canvas);
-    a.lockCanvas = canvas;
     try {
         const result = a.host.requestPointerLock(canvas);
         if (result && typeof result.then === "function") {
-            a.pendingLocks.add(canvas);
+            a.pendingLocks.set(canvas, (a.pendingLocks.get(canvas) ?? 0) + 1);
             result.then(
                 () => finishPointerLockRequest(a, canvas),
                 (error: unknown) => {
-                    if (!a.disposed) {
-                        pointerLockChanged(
+                    if (!a.disposed)
+                        refuseLock(
                             world,
-                            false,
+                            d,
                             error instanceof Error ? error.message : String(error),
                         );
-                    }
                     finishPointerLockRequest(a, canvas, true);
                 },
             );
         }
     } catch (error) {
-        if (!a.disposed)
-            pointerLockChanged(
-                world,
-                false,
-                error instanceof Error ? error.message : String(error),
-            );
-        finishPointerLockRequest(a, canvas, true);
+        refuseLock(world, d, error instanceof Error ? error.message : String(error));
+        dropClaim(a, canvas);
     }
+}
+
+/** Record a refusal, unless an earlier lock still stands. */
+function refuseLock(world: World, d: DeviceRecord, reason: string): void {
+    if (d.pointer.lock.status !== "locked") pointerLockChanged(world, false, reason);
+}
+
+/** Give up a canvas that no lock and no other request holds. */
+function dropClaim(a: BrowserAdapter, canvas: HTMLCanvasElement): void {
+    if (a.pendingLocks.has(canvas) || a.host.document.pointerLockElement === canvas) return;
+    releaseOwnedLock(a, canvas);
 }
 
 function finishPointerLockRequest(
@@ -522,10 +520,10 @@ function finishPointerLockRequest(
     canvas: HTMLCanvasElement,
     rejected = false,
 ): void {
-    a.pendingLocks.delete(canvas);
-    if (rejected && !a.disposed && lockOwners.get(canvas) === a) {
-        releaseOwnedLock(a, canvas);
-    }
+    const pending = a.pendingLocks.get(canvas) ?? 0;
+    if (pending > 1) a.pendingLocks.set(canvas, pending - 1);
+    else a.pendingLocks.delete(canvas);
+    if (rejected && !a.disposed) dropClaim(a, canvas);
     if (a.disposed) {
         const owner = lockOwners.get(canvas);
         if (owner === a || owner === undefined) {
