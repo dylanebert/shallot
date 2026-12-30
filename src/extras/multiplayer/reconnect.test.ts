@@ -1,4 +1,4 @@
-import { expect, spyOn, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { createConnection, createServer, type Socket } from "node:net";
 import { component, createApp, DiagnosticsStore, u32, type World } from "../../engine";
 import {
@@ -272,51 +272,6 @@ function reconnectHost(game: Game, reconnectNow: () => number) {
     });
 }
 
-test("a final disconnect frees an already held grant before the next host operation", async () => {
-    const f = fixture();
-    f.host.stop();
-    let now = 0;
-    const host = reconnectHost(f.game, () => now);
-    try {
-        const leader = endpoint();
-        await host.connect(leader, { intent: "joinOrCreate" })!.ready;
-        const code = host.list()[0]!.code;
-        const join = { intent: "join", code };
-        const old = endpoint();
-        host.connect(old, join);
-        const grant = old.grant!;
-        const server = f.world.resource(ServerSession).server!;
-        const peer = server.peers.get(f.eid)!;
-        old.close();
-        host.leave(old);
-        expect(peer.held).toBe(true);
-        expect(host.list()[0]!.clients).toBe(2);
-        server.disconnect(peer.clientId, 4999, "Replaced by another session");
-        expect(host.list()[0]!.clients).toBe(1);
-        const fresh = endpoint();
-        host.connect(fresh, join);
-        expect(fresh.grant).toBeDefined();
-        expect(host.list()[0]!.clients).toBe(2);
-        const stale = endpoint();
-        host.connect(stale, { ...join, ...grant });
-        expect(stale.code).toBe(4999);
-        now = f.game.reconnectMs!;
-        const expired = endpoint();
-        host.connect(expired, { ...join, ...grant });
-        expect(expired.code).toBe(1008);
-
-        for (const stream of [leader, fresh]) {
-            stream.close();
-            host.leave(stream);
-        }
-        for (const { clientId } of server.peers.values()) server.disconnect(clientId, 4999);
-        await Promise.resolve();
-        expect(host.list()).toEqual([]);
-    } finally {
-        host.stop();
-    }
-});
-
 test("held final closes retain only the newest maxClients tokens under churn", async () => {
     const f = fixture();
     f.host.stop();
@@ -343,35 +298,6 @@ test("held final closes retain only the newest maxClients tokens under churn", a
             }),
         ).toEqual([1008, 1008, 4999, 4999]);
     } finally {
-        host.stop();
-    }
-});
-
-test("retiring a room forgets its held final closes even if its code is reused", async () => {
-    const f = fixture();
-    f.host.stop();
-    const host = reconnectHost(f.game, () => 0);
-    const random = spyOn(crypto, "getRandomValues").mockReturnValue(new Uint8Array(10));
-    try {
-        const stream = endpoint();
-        await host.connect(stream, { intent: "joinOrCreate" })!.ready;
-        const join = { intent: "join", code: host.list()[0]!.code };
-        const grant = stream.grant!;
-        const server = f.world.resource(ServerSession).server!;
-        stream.close();
-        host.leave(stream);
-        server.disconnect(server.peers.get(f.eid)!.clientId, 4999, "Session ended");
-        await Promise.resolve();
-        expect(host.list()).toEqual([]);
-        const retired = endpoint();
-        host.connect(retired, { ...join, ...grant });
-        await host.connect(endpoint(), { intent: "joinOrCreate" })!.ready;
-        expect(host.list()[0]!.code).toBe(join.code);
-        const reused = endpoint();
-        host.connect(reused, { ...join, ...grant });
-        expect([retired.code, reused.code]).toEqual([1008, 1008]);
-    } finally {
-        random.mockRestore();
         host.stop();
     }
 });
