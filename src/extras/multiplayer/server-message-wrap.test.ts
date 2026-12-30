@@ -1,7 +1,4 @@
-import { expect, setDefaultTimeout, spyOn, test } from "bun:test";
-import { TIMEOUT } from "@dylanebert/shallot/testing";
-
-setDefaultTimeout(TIMEOUT.node);
+import { expect, spyOn, test } from "bun:test";
 
 import { type App, createApp, type World } from "../../engine";
 import { type ClientId, type Connection, type Game, local, ServerSession } from ".";

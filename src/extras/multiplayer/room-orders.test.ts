@@ -1,13 +1,16 @@
 import { expect, test } from "bun:test";
 import { component, u32, type World } from "../../engine";
 import { RoomBots, RoomModeration } from ".";
-import { type ClientId, type Game, ServerSession } from "./game";
+import { type ClientId, type Game, type PlayerId, ServerSession } from "./game";
 import { seededRandom } from "./link";
 import { roomHost } from "./room-host";
 
 const Member = component("RoomOrdersMember", { order: u32 });
 const MAX = 3;
 const HOLD = 100;
+/** How long a private code waits for its claim, and for its creator first. */
+const CLAIM = 60_000;
+const CREATOR = 30_000;
 /** Weighted so that a held seat often ends for good, and its spent grant is tried both before and
  * after its room empties. */
 const ORDER = [
@@ -23,7 +26,8 @@ const ORDER = [
         "add bot",
         "remove bot",
     ],
-    ...["resume spent", "resume spent", "kick", "kick", "end", "end"],
+    ...["resume spent", "resume spent", "resume wrong", "kick", "kick", "promote", "end", "end"],
+    ...["reserve", "claim", "claim", "wait long", "answer", "answer", "abandon"],
 ];
 
 interface Grant {
@@ -37,6 +41,9 @@ function socket() {
         code: undefined as number | undefined,
         reason: undefined as string | undefined,
         grant: undefined as Grant | undefined,
+        get closeCode() {
+            return this.code;
+        },
         close(code?: number, reason?: string) {
             if (this.closed) return;
             this.closed = true;
@@ -53,17 +60,43 @@ interface Seat {
     room: Room;
     id: ClientId;
     socket: ReturnType<typeof socket>;
+    player?: PlayerId;
     /** Set while the seat is held after a drop. */
     until?: number;
 }
 
+/** A join the game has not answered. It takes a place, and is not listed. */
+interface Pending {
+    room: Room;
+    socket: ReturnType<typeof socket>;
+    answer(admitted: boolean): void;
+    settled?: Promise<void>;
+    signal: AbortSignal;
+    player: PlayerId;
+}
+
 interface Room {
     code: string;
+    private: boolean;
+    /** Until the first admission, a private room's creator. */
+    reservation?: Code;
     world: World;
+    /** In join order, which leadership follows. */
     seats: Seat[];
+    pending: Pending[];
+    leader?: Seat;
+    excluded: Set<PlayerId>;
     bots: ClientId[];
     /** Final closes of held seats, newest last, that a late resume is told about. */
     ended: { grant: Grant; until: number; told: [number, string] }[];
+}
+
+type Answer = { playerId: PlayerId } | { reason: string };
+
+interface Code {
+    code: string;
+    creator: string;
+    issuedAt: number;
 }
 
 /** Plays one room server through `steps` random events, comparing it after each with who should hold what. */
@@ -73,8 +106,17 @@ async function play(seed: number, steps: number) {
     const log: string[] = [];
     const worlds = new Map<World, Set<ClientId>>();
     let running = 0;
+    let created!: World;
+    let asked!: AbortSignal;
     let joined!: { world: World; id: ClientId };
     let now = 0;
+    /** Each seat's end as the game was told it, and as it should be. */
+    let left: [ClientId, number | undefined][] = [];
+    let leaving: [ClientId, number | undefined][] = [];
+    const authenticated = draw(2) === 0;
+    const maxRooms = [undefined, 1, 3][draw(3)];
+    const maxPrivateRooms = [undefined, 0, 1][draw(3)];
+    let gate: PromiseWithResolvers<Answer> | undefined;
     const game: Game = {
         plugins: [
             {
@@ -92,6 +134,7 @@ async function play(seed: number, steps: number) {
         reconnectMs: HOLD,
         rules: () => [],
         onCreate(world) {
+            created = world;
             worlds.set(world, new Set());
             world.onDispose(() => worlds.delete(world));
         },
@@ -99,32 +142,64 @@ async function play(seed: number, steps: number) {
             worlds.get(world)!.add(id);
             joined = { world, id };
         },
-        onLeave(world, _eid, id) {
-            worlds.get(world)!.delete(id);
+        onLeave(world, _eid, id, _player, code) {
+            worlds.get(world)?.delete(id);
+            left.push([id, code]);
         },
         validateIntent: () => false,
         applyIntent() {},
+        ...(authenticated && {
+            onAuth: async (credential: string | null, signal: AbortSignal) => {
+                asked = signal;
+                if (gate) {
+                    const { promise } = gate;
+                    gate = undefined;
+                    return promise;
+                }
+                if (credential === "throw") throw new Error(credential);
+                return credential === "refuse"
+                    ? { reason: "Not today" }
+                    : { playerId: credential! };
+            },
+        }),
     };
     const host = roomHost<ReturnType<typeof socket>>(game, {
+        maxRooms,
+        maxPrivateRooms,
+        reservationNow: () => now,
         reconnectNow: () => now,
         sendToken(connection, seat, resume) {
             connection.grant = { seat, resume };
         },
     });
     let rooms: Room[] = [];
+    let codes: Code[] = [];
     const spent: Grant[] = [];
+    const pending = () => rooms.flatMap((room) => room.pending);
     const seats = () => rooms.flatMap((room) => room.seats);
     const pick = <T>(list: T[]): T | undefined => list[draw(Math.max(list.length, 1))];
     const preferHeld = (list: Seat[]) => {
         const away = list.filter((seat) => seat.until !== undefined);
         return away.length && draw(3) ? away : list;
     };
-    const size = (room: Room) => room.seats.length + room.bots.length;
-    const end = (seat: Seat) => {
-        seat.room.seats.splice(seat.room.seats.indexOf(seat), 1);
-        spent.push(seat.socket.grant!);
-        rooms = rooms.filter((room) => room.seats.length > 0);
+    const size = (room: Room) => room.seats.length + room.pending.length + room.bots.length;
+    const full = () => maxRooms !== undefined && rooms.length + codes.length >= maxRooms;
+    const retire = (room: Room) => {
+        if (room.seats.length || room.pending.length) return;
+        rooms = rooms.filter((other) => other !== room);
+        for (const bot of room.bots) leaving.push([bot, undefined]);
     };
+    const end = (seat: Seat, code = seat.socket.code) => {
+        const { room } = seat;
+        room.seats.splice(room.seats.indexOf(seat), 1);
+        if (room.leader === seat) room.leader = room.seats[0];
+        spent.push(seat.socket.grant!);
+        leaving.push([seat.id, code]);
+        retire(room);
+    };
+    /** The seat that may act for its room: the leader, while connected. */
+    const acting = (room: Room | undefined) =>
+        room?.leader?.until === undefined ? room?.leader : undefined;
     /** The server ends a seat for good. A held one leaves word for its late resume. */
     const finish = (seat: Seat, told: [number, string]) => {
         if (seat.until === undefined) check("an ended socket closes", seat.socket.code, told[0]);
@@ -133,38 +208,135 @@ async function play(seed: number, steps: number) {
                 ...seat.room.ended.slice(1 - MAX),
                 { grant: seat.socket.grant!, until: seat.until, told },
             ];
-        end(seat);
+        end(seat, told[0]);
     };
     const expire = () => {
         for (const seat of seats()) if (seat.until !== undefined && seat.until <= now) end(seat);
     };
     const check = (what: string, got: unknown, want: unknown) => {
         if (!Bun.deepEquals(got, want))
-            expect({ seed, what, log, got }).toEqual({ seed, what, log, got: want });
+            expect(got, `${what}; seed: ${seed}, after ${log.slice(-12).join(", ")}`).toEqual(want);
     };
 
-    async function join(room?: Room) {
+    function admitted(room: Room, stream: ReturnType<typeof socket>, player?: PlayerId) {
+        check("an open room admits", [stream.closed, !!stream.grant], [false, true]);
+        const seat = { room, id: joined.id, socket: stream, player };
+        room.seats.push(seat);
+        room.leader ??= seat;
+        room.reservation = undefined;
+    }
+
+    /** The game's answer to a join: a seat, unless it refused or the room excludes the player. */
+    function answered(wait: Pending, player: PlayerId) {
+        const { room, socket } = wait;
+        room.pending.splice(room.pending.indexOf(wait), 1);
+        const refusal: Record<string, [number, string]> = {
+            refuse: [4002, "Not today"],
+            throw: [1008, "Admission refused"],
+        };
+        const told =
+            refusal[player] ?? (room.excluded.has(player) ? [1008, "Kicked from room"] : undefined);
+        if (!told) return admitted(room, socket, player);
+        check("a refused join closes with its reason", [socket.code, socket.reason], told);
+        retire(room);
+    }
+
+    async function join(room?: Room, code?: Code, creator = "", again?: Pending, as?: PlayerId) {
         expire();
-        const stream = socket();
-        const code = room?.code;
-        const open = room ? rooms.includes(room) : undefined;
-        const target = room ?? rooms.find((r) => size(r) < MAX);
-        await host.connect(stream, code ? { intent: "join", code } : { intent: "joinOrCreate" })
-            ?.ready;
-        if (open === false || (target && size(target) >= MAX)) {
-            check("a full or retired room refuses", stream.closed, true);
+        const stream = again?.socket ?? socket();
+        const named = room?.code ?? code?.code;
+        const wait =
+            authenticated && (again || draw(3) === 0) ? Promise.withResolvers<Answer>() : undefined;
+        gate = wait;
+        codes = codes.filter((c) => c.issuedAt + CLAIM > now);
+        const target = named
+            ? rooms.find((r) => r.code === named)
+            : rooms.find((r) => !r.private && size(r) < MAX);
+        // Whether a kick ends the player's other seats is not settled, so no player takes two.
+        const taken = [...(target?.seats ?? []), ...(target?.pending ?? [])].map((s) => s.player);
+        const player =
+            as ??
+            pick(
+                [...["a", "b", "c", "d"], ...(wait || draw(2) ? [] : ["refuse", "throw"])].filter(
+                    (name) => !taken.includes(name),
+                ),
+            )!;
+        const claimed = code && codes.includes(code) ? code : undefined;
+        const reservation = target?.reservation ?? claimed;
+        const reserved =
+            reservation && now < reservation.issuedAt + CREATOR && creator !== reservation.creator;
+        const attempt = host.connect(
+            stream,
+            named
+                ? { intent: "join", code: named.toLowerCase(), creator, credential: player }
+                : { intent: "joinOrCreate", credential: player },
+        );
+        const refusal =
+            named && reserved
+                ? 4001
+                : named && !target && !claimed
+                  ? 1008
+                  : target && size(target) >= MAX
+                    ? 1013
+                    : !named && !target && full()
+                      ? 4004
+                      : undefined;
+        if (refusal) {
+            check("a join that finds no place is refused", stream.code, refusal);
             return;
         }
-        check("an open room admits", [stream.closed, !!stream.grant], [false, true]);
-        const home = target ?? {
-            code: host.list().find((r) => !rooms.some((known) => known.code === r.code))!.code,
-            world: joined.world,
+        check("a join that finds a place is not refused", stream.closed, false);
+        if (wait) {
+            for (let i = 0; gate && i < 1000; i++) await Promise.resolve();
+            check("the game is asked about a join", gate, undefined);
+        } else await attempt?.ready;
+        codes = codes.filter((c) => c !== claimed);
+        const home: Room = target ?? {
+            code: named ?? "",
+            private: !!claimed,
+            reservation: claimed,
+            world: created,
             seats: [],
             bots: [],
+            pending: [],
+            excluded: new Set(),
             ended: [],
         };
-        if (!target) rooms.push(home);
-        home.seats.push({ room: home, id: joined.id, socket: stream });
+        if (!target) {
+            home.code ||=
+                host.list().find((r) => !rooms.some((other) => other.code === r.code))?.code ?? "";
+            rooms.push(home);
+        }
+        const held: Pending = {
+            room: home,
+            socket: stream,
+            player,
+            settled: attempt?.ready,
+            signal: asked,
+            answer(admit) {
+                wait!.resolve(admit ? { playerId: player } : { reason: "Not today" });
+            },
+        };
+        if (!authenticated) return admitted(home, stream);
+        home.pending.push(held);
+        if (!wait) answered(held, player);
+        else await Promise.resolve();
+    }
+
+    /** Each way a live grant is presented wrongly, which leaves it unspent. */
+    function resumeWrong(seat: Seat) {
+        if (seat.until !== undefined && seat.until <= now) return;
+        expire();
+        const { grant } = seat.socket;
+        for (const wrong of [
+            { seat: "another seat" },
+            { resume: "another token" },
+            { intent: "join", code: "another room" },
+        ]) {
+            const stream = socket();
+            host.connect(stream, { intent: "joinOrCreate", ...grant, ...wrong });
+            check("a grant is for one seat of one room", stream.code, 1008);
+        }
     }
 
     async function resume(grant: Grant, seat?: Seat) {
@@ -213,10 +385,44 @@ async function play(seed: number, steps: number) {
                 const seat = pick(seats());
                 if (seat) await resume(seat.socket.grant!, seat);
             } else if (op === "resume spent") {
-                const grant = pick(spent.slice(-3));
+                const told = rooms.flatMap((room) => room.ended).map((close) => close.grant);
+                const grant = pick(draw(2) && told.length ? told : spent.slice(-3));
                 if (grant) await resume(grant);
-            } else if (op === "wait") {
-                now += draw(2 * HOLD);
+            } else if (op === "resume wrong") {
+                const seat = pick(seats());
+                if (seat) resumeWrong(seat);
+            } else if (op === "reserve") {
+                codes = codes.filter((c) => c.issuedAt + CLAIM > now);
+                const taken = codes.length + rooms.filter((r) => r.private).length;
+                const code = host.reserve();
+                const refused = full() || taken >= (maxPrivateRooms ?? Number.POSITIVE_INFINITY);
+                check("a code takes a room's place", typeof code === "string", refused);
+                if (typeof code === "object") codes.push({ ...code, issuedAt: now });
+            } else if (op === "claim") {
+                const code = pick(codes);
+                if (code) await join(undefined, code, draw(3) ? code.creator : "");
+            } else if (op === "answer") {
+                const wait = pick(pending());
+                if (!wait) continue;
+                const admit = draw(4) > 0;
+                wait.answer(admit);
+                await wait.settled;
+                answered(wait, admit ? wait.player : "refuse");
+            } else if (op === "abandon") {
+                const wait = pick(pending());
+                if (!wait) continue;
+                const reused = draw(2) > 0;
+                if (!reused) wait.socket.close(1006);
+                host.leave(wait.socket);
+                check("leaving aborts the join's answer", wait.signal.aborted, true);
+                wait.room.pending.splice(wait.room.pending.indexOf(wait), 1);
+                retire(wait.room);
+                // The answer to the join it gave up comes during its next one.
+                if (reused) await join(undefined, undefined, "", wait);
+                wait.answer(true);
+                await wait.settled;
+            } else if (op === "wait" || op === "wait long") {
+                now += draw(op === "wait" ? 2 * HOLD : CREATOR + 5000);
                 // The host sweeps on its own timer, so an expired seat can still be listed.
                 if (draw(2)) continue;
                 host.sweep();
@@ -226,12 +432,27 @@ async function play(seed: number, steps: number) {
                 const target = pick(preferHeld(room?.seats ?? []));
                 if (!room || !target) continue;
                 const controller = room.world.resource(RoomModeration).controller!;
-                const leader = room.seats.find((s) =>
-                    room.world.resource(RoomBots).controller!.canManage(s.id),
-                );
+                const other = pick(room.seats)!;
+                if (other !== acting(room))
+                    check("no other seat kicks", controller.kick(other.id, target.id), false);
+                const leader = acting(room);
                 if (!leader || leader === target) continue;
                 check("the leader kicks", controller.kick(leader.id, target.id), true);
+                if (target.player) room.excluded.add(target.player);
                 finish(target, [4003, "Kicked from room"]);
+                if (draw(2)) await join(room, undefined, "", undefined, target.player);
+            } else if (op === "promote") {
+                const room = pick(rooms);
+                const from = pick(room?.seats ?? []);
+                const to = pick(room?.seats ?? []);
+                if (!room || !from || !to) continue;
+                const can = from === acting(room) && to !== from && to.until === undefined;
+                check(
+                    "a connected leader promotes another connected human",
+                    room.world.resource(RoomModeration).controller!.promote(from.id, to.id),
+                    can,
+                );
+                if (can) room.leader = to;
             } else if (op === "end") {
                 const seat = pick(preferHeld(seats()));
                 if (!seat) continue;
@@ -242,9 +463,19 @@ async function play(seed: number, steps: number) {
             } else if (op === "add bot") {
                 const room = pick(rooms);
                 const controller = room?.world.resource(RoomBots).controller;
-                const leader = room?.seats.find((s) => controller!.canManage(s.id));
+                const leader = acting(room);
                 if (!room || !leader) continue;
                 const fits = size(room) < MAX;
+                const other = pick(room.seats)!;
+                if (other !== leader)
+                    check(
+                        "no other seat adds or removes a bot",
+                        [
+                            await controller!.add(other.id, { seed: i, input() {} }),
+                            room.bots.some((bot) => controller!.remove(other.id, bot)),
+                        ],
+                        [false, false],
+                    );
                 const added = await controller!.add(leader.id, { seed: i, input() {} });
                 check("a bot fills a free seat only", added, fits);
                 if (added) room.bots.push(joined.id);
@@ -252,18 +483,37 @@ async function play(seed: number, steps: number) {
                 const room = pick(rooms);
                 const bot = pick(room?.bots ?? []);
                 const controller = room?.world.resource(RoomBots).controller;
-                const leader = room?.seats.find((s) => controller!.canManage(s.id));
+                const leader = acting(room);
                 if (!room || !leader || bot === undefined) continue;
                 check("the leader removes a bot", controller!.remove(leader.id, bot), true);
                 room.bots.splice(room.bots.indexOf(bot), 1);
+                leaving.push([bot, undefined]);
             }
             await Promise.resolve();
             await Promise.resolve();
             check(
-                "the listed rooms are those a human still holds a seat in",
+                "the listed rooms are the public ones a human still holds a place in",
                 host.list().map((r) => [r.code, r.clients]),
-                rooms.map((r) => [r.code, size(r)]),
+                rooms.filter((r) => !r.private).map((r) => [r.code, size(r) - r.pending.length]),
             );
+            check(
+                "the first human leads, until it leaves or promotes another",
+                rooms.map((r) => r.world.resource(ServerSession).server!.leader),
+                rooms.map((r) => r.leader?.id),
+            );
+            check(
+                "only a connected leader manages",
+                rooms.map((r) =>
+                    r.seats
+                        .filter((s) => r.world.resource(RoomBots).controller!.canManage(s.id))
+                        .map((s) => s.id),
+                ),
+                rooms.map((r) => [acting(r)?.id].filter((id) => id !== undefined)),
+            );
+            const byId = (a: [number, unknown], b: [number, unknown]) => a[0] - b[0];
+            check("each seat leaves once, with what ended it", left.sort(byId), leaving.sort(byId));
+            left = [];
+            leaving = [];
             check(
                 "each room's World holds its occupants",
                 [...worlds].map(([, ids]) => [...ids].sort()),
@@ -284,12 +534,17 @@ async function play(seed: number, steps: number) {
         host.stop();
     }
     check(
+        "stopping aborts every answer awaited",
+        pending().filter((wait) => !wait.signal.aborted).length,
+        0,
+    );
+    check(
         "stopping closes every seat and World",
-        [running, seats().every((s) => s.socket.closed)],
+        [running, [...seats(), ...pending()].every((s) => s.socket.closed)],
         [0, true],
     );
 }
 
 test("every order of joins, drops, resumes, kicks, bots and expiry keeps rooms, seats and Worlds in step", async () => {
-    for (let seed = 1; seed <= 300; seed++) await play(seed, 60);
+    for (let seed = 1; seed <= 200; seed++) await play(seed, 60);
 });

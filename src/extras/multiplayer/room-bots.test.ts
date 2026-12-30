@@ -234,15 +234,6 @@ test("leader adds and removes a thin client every human sees", () =>
         expect(await leader.request(4)).toBe(true);
     }));
 
-test("a non-leader cannot add or remove a bot", () =>
-    room(async (leader, friend) => {
-        expect(await friend.request()).toBe(false);
-        expect(await leader.request()).toBe(true);
-        await friend.sees(3, [3], 1);
-        expect(await friend.request(3)).toBe(false);
-        await leader.sees(3, [3], 1);
-    }));
-
 test("a requested bot takes its chosen seat or is refused without filling another", async () => {
     const host = fixture();
     try {
@@ -257,64 +248,6 @@ test("a requested bot takes its chosen seat or is refused without filling anothe
         host.stop();
     }
 });
-
-test("a bot fills a seat and the full room refuses a second bot and a human", () =>
-    room(async (leader, friend, host) => {
-        expect(await leader.request()).toBe(true);
-        await friend.sees(3, [3], 1);
-        expect(await host.occupancy()).toBe(3);
-        expect(await host.refused((await leader.admitted).code)).toBe(1013);
-        expect(await leader.request()).toBe(false);
-    }));
-
-test("the bot survives leader reconnect and the successor may remove it", () =>
-    room(async (leader, friend, host) => {
-        expect(await leader.request()).toBe(true);
-        await friend.sees(3, [3], 1);
-        const { code, resume } = await leader.admitted;
-        await leader.close();
-        const resumed = host.peer(`join&code=${code}${resume}`);
-        await resumed.sees(3, [3], 1);
-        await friend.close(LEAVE_CLOSE_CODE);
-        await resumed.sees(2, [3], 1);
-        const successor = host.peer(`join&code=${code}`);
-        await successor.sees(3, [3], 1);
-        await resumed.close(LEAVE_CLOSE_CODE);
-        await successor.sees(2, [3], 4);
-        expect(await successor.request(3)).toBe(true);
-        await successor.sees(1, [], 4);
-    }));
-
-test.each(["leaves", "expires"] as const)(
-    "the last human %s: the room retires, disposing its World and closing its bot link",
-    async (event) => {
-        const host = fixture();
-        try {
-            const leader = host.peer("joinOrCreate");
-            const { code } = await leader.admitted;
-            await leader.sees(1, [], 1);
-            expect(await leader.request()).toBe(true);
-            await leader.sees(2, [2], 1);
-            const authority = host.authority!;
-            const bot = host.botLink!;
-            expect(bot.closed).toBe(false);
-            await leader.close(event === "leaves" ? LEAVE_CLOSE_CODE : undefined);
-            if (event === "expires") {
-                expect(await host.occupancy()).toBe(2);
-                expect(authority.disposed).toBe(false);
-                expect(bot.closed).toBe(false);
-                host.expireHold();
-            }
-            await host.retired;
-            expect(authority.disposed).toBe(true);
-            expect(bot.closed).toBe(true);
-            expect(await host.occupancy()).toBeUndefined();
-            expect(await host.refused(code)).toBe(1008);
-        } finally {
-            host.stop();
-        }
-    },
-);
 
 test("bot construction cannot admit a bot after its requester loses leadership", async () => {
     const gate = Promise.withResolvers<void>();

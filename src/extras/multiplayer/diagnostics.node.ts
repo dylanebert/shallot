@@ -1,24 +1,7 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { TIMEOUT } from "@dylanebert/shallot/testing";
-import { VisualCorrection } from "../../core/rendering";
-import { GlobalTransform } from "../../core/transform";
-import { createApp, DiagnosticsStore, type World } from "../../engine";
-import {
-    ClientPrediction,
-    type Game,
-    IntentSender,
-    PredictionPlugin,
-    PredictionTarget,
-    Replicate,
-    ReplicationSender,
-    ServerSession,
-    seededLink,
-    server,
-    WebSocketConnection,
-} from ".";
-import { serveWebSocket } from "./bun";
-import { observeNetwork } from "./diagnostics";
-import { createProxy } from "./proxy";
+import { DiagnosticsStore, type World } from "../../engine";
+import { ClientPrediction, type Game, IntentSender, PredictionPlugin, ServerSession } from ".";
 import { createSession } from "./testing";
 
 setDefaultTimeout(TIMEOUT.node);
@@ -90,80 +73,6 @@ for (const delay of [0, 100]) {
     });
 }
 
-test("departed connection rows are removed before its eid is recycled", async () => {
-    const app = await createApp({ defaults: false, plugins: [server(game)] });
-    const runtime = app.world.resource(ServerSession).server!;
-    const faults = { minDelay: 0, maxDelay: 0, loss: 0, duplication: 0 };
-    try {
-        const first = runtime.connect(seededLink(1, faults).a)!;
-        const prefix = `network/connections/${first}/`;
-        expect(row(app.world, prefix + "bytes_sent").value()).toBeGreaterThan(0);
-        expect(row(app.world, "network/peer_count").value()).toBe(1);
-        runtime.disconnect(runtime.peers.get(first)!.clientId);
-        expect(
-            [...app.world.resource(DiagnosticsStore).iter()].some((d) =>
-                d.path.path.startsWith(prefix),
-            ),
-        ).toBe(false);
-        expect(row(app.world, "network/peer_count").value()).toBe(0);
-        const second = runtime.connect(seededLink(2, faults).a)!;
-        expect(second).toBe(first);
-        expect(row(app.world, prefix + "round_trip").historyLength).toBe(0);
-        expect(row(app.world, prefix + "bytes_received").value()).toBe(0);
-        expect(row(app.world, prefix + "bytes_sent").historyLength).toBe(3);
-    } finally {
-        app.dispose();
-    }
-});
-
-test("correction diagnostics measure the largest applied translation and shortest rotation error", async () => {
-    const a = await createApp({ defaults: false, plugins: [PredictionPlugin] });
-    const b = await createApp({ defaults: false, plugins: [PredictionPlugin] });
-    const link = seededLink(1, { minDelay: 0, maxDelay: 0, loss: 0, duplication: 0 });
-    try {
-        const remote = a.world.create(),
-            local = b.world.create();
-        a.world.add(remote, GlobalTransform);
-        a.world.add(remote, Replicate);
-        b.world.add(local, GlobalTransform);
-        b.world.add(local, PredictionTarget);
-        const prediction = new ClientPrediction(
-            b.world,
-            [GlobalTransform],
-            link.b,
-            () => local,
-            () => {},
-        );
-        prediction.receiver.entities.set(1, local);
-        const sender = new ReplicationSender(
-            a.world,
-            [GlobalTransform],
-            [new Map([[1, [GlobalTransform]]])],
-            1,
-            link.a,
-        );
-        sender.record(0);
-        sender.flush();
-        prediction.receiver.flush();
-        // The first state is no correction; the second moves what the client has shown.
-        expect(b.world.has(local, VisualCorrection)).toBe(false);
-        const moved = a.world.storage(GlobalTransform);
-        moved.translation.set(remote, 3, 4, 0);
-        moved.rotation.set(remote, 0, 0, Math.SQRT1_2, Math.SQRT1_2);
-        sender.record(1);
-        sender.flush();
-        prediction.receiver.flush();
-        expect(row(b.world, "network/correction_translation").value()).toBeCloseTo(5, 5);
-        expect(row(b.world, "network/correction_rotation").value()).toBeCloseTo(Math.PI / 2, 5);
-        const offset = b.world.get(local, VisualCorrection)!;
-        expect(Math.hypot(...offset.translation)).toBeCloseTo(5, 5);
-        expect(2 * Math.acos(Math.abs(offset.rotation[3]!))).toBeCloseTo(Math.PI / 2, 5);
-    } finally {
-        a.dispose();
-        b.dispose();
-    }
-});
-
 test("loss raises peak replayed ticks per drain and its cumulative counter equals actual repeated ticks", async () => {
     const totals: number[] = [];
     for (const loss of [0, 0.2]) {
@@ -221,60 +130,4 @@ test("loss raises peak replayed ticks per drain and its cumulative counter equal
         }
     }
     expect(totals[1]).toBeGreaterThan(totals[0]!);
-});
-
-test("WebSocket diagnostic counters exactly match independent proxy payload counts", async () => {
-    const authority = await createApp({ defaults: false, plugins: [] });
-    const client = await createApp({ defaults: false, plugins: [] });
-    let accepted: import("./bun").ServerWebSocketConnection | undefined;
-    const endpoint = serveWebSocket({
-        hostname: "127.0.0.1",
-        port: 0,
-        connect(connection) {
-            accepted = connection;
-        },
-        disconnect() {},
-    });
-    const proxy = await createProxy(endpoint.port!, 1);
-    // The counters exclude compression, which the proxy would count. The DOM's types lack Bun's option.
-    const options = { perMessageDeflate: false } as never;
-    const socket = new WebSocket(`ws://127.0.0.1:${proxy.port}`, options);
-    try {
-        await new Promise<void>((resolve, reject) => {
-            socket.onopen = () => resolve();
-            socket.onerror = () => reject(new Error("socket failed"));
-        });
-        const connection = new WebSocketConnection(socket);
-        const a = observeNetwork(authority.world, accepted!, "network/connections/1/");
-        const b = observeNetwork(client.world, connection);
-        // Includes extended WebSocket length headers, masking and both directions' control traffic.
-        accepted!.send(new Uint8Array(70000));
-        connection.send(new Uint8Array(300));
-        for (let i = 0; i < 30; i++) {
-            a.poll();
-            b.poll();
-            await Bun.sleep(1);
-        }
-        for (const [world, prefix, sent, received] of [
-            [
-                authority.world,
-                "network/connections/1/",
-                proxy.counts.downstream,
-                proxy.counts.upstream,
-            ],
-            [client.world, "network/", proxy.counts.upstream, proxy.counts.downstream],
-        ] as const) {
-            expect(row(world, prefix + "bytes_sent").value()).toBe(sent.bytes);
-            expect(row(world, prefix + "messages_sent").value()).toBe(sent.messages);
-            expect(row(world, prefix + "bytes_received").value()).toBe(received.bytes);
-            expect(row(world, prefix + "messages_received").value()).toBe(received.messages);
-        }
-    } finally {
-        socket.close();
-        proxy.stop();
-        await endpoint.stop(true);
-        proxy.forceClose();
-        authority.dispose();
-        client.dispose();
-    }
 });

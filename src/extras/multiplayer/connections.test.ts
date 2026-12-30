@@ -1,7 +1,4 @@
-import { expect, setDefaultTimeout, test } from "bun:test";
-import { TIMEOUT } from "@dylanebert/shallot/testing";
-
-setDefaultTimeout(TIMEOUT.node);
+import { expect, test } from "bun:test";
 
 import type { ServerWebSocket } from "bun";
 import { component, createApp, u32 } from "../../engine";

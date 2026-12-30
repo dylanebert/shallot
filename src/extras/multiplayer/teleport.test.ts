@@ -1,18 +1,15 @@
-import { expect, setDefaultTimeout, test } from "bun:test";
-import { TIMEOUT } from "@dylanebert/shallot/testing";
-import { Body, BodyType, Shape } from "../../core/physics";
+import { expect, test } from "bun:test";
 import {
     RenderTransformHistory,
     readRenderGlobalTransform,
     VisualCorrection,
 } from "../../core/rendering";
-import { GlobalTransform, Transform } from "../../core/transform";
-import { createApp, Time, type World } from "../../engine";
-import { setTransform } from "../../standard/physics";
+import { GlobalTransform } from "../../core/transform";
+import { createApp, type Plugin, Time, type World } from "../../engine";
+import { StandardPhysicsPlugin } from "../../standard/physics";
 import {
     ClientPrediction,
     markTeleported,
-    PredictionMotion,
     PredictionPlugin,
     PredictionTarget,
     Replicate,
@@ -21,14 +18,18 @@ import {
     Teleported,
 } from ".";
 
-setDefaultTimeout(TIMEOUT.node);
-const schema = [Transform, GlobalTransform, Body, Shape, PredictionMotion, Teleported];
+const schema = [GlobalTransform, Teleported];
+/** Prediction of a game without physics, which would take most of the time. */
+const Prediction: Plugin = {
+    ...PredictionPlugin,
+    dependencies: PredictionPlugin.dependencies!.filter(
+        (plugin) => plugin !== StandardPhysicsPlugin,
+    ),
+};
 
 function spawn(world: World, x: number) {
     const eid = world.create();
-    world.add(eid, Transform, { translation: [x, 0, 0] });
-    world.add(eid, Body, { type: BodyType.Dynamic, gravityScale: 0 });
-    world.add(eid, Shape);
+    world.add(eid, GlobalTransform, { translation: [x, 0, 0] });
     world.add(eid, Teleported);
     return eid;
 }
@@ -44,7 +45,7 @@ test.each([
     const predicts = predictedX !== undefined;
     const rejected = label === "rejected client-only teleport";
     const late = teleport === 0;
-    const plugins = [PredictionPlugin];
+    const plugins = [Prediction];
     const authority = await createApp({ defaults: false, plugins });
     const client = await createApp({ defaults: false, plugins });
     try {
@@ -54,7 +55,7 @@ test.each([
         authority.world.tick();
         const moveAuthority = () => {
             for (const [i, eid] of source.entries()) {
-                setTransform(authority.world, eid, [100 + i * 10, 0, 0], [0, 0, 0, 1]);
+                authority.world.storage(GlobalTransform).translation.set(eid, 100 + i * 10, 0, 0);
                 markTeleported(authority.world, eid);
             }
         };
@@ -82,7 +83,7 @@ test.each([
             (world, tick) => {
                 if (!predicts || tick !== teleport + 1) return;
                 const eid = local[0]!;
-                setTransform(world, eid, [predictedX, 0, 0], [0, 0, 0, 1]);
+                world.storage(GlobalTransform).translation.set(eid, predictedX, 0, 0);
                 markTeleported(world, eid);
                 predictedMoves++;
             },

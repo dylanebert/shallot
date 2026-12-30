@@ -178,20 +178,3 @@ test("the private code refuses early friends, admits its creator first, and unlo
         f.stop();
     }
 });
-
-test("the code admits anyone once the creator hold expires, before the code itself expires", async () => {
-    const f = fixture();
-    try {
-        const { code, creator } = await f.reserve();
-        const join = `join&code=${code}`;
-        f.advance(29_999);
-        expect(await f.refused(join)).toBe(4001);
-        f.advance(1);
-        const friend = f.peer(join);
-        await friend.sees(1, 1);
-        const formerCreator = f.peer(`${join}&creator=${creator}`);
-        await Promise.all([friend.sees(1, 2), formerCreator.sees(1, 2)]);
-    } finally {
-        f.stop();
-    }
-});

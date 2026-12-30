@@ -1,5 +1,4 @@
-import { expect, setDefaultTimeout, test } from "bun:test";
-import { TIMEOUT } from "@dylanebert/shallot/testing";
+import { expect, test } from "bun:test";
 import { component, type Plugin, u32, type World } from "../../engine";
 import {
     type AcceptedIntent,
@@ -10,8 +9,6 @@ import {
     ServerSession,
 } from ".";
 import { createSession } from "./testing";
-
-setDefaultTimeout(TIMEOUT.node);
 
 const Counter = component("SendIntervalCounter", { tick: u32 });
 const counters: Plugin = {

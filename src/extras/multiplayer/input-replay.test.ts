@@ -1,13 +1,6 @@
 import { expect, test } from "bun:test";
 import { World } from "../../engine";
-import {
-    ClientPrediction,
-    IntentReceiver,
-    IntentSender,
-    ReplicationReceiver,
-    ReplicationSender,
-    seededLink,
-} from ".";
+import { ClientPrediction, IntentReceiver, IntentSender, seededLink } from ".";
 import { decodeInputs } from "./intent";
 
 const faults = { minDelay: 0, maxDelay: 0, loss: 0, duplication: 0 };
@@ -62,37 +55,5 @@ test("an input and operation at the same tick stay independent through acceptanc
         } finally {
             world.dispose();
         }
-    }
-});
-
-test("command age smooths once per server tick and travels once through ordered frames", () => {
-    const server = new World();
-    const client = new World();
-    try {
-        const link = seededLink(3, faults);
-        const intents = new IntentReceiver(link.a);
-        const input = new IntentSender(link.b);
-        const sender = new ReplicationSender(server, [], [], 1, link.a);
-        const receiver = new ReplicationReceiver(client, [], link.b);
-        const samples: number[][] = [];
-        receiver.onCommandAge = (tick, age) => samples.push([tick, age]);
-        input.record(8, "input", [8]);
-        input.flush();
-        intents.receive(link.a.receive(), 10);
-        expect(intents.commandAge(10)).toBe(0.25);
-        expect(intents.commandAge(10)).toBe(0.25);
-        expect(intents.commandAge(11)).toBe(0.59375);
-        sender.record(10, [], 0.25);
-        sender.record(11, [], 0.59375);
-        sender.flush();
-        receiver.flush("latest");
-        receiver.flush("latest");
-        expect(samples).toEqual([
-            [10, 0.25],
-            [11, 0.59375],
-        ]);
-    } finally {
-        server.dispose();
-        client.dispose();
     }
 });

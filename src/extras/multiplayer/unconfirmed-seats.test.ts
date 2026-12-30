@@ -1,10 +1,6 @@
-import { expect, setDefaultTimeout, test } from "bun:test";
-import { TIMEOUT } from "@dylanebert/shallot/testing";
+import { expect, test } from "bun:test";
 import { component, createApp, type Plugin, Time, u32, type World } from "../../engine";
 import { ClientOf, type Game, local, Replicate, ReplicationReceiver, ServerSession } from ".";
-
-// Thousands of server ticks against peers whose unconfirmed history grows to the limit.
-setDefaultTimeout(TIMEOUT.node);
 
 const Player = component("LocalRoomPlayer", { name: u32 });
 const faults = { minDelay: 0, maxDelay: 0, loss: 0, duplication: 0 };
@@ -74,6 +70,7 @@ async function unconfirmedSeats(reconnectMs: number | undefined) {
     try {
         advance(true);
         const admitted = peer(0)!.since;
+        world.jumpToTick(admitted + limit - 2);
         while (world.time.fixedTick < admitted + limit) advance(true);
         expect(closed(0)).toBe(false);
         advance(true);
@@ -83,6 +80,7 @@ async function unconfirmedSeats(reconnectMs: number | undefined) {
         advance(false);
         const confirmed = peer(1)!.sender.acknowledged;
         expect(confirmed).toBeGreaterThan(admitted);
+        world.jumpToTick(confirmed + limit - 2);
         while (world.time.fixedTick < confirmed + limit) advance(false);
         expect(closed(1)).toBe(false);
         advance(false);

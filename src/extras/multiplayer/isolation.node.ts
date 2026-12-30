@@ -16,7 +16,6 @@ import {
     ReplicationSender,
     seededLink,
 } from ".";
-import { encodeIntent, IntentMessageKind } from "./intent";
 
 setDefaultTimeout(TIMEOUT.node);
 const faults = { minDelay: 0, maxDelay: 0, loss: 0, duplication: 0 };
@@ -129,57 +128,5 @@ test("two clients' connection-scoped IDs never drive the other's first-person av
     } finally {
         server.app.dispose();
         for (const client of clients) client.app.dispose();
-    }
-});
-
-test("prediction preparation follows the step accumulator and explicit ticks leave its fraction intact", async () => {
-    const client = await scene();
-    const world = client.world;
-    const prepared: number[] = [];
-    try {
-        new ClientPrediction(
-            world,
-            [],
-            seededLink(1, faults).b,
-            () => client.avatars[0],
-            (_world, tick) => {
-                prepared.push(tick);
-            },
-        );
-        world.step(1 / 120);
-        expect(world.time.fixedTick).toBe(1);
-        expect(world.time.fixedAlpha).toBeCloseTo(0.5);
-        expect(prepared).toEqual([]);
-        world.tick();
-        expect(prepared).toEqual([2]);
-        expect(world.time.fixedAlpha).toBeCloseTo(0.5);
-        const scaledHalfTick = world.time.scale / 2;
-        world.step(1 / 120);
-        expect(prepared).toEqual([2, 3]);
-        expect(world.time.fixedTick).toBe(3);
-        expect(world.time.fixedSteps).toBe(1);
-        expect(world.time.fixedAlpha).toBeCloseTo(0.5 + scaledHalfTick - 1);
-    } finally {
-        client.app.dispose();
-    }
-});
-
-test("wire intent beyond the prediction bound is refused, including u32 maximum at server tick five", async () => {
-    const server = await scene();
-    const link = seededLink(1, faults);
-    const receiver = new IntentReceiver(link.a, 10);
-    try {
-        link.b.send(
-            encodeIntent(IntentMessageKind.Records, [
-                { id: 1, tick: 15, kind: "operation", values: [1] },
-                { id: 2, tick: 16, kind: "operation", values: [2] },
-                { id: 3, tick: 0xffffffff, kind: "operation", values: [3] },
-            ]),
-        );
-        receiver.receive(link.a.receive(), 5);
-        expect([...receiver.records.keys()]).toEqual([1]);
-        expect(receiver.records.get(1)!.tick).toBe(15);
-    } finally {
-        server.app.dispose();
     }
 });

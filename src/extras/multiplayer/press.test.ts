@@ -1,5 +1,4 @@
-import { expect, setDefaultTimeout, test } from "bun:test";
-import { TIMEOUT } from "@dylanebert/shallot/testing";
+import { expect, test } from "bun:test";
 import { PlayerMotion } from "../../../examples/first-person/src/motion";
 import { Player, PlayerInput, PlayerPlugin } from "../../../examples/first-person/src/player";
 import { Body, BodyType, Shape, ShapeKind } from "../../core/physics";
@@ -8,7 +7,6 @@ import { createApp, Time } from "../../engine";
 import { Character } from "../../standard/physics";
 import { IntentReceiver, IntentSender, seededLink } from ".";
 
-setDefaultTimeout(TIMEOUT.node);
 test("a press whose first message is dropped survives as one accepted operation and launches first-person's built-in player", async () => {
     const app = await createApp({ defaults: false, plugins: [PlayerPlugin] });
     const world = app.world;

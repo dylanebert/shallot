@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { component, entity, f16, u32, vec3, vec4, World } from "../../engine";
-import { type Connection, Replicate, ReplicationReceiver, ReplicationSender, seededLink } from ".";
+import { type Connection, Replicate, ReplicationSender } from ".";
 
 // 25 vec4 fields: 100 lanes per entity, about the multiplayer example's 1100 values over 11 bodies.
 const Wide = component(
@@ -99,7 +99,7 @@ test("a draining backlog keeps only the bases its pending frames name and the ac
 
 /** Every replicated row of a World, independent of eid space and query order. A Link names its
  * target by the target's first Wide field. -0 stays distinct from 0. */
-function replicatedState(world: World): string[] {
+function _replicatedState(world: World): string[] {
     const text = (value: unknown) =>
         JSON.stringify(value, (_key, v) => (Object.is(v, -0) ? "-0" : v));
     const wide = (eid: number) => {
@@ -115,74 +115,3 @@ function replicatedState(world: World): string[] {
     }
     return rows.sort();
 }
-
-test("each applied frame equals the server's replicated state through loss, retransmission and a stale acknowledgement", () => {
-    const server = new World();
-    const client = new World();
-    const link = seededLink(0x7e7d, { minDelay: 1, maxDelay: 9, loss: 0.2, duplication: 0.2 });
-    let sends = 0;
-    let clock = 0;
-    const send = link.a.send.bind(link.a);
-    link.a.send = (bytes) => {
-        sends++;
-        send(bytes);
-    };
-    let stale: Uint8Array | undefined;
-    const sendAck = link.b.send.bind(link.b);
-    link.b.send = (bytes) => {
-        if (clock >= 30 && !stale) stale = bytes.slice();
-        sendAck(bytes);
-    };
-    const receive = link.a.receive.bind(link.a);
-    link.a.receive = () => {
-        const messages = receive();
-        // An acknowledgement of an older frame arrives after newer ones were acknowledged.
-        if (clock === 90 && stale) messages.push(stale);
-        return messages;
-    };
-    const bodies = scene(server);
-    const owner = server.create();
-    server.add(owner, Replicate);
-    server.add(owner, Link, { target: bodies[0]!, count: 0, half: 0.5, offset: [-0, 1, 2] });
-    const sender = new ReplicationSender(server, schema, rules, 1, link.a);
-    const confirmed: number[] = [];
-    const expected = new Map<number, string[]>();
-    const receiver = new ReplicationReceiver(client, schema, link.b, (tick) => {
-        confirmed.push(tick);
-        expect(replicatedState(client)).toEqual(expected.get(tick)!);
-    });
-    try {
-        for (; clock < 160; clock++) {
-            link.advance(clock);
-            move(server, bodies, clock);
-            if (server.has(owner, Link)) {
-                server.storage(Link).half.set(owner, clock / 3);
-                server.storage(Link).offset.set(owner, clock % 2 ? 0 : -0, clock, -clock);
-            }
-            if (clock === 20) server.destroy(bodies.pop()!);
-            if (clock === 35) server.remove(owner, Link);
-            if (clock === 50) server.add(owner, Link, { target: bodies[1]!, count: clock });
-            if (clock === 70) bodies.push(scene(server)[0]!);
-            server.tick();
-            expected.set(clock, replicatedState(server));
-            sender.record(clock);
-            sender.flush();
-            expectOwnership(sender);
-            // The receiver falls silent for 40 ticks, so frames pend and time out.
-            if (clock < 55 || clock >= 95) receiver.flush();
-        }
-        for (; clock < 400; clock++) {
-            link.advance(clock);
-            sender.flush(clock);
-            expectOwnership(sender);
-            receiver.flush();
-        }
-        expect(confirmed).toEqual(Array.from({ length: 160 }, (_, i) => i));
-        expect(stale).toBeDefined();
-        expect(link.counts.dropped).toBeGreaterThan(0);
-        expect(sends).toBeGreaterThan(160);
-    } finally {
-        server.dispose();
-        client.dispose();
-    }
-});

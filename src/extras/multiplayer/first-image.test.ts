@@ -1,5 +1,4 @@
-import { expect, setDefaultTimeout, test } from "bun:test";
-import { TIMEOUT } from "@dylanebert/shallot/testing";
+import { expect, test } from "bun:test";
 import { Body, BodyType, Shape } from "../../core/physics";
 import { readRenderGlobalTransform } from "../../core/rendering";
 import { GlobalTransform, Transform } from "../../core/transform";
@@ -16,7 +15,6 @@ import {
     server,
 } from ".";
 
-setDefaultTimeout(TIMEOUT.node);
 const schema = [Transform, GlobalTransform, Body, Shape, PredictionMotion];
 
 function spawn(world: World, type: BodyType): number {

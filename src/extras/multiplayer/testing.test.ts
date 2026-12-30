@@ -1,5 +1,4 @@
-import { expect, setDefaultTimeout, spyOn, test } from "bun:test";
-import { TIMEOUT } from "@dylanebert/shallot/testing";
+import { expect, spyOn, test } from "bun:test";
 import { component, u32, type World } from "../../engine";
 import {
     type Connection,
@@ -11,7 +10,6 @@ import {
 } from ".";
 import { createSession } from "./testing";
 
-setDefaultTimeout(TIMEOUT.node);
 const Value = component("SessionTestValue", { value: u32 });
 const Confirmed = { create: (): { receiver?: ReplicationReceiver } => ({}) };
 const game: Game = {

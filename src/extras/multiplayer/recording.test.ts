@@ -482,3 +482,28 @@ test("a client World's own entities shift no hashed row of entities its receiver
     }
     await replaySession(linked, "counter-1", JSON.parse(JSON.stringify(recording)));
 });
+
+test("a hash changes with which entity a reference names, and with whether it names one", async () => {
+    const Link = component("HashedLink", { target: entity });
+    const linked = { ...game, schema: [Link] };
+    const recorder = new SessionRecorder(linked, "server", { gameVersion: "links", write() {} });
+    const app = await createApp({
+        defaults: false,
+        plugins: [recorder.plugin, { name: "HashedLinks", components: [Link, Replicate] }],
+    });
+    try {
+        const { world } = app;
+        const [a, b] = [world.create(), world.create()];
+        for (const eid of [a, b]) world.add(eid, Replicate);
+        world.add(a, Link);
+        for (const target of [0, a, b, b]) {
+            world.storage(Link).target.set(a, target);
+            world.tick();
+        }
+        const [unset, first, second, same] = hashes(recorder.recording).map((call) => call.result);
+        expect(new Set([unset, first, second]).size).toBe(3);
+        expect(same).toBe(second);
+    } finally {
+        app.dispose();
+    }
+});

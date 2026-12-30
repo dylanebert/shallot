@@ -1,10 +1,8 @@
-import { expect, setDefaultTimeout, test } from "bun:test";
-import { TIMEOUT } from "@dylanebert/shallot/testing";
+import { expect, test } from "bun:test";
 import { GlobalTransform, Transform } from "../../core/transform";
 import { createApp } from "../../engine";
 import { ClientPrediction, PredictionPlugin, Replicate, ReplicationSender, seededLink } from ".";
 
-setDefaultTimeout(TIMEOUT.node);
 const schema = [Transform, GlobalTransform];
 async function scene() {
     const app = await createApp({ defaults: false, plugins: [PredictionPlugin] });
@@ -167,5 +165,37 @@ test("an image hundreds of ticks ahead adopts its tick with at most lead-many fi
     } finally {
         client.app.dispose();
         server.app.dispose();
+    }
+});
+
+test("prediction preparation follows the step accumulator and explicit ticks leave its fraction intact", async () => {
+    const client = await scene();
+    const world = client.w;
+    const prepared: number[] = [];
+    try {
+        new ClientPrediction(
+            world,
+            [],
+            seededLink(1, { minDelay: 0, maxDelay: 0, loss: 0, duplication: 0 }).b,
+            () => client.local,
+            (_world, tick) => {
+                prepared.push(tick);
+            },
+        );
+        world.step(1 / 120);
+        expect(world.time.fixedTick).toBe(1);
+        expect(world.time.fixedAlpha).toBeCloseTo(0.5);
+        expect(prepared).toEqual([]);
+        world.tick();
+        expect(prepared).toEqual([2]);
+        expect(world.time.fixedAlpha).toBeCloseTo(0.5);
+        const scaledHalfTick = world.time.scale / 2;
+        world.step(1 / 120);
+        expect(prepared).toEqual([2, 3]);
+        expect(world.time.fixedTick).toBe(3);
+        expect(world.time.fixedSteps).toBe(1);
+        expect(world.time.fixedAlpha).toBeCloseTo(0.5 + scaledHalfTick - 1);
+    } finally {
+        client.app.dispose();
     }
 });

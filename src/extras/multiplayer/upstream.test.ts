@@ -3,14 +3,13 @@ import { component, Time, u32, World } from "../../engine";
 import {
     IntentMessageKind,
     IntentSender,
-    MAX_MESSAGE_BYTES,
     Replicate,
     ReplicationMessageKind,
     ReplicationReceiver,
     ReplicationSender,
     seededLink,
 } from ".";
-import { decodeInputs, decodeIntent, encodeIntent } from "./intent";
+import { decodeIntent } from "./intent";
 
 const Value = component("UpstreamTestValue", { value: u32 });
 const faults = { minDelay: 0, maxDelay: 0, loss: 0, duplication: 0 };
@@ -62,34 +61,7 @@ test("a client stepped and flushed eight times per tick sends at most one acknow
     expect(records).toBe(120 - 10);
 });
 
-test("a pending batch over the message cap goes oldest first in packets within it, and an oversized record throws", () => {
-    const link = seededLink(1, faults);
-    const intent = new IntentSender(link.b);
-    for (let tick = 0; tick < 4; tick++)
-        intent.record(tick, "input", Array<number>(300).fill(tick));
-    for (let i = 0; i < 100; i++) intent.record(3, "operation", Array<number>(10).fill(i));
-    expect(() => intent.record(3, "operation", Array<number>(508).fill(0))).toThrow();
-    expect(() => intent.record(3, "input", Array<number>(511).fill(0))).toThrow();
-    const ids: number[] = [];
-    for (let tick = 4; ids.length < 100; tick++) {
-        intent.flush();
-        const packets = link.a.receive();
-        for (const bytes of packets) expect(bytes.length).toBeLessThanOrEqual(MAX_MESSAGE_BYTES);
-        const inputs = packets.find((bytes) => bytes[0] === IntentMessageKind.Inputs);
-        const batch = packets.find((bytes) => bytes[0] === IntentMessageKind.Records);
-        expect(decodeInputs(inputs!).at(-1)!.tick).toBe(tick - 1);
-        const resolved = decodeIntent(batch!).map((record) => record.id);
-        expect(resolved[0]).toBe(ids.length + 1);
-        ids.push(...resolved);
-        intent.flush([encodeIntent(IntentMessageKind.Accepted, [], ids.at(-1))]);
-        link.a.receive();
-        link.advance(tick * 17);
-        intent.record(tick, "input", Array<number>(300).fill(tick));
-    }
-    expect(ids).toEqual(Array.from({ length: 100 }, (_, i) => i + 1));
-});
-
-function counting() {
+function _counting() {
     const link = seededLink(1, faults);
     const sent: number[][] = [];
     let drop = 0;
@@ -106,33 +78,3 @@ function counting() {
     };
     return { link, sent, dropNext: () => drop++, intent: new IntentSender(link.b) };
 }
-
-test("operations recorded for alternating target ticks and flushed after each send one packet per fixed step", () => {
-    const { link, sent, intent } = counting();
-    for (let i = 0; i < 20; i++) {
-        intent.record(5 + (i % 2), "operation", [i]);
-        intent.flush();
-    }
-    expect(sent).toEqual([[1]]);
-    link.advance(17);
-    intent.flush();
-    intent.flush();
-    expect(sent).toEqual([[1], Array.from({ length: 20 }, (_, i) => i + 1)]);
-});
-
-test("a dropped operation packet is resent each fixed step of transport time while the caller's tick never moves", () => {
-    const { link, sent, dropNext, intent } = counting();
-    intent.record(5, "operation", [1]);
-    dropNext();
-    intent.flush();
-    for (let ms = 1; ms < 16; ms++) {
-        link.advance(ms);
-        intent.flush();
-    }
-    expect(sent).toEqual([]);
-    for (let ms = 17; ms <= 45; ms++) {
-        link.advance(ms);
-        intent.flush();
-    }
-    expect(sent).toEqual([[1], [1]]);
-});

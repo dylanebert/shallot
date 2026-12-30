@@ -32,42 +32,25 @@ test("search existing multiplayer invariants over seeded simulated links", async
         "Manual oracle; gates nothing. Simulated links, not socket impairment or coverage proof.",
     );
     console.info(
-        "Invariants: replication confirmed rows/order, eid references/reuse, disclosure, late join (loss/duplication disabled after tick 79, drain through tick 349); predicted rider on a tick-driven body (100 ms / 2% loss) motion, authoritative gap error < 0.08 and final grounded state (existing replication.test.ts and moving-rider.node.ts assertions).",
+        "Invariants: replication confirmed rows/order, eid references/reuse, disclosure, late join and reconnects over 60 seeds from this one; predicted rider on a tick-driven body (100 ms / 2% loss) motion, authoritative gap error < 0.08 and final grounded state (existing replication-orders.test.ts and moving-rider.node.ts assertions).",
     );
     console.info(
-        `budget=${budget} seeds; one seed controls configuration and link schedules per child run`,
+        `budget=${budget} seeds; one seed controls the faults and link schedules per child run`,
     );
     let ran = 0;
     for (; ran < budget; ) {
         const seed = replay === undefined ? randomBytes(4).readUInt32LE() : u32(replay);
-        let state = seed;
-        const random = () => {
-            state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
-            return state / 0x100000000;
-        };
-        const configuration = {
-            seed,
-            replication: {
-                minDelay: 1,
-                maxDelay: 4 + Math.floor(random() * 9),
-                loss: 0.1 + random() * 0.1,
-                duplication: 0.25 + random() * 0.2,
-            },
-        };
-        console.info(
-            `seed=${seed} commit=${commit} run=${ran + 1}/${budget} configuration=${JSON.stringify(configuration)}`,
-        );
+        console.info(`seed=${seed} commit=${commit} run=${ran + 1}/${budget}`);
         const child = Bun.spawn({
             ...bunChild([
                 "test",
-                "./src/extras/multiplayer/replication.test.ts",
+                "./src/extras/multiplayer/replication-orders.test.ts",
                 "./src/extras/multiplayer/moving-rider.node.ts",
             ]),
             cwd: root,
             env: {
                 ...process.env,
                 SHALLOT_MULTIPLAYER_SEED: String(seed),
-                SHALLOT_MULTIPLAYER_SEARCH: JSON.stringify(configuration),
             },
             stdout: "inherit",
             stderr: "inherit",

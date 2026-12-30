@@ -84,45 +84,6 @@ test("in one tab, leaving and an expired drop reach onLeave with a socket's clos
     }
 });
 
-test.each([0, 1])(
-    "with maxPrivateRooms %i, quick join can use the remaining slot",
-    async (maxPrivateRooms) => {
-        const { game } = fixture();
-        const host = await local(game, {
-            seed: 11,
-            faults,
-            rooms: true,
-            maxRooms: maxPrivateRooms + 1,
-            maxPrivateRooms,
-        });
-        try {
-            if (maxPrivateRooms) expect(host.create()).toBeDefined();
-            expect(host.create()).toBeUndefined();
-            const player = await host.join();
-            expect(host.list()).toEqual([{ code: player.code, clients: 1, maxClients: 2 }]);
-        } finally {
-            host.dispose();
-        }
-    },
-);
-
-test("at the room limit quick join, code joins and held seats still work", async () => {
-    const { game } = fixture();
-    const host = await local(game, { seed: 11, faults, rooms: true, maxRooms: 1 });
-    try {
-        const first = await host.join();
-        const second = await host.join();
-        expect(second.code).toBe(first.code);
-        await expect(host.join()).rejects.toMatchObject({ code: 4004 });
-        second.leave();
-        expect((await host.join(first.code)).code).toBe(first.code);
-        first.cut();
-        expect(first.resume()).toBe(true);
-    } finally {
-        host.dispose();
-    }
-});
-
 test("a running room replicates an added bot only there and immediately leaves on removal", async () => {
     const { game, joins, leaves, view } = fixture();
     const host = await local(game, { seed: 11, faults, rooms: true });
