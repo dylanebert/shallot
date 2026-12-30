@@ -14,20 +14,11 @@ const CREATOR = 30_000;
 /** Weighted so that a held seat often ends for good, and its spent grant is tried both before and
  * after its room empties. */
 const ORDER = [
-    ...[
-        "find",
-        "join",
-        "drop",
-        "drop",
-        "quit",
-        "resume",
-        "wait",
-        "add bot",
-        "add bot",
-        "remove bot",
-    ],
-    ...["resume spent", "resume spent", "resume wrong", "kick", "kick", "promote", "end", "end"],
-    ...["reserve", "claim", "claim", "wait long", "answer", "answer", "abandon"],
+    ...["find", "find", "join", "join", "join", "join", "answer", "answer", "answer", "abandon"],
+    ...["drop", "drop", "quit", "resume", "resume", "wait", "wait", "wait long"],
+    ...["add bot", "add bot", "remove bot", "kick", "kick", "kick", "promote", "end", "end"],
+    ...["resume spent", "resume spent", "resume spent", "resume wrong"],
+    ...["reserve", "claim", "claim"],
 ];
 
 interface Grant {
@@ -252,15 +243,12 @@ async function play(seed: number, steps: number) {
         const target = named
             ? rooms.find((r) => r.code === named)
             : rooms.find((r) => !r.private && size(r) < MAX);
-        // Whether a kick ends the player's other seats is not settled, so no player takes two.
-        const taken = [...(target?.seats ?? []), ...(target?.pending ?? [])].map((s) => s.player);
+        // A player may take several seats, and often does so beside another who leads.
+        const beside = draw(2) ? target?.seats.find((seat) => seat !== target.leader) : undefined;
         const player =
             as ??
-            pick(
-                [...["a", "b", "c", "d"], ...(wait || draw(2) ? [] : ["refuse", "throw"])].filter(
-                    (name) => !taken.includes(name),
-                ),
-            )!;
+            beside?.player ??
+            pick(["a", "b", "c", ...(wait || draw(2) ? [] : ["refuse", "throw"])])!;
         const claimed = code && codes.includes(code) ? code : undefined;
         const reservation = target?.reservation ?? claimed;
         const reserved =
@@ -436,10 +424,19 @@ async function play(seed: number, steps: number) {
                 if (other !== acting(room))
                     check("no other seat kicks", controller.kick(other.id, target.id), false);
                 const leader = acting(room);
-                if (!leader || leader === target) continue;
-                check("the leader kicks", controller.kick(leader.id, target.id), true);
+                if (!leader) continue;
+                const same = (seat: Seat) =>
+                    seat === target || (!!target.player && seat.player === target.player);
+                const kicks = !same(leader);
+                check(
+                    "the leader kicks any player but itself",
+                    controller.kick(leader.id, target.id),
+                    kicks,
+                );
+                if (!kicks) continue;
                 if (target.player) room.excluded.add(target.player);
-                finish(target, [4003, "Kicked from room"]);
+                for (const seat of room.seats.filter(same))
+                    finish(seat, [4003, "Kicked from room"]);
                 if (draw(2)) await join(room, undefined, "", undefined, target.player);
             } else if (op === "promote") {
                 const room = pick(rooms);

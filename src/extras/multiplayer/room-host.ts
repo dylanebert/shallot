@@ -63,7 +63,8 @@ export const RoomModeration = {
             /** Transfer leadership to another connected human. */
             promote(requester: ClientId, target: ClientId): boolean;
             /** Remove another human (including a held seat) and revoke their resume grant.
-             * With onAuth, the PlayerId is excluded until the room retires. Without it,
+             * With onAuth, every seat of the PlayerId goes and it is excluded until the room
+             * retires; the requester's own PlayerId is refused. Without it,
              * only the anonymous seat can be excluded: a fresh join has no verified identity. */
             kick(requester: ClientId, target: ClientId): boolean;
         };
@@ -428,16 +429,21 @@ export function roomHost<
                 if (requester === target || !canManage(requester)) return false;
                 const peer = authority.peers.get(authority.entity(target)!);
                 if (peer?.kind !== "human") return false;
-                const live = [...room.seats].find(([, id]) => id === target)?.[0];
-                const offline =
-                    live === undefined &&
-                    [...held.values()].find((seat) => seat.clientId === target);
-                if (live === undefined && !offline) return false;
-                if (peer.playerId !== undefined) (room.excluded ??= new Set()).add(peer.playerId);
-                try {
-                    authority.disconnect(target, KICK_CLOSE_CODE, "Kicked from room");
-                } finally {
-                    if (live !== undefined) leave(live, false);
+                const { playerId } = peer;
+                const leader = authority.peers.get(authority.entity(requester)!)!;
+                if (playerId !== undefined && playerId === leader.playerId) return false;
+                const kicked = [...authority.peers.values()].filter(
+                    (other) =>
+                        other === peer || (playerId !== undefined && other.playerId === playerId),
+                );
+                if (playerId !== undefined) (room.excluded ??= new Set()).add(playerId);
+                for (const { clientId } of kicked) {
+                    const live = [...room.seats].find(([, id]) => id === clientId)?.[0];
+                    try {
+                        authority.disconnect(clientId, KICK_CLOSE_CODE, "Kicked from room");
+                    } finally {
+                        if (live !== undefined) leave(live, false);
+                    }
                 }
                 return true;
             },
