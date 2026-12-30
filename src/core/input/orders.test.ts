@@ -108,9 +108,6 @@ function play(seed: number, steps: number, reached: Map<string, number>) {
     const mouse = { x: 0, y: 0, buttons: 0 };
     /** The mouse owns the gesture: it pressed before any finger landed. */
     let drags = false;
-    /** A boundary ended the mouse's press while its button stayed down. Whether its next move presses again is
-     * not settled, so none is made. */
-    let stale = false;
     let captor: number | null = null;
     let canvas = 0;
     let lockReported = true;
@@ -189,7 +186,6 @@ function play(seed: number, steps: number, reached: Map<string, number>) {
         pressing = false;
         frame.events = [];
         frame.primary = { x: 0, y: 0 };
-        stale = mouse.buttons !== 0;
     };
     const slide = (id: number, x: number, y: number) => {
         const touch = touches.get(id);
@@ -279,7 +275,6 @@ function play(seed: number, steps: number, reached: Map<string, number>) {
                     over = canvas;
                 }
                 setAll(mouse.buttons, mods);
-                stale = !enabled;
                 engage();
             }
             const asks = require && !locked && enabled;
@@ -292,9 +287,12 @@ function play(seed: number, steps: number, reached: Map<string, number>) {
             check("requests", page.requestCount - before, Number(asks));
             if (asks) lockReported = false;
         } else if ((gesture === "drag" || gesture === "chord") && drags && mouse.buttons) {
-            if (stale && enabled && !gated()) continue;
             mark();
+            const was = mouse.buttons;
             if (gesture === "chord") mouse.buttons = 1 + draw(7);
+            // Only a button that went down presses; one that a boundary released stays up.
+            const kept = BUTTONS.reduce((bits, b, i) => bits | (Number(levels[b]) << i), 0);
+            const down = mouse.buttons & (kept | ~was);
             const [dx, dy] = locked ? [0, 0] : [x - mouse.x, y - mouse.y];
             if (!locked) Object.assign(mouse, { x, y });
             if (enabled) {
@@ -302,7 +300,7 @@ function play(seed: number, steps: number, reached: Map<string, number>) {
                 hover = true;
                 over = canvas;
             }
-            setAll(mouse.buttons, mods);
+            setAll(down, mods);
             move(dx, dy, true);
             send("pointermove", 1, mouse.x, mouse.y, mods);
             check("a drag selects no text", prevented, !locked);
@@ -324,12 +322,10 @@ function play(seed: number, steps: number, reached: Map<string, number>) {
                 captor = null;
             }
             drags = false;
-            stale = false;
             send("pointerup", 1, mouse.x, mouse.y, mods);
         } else if (gesture === "cancelMouse" && mouse.buttons) {
             mark();
             mouse.buttons = 0;
-            stale = false;
             if (drags) {
                 captor = null;
                 frame.motion = [];
@@ -502,7 +498,6 @@ function play(seed: number, steps: number, reached: Map<string, number>) {
                     levels[b] =
                         (drags && ((mouse.buttons >> i) & 1) === 1) || (b === "left" && pressing);
                 });
-                stale = false;
             }
             page.emitLockChange();
         } else {

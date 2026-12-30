@@ -336,8 +336,13 @@ function createHandlers(a: BrowserAdapter, d: DeviceRecord, world: World): void 
             return;
         }
         if (e.pointerId !== a.activePointerId) return;
+        // A move reports every button that is down. One that a blur, a suspension or a lock's end released
+        // stays up until it is pressed again.
+        const pressed = e.buttons & ~a.mouseButtons;
+        const { left, right, middle } = d.pointer;
+        const held = Number(left) | (Number(right) << 1) | (Number(middle) << 2);
         a.mouseButtons = e.buttons;
-        pointerButtons(world, gatedButtons(d, e.buttons), e);
+        pointerButtons(world, gatedButtons(d, e.buttons & (held | pressed)), e);
         if (d.pointer.lock.status !== "locked") {
             e.preventDefault();
             moveActive(e);
