@@ -40,9 +40,16 @@ fn main() {
     .unwrap();
 
     let res = format!("{out}/icon.res");
+    let compile = |compiler: &Path| {
+        Command::new(compiler)
+            .args(["/nologo", "/I", &manifest, "/fo", &res, &rc])
+            .status()
+    };
+    // The SDK's stands in for a missing compiler, not for one that refused the icon.
+    let status = compile("rc.exe".as_ref())
+        .or_else(|missing| sdk_rc().map_or(Err(missing), |path| compile(&path)));
     assert!(
-        try_run("rc.exe".as_ref(), &["/nologo", "/I", &manifest, "/fo", &res, &rc])
-            || sdk_rc().is_some_and(|path| try_run(&path, &["/nologo", "/I", &manifest, "/fo", &res, &rc])),
+        status.is_ok_and(|status| status.success()),
         "cannot compile Windows ICO resource {}: rc.exe failed or is unavailable; install the Windows SDK",
         icon.display()
     );
@@ -58,10 +65,6 @@ fn sdk_rc() -> Option<PathBuf> {
         .map(|entry| entry.path().join("x64/rc.exe"))
         .filter(|path| path.is_file())
         .max()
-}
-
-fn try_run(prog: &Path, args: &[&str]) -> bool {
-    matches!(Command::new(prog).args(args).status(), Ok(s) if s.success())
 }
 
 // Embed the project's built web assets (set via SHALLOT_DIST) directly into the binary so the

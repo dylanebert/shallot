@@ -121,6 +121,7 @@ test("Windows resource selection uses an absolute owner path and refuses failed 
         let args: Vec<String> = std::env::args().collect();
         let rc = std::fs::read_to_string(args.last().unwrap()).unwrap();
         std::fs::write(std::env::var("RC_FIXTURE_LOG").unwrap(), rc).unwrap();
+        if std::env::current_exe().unwrap().to_string_lossy().contains("Windows Kits") { return; }
         std::process::exit(std::env::var("RC_FIXTURE_STATUS").unwrap_or_else(|_| "0".into()).parse().unwrap());
     }`,
     );
@@ -147,17 +148,18 @@ test("Windows resource selection uses an absolute owner path and refuses failed 
     expect(replacement.stdout).toContain(`cargo:rerun-if-changed=${custom}`);
     expect(JSON.parse(readFileSync(vars.RC_FIXTURE_LOG, "utf8").slice(7))).toBe(custom);
     expect(readFileSync(custom)).toEqual(bytes);
+    const sdk = resolve(temp, "program-files/Windows Kits/10/bin/10.0.1.0/x64");
+    mkdirSync(sdk, { recursive: true });
+    copyFileSync(resolve(tools, "rc.exe"), resolve(sdk, "rc.exe"));
     const failed = runBuild("failed-resource", {
         ...vars,
+        "ProgramFiles(x86)": resolve(temp, "program-files"),
         SHALLOT_ICON_ICO: custom,
         RC_FIXTURE_STATUS: "2",
     });
     expect(failed.status).not.toBe(0);
     expect(failed.stderr).toContain("cannot compile Windows ICO resource");
     expect(failed.stdout).not.toContain("cargo:rustc-link-arg=");
-    const sdk = resolve(temp, "program-files/Windows Kits/10/bin/10.0.1.0/x64");
-    mkdirSync(sdk, { recursive: true });
-    copyFileSync(resolve(tools, "rc.exe"), resolve(sdk, "rc.exe"));
     const outside = { ...vars, PATH: resolve(temp, "no-tools") };
     const found = runBuild("sdk-resource", {
         ...outside,
