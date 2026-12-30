@@ -250,6 +250,7 @@ bun test ./src/standard/physics/solver/step.gold.node.ts ./diagnostics/box3d-par
 
 - A speed claim names its scene, thread count and phase before the A/B; only that phase's verdict decides it, and no difference is not equivalence
 - The final candidate of a code change runs once every row's set but the A/B, with every `diagnostics/box3d-parity` oracle that can fail on it: one whose sources, imports, corpus, kernel or pin it changes
+- A change to `unsafe` Rust also runs its crate's tests under AddressSanitizer, on Mac or Linux with a nightly toolchain: `RUSTFLAGS=-Zsanitizer=address cargo +nightly test -p shallot-physics --lib --tests --target <host triple>`, about 10 s. It reds an overrun or a use after free whose test still passes. Miri also sees memory freed with the wrong size, but takes minutes for the unit tests alone, so run it on named tests
 - A test requests the fewest solver threads it needs: the solver spins at its stage barriers, so oversubscribing the host makes it slower
 - Under Linux amd64 Rosetta, the checked kernel diverges at varying Geometric Mover steps on an unchanged tree; hosted `checked-kernel` is the authority for that check
 

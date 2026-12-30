@@ -336,6 +336,22 @@ mod tests {
     }
 
     #[test]
+    fn arena_blocks_are_zeroed_aligned_and_counted_with_their_padding() {
+        unsafe {
+            let mut worker = WorkerArena::new(40);
+            let mut arena = worker.arena;
+            assert_eq!(arena.span::<u8>(17), [0; 17]);
+            assert_eq!(arena.bump(8), arena.memory.add(32));
+            let mut padded = worker.arena;
+            padded.bump(17);
+            // 17 + 20 bytes fit the arena, but not from the next multiple of 16.
+            padded.bump(20);
+            assert_eq!((*padded.shared).overflow_bytes, 20);
+            worker.sync();
+        }
+    }
+
+    #[test]
     fn worker_arenas_do_not_share_watermarks_or_overflows() {
         unsafe {
             let mut a = WorkerArena::new(8);
