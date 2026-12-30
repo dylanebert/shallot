@@ -118,13 +118,20 @@ export class World {
     private _components = new Components(
         () => this._queries.restore(this._components, this._entities),
         (id, eid, present) => {
-            const component = this._storage.get(id)?.schema;
-            if (!component) return;
-            for (const table of this._tablesByComponent.get(id) ?? []) {
-                if (present) table.attachComponent(eid, component);
-                else table.detachComponent(eid, component);
+            const entry = this._storage.get(id);
+            if (!entry) return;
+            const component = entry.schema;
+            try {
+                for (const table of this._tablesByComponent.get(id) ?? []) {
+                    if (present) table.attachComponent(eid, component);
+                    else table.detachComponent(eid, component);
+                }
+                this.notifyMembership(component, eid, present);
+            } finally {
+                // The image holds no presentation fields, so nothing else clears a lost row.
+                if (!present && entry.presentation)
+                    for (const field of entry.fields.values()) field.clear(eid);
             }
-            this.notifyMembership(component, eid, present);
         },
         (id, eid) => this._queries.onComponentChanged(id, eid, this._components),
         (eid) => this._survivors.has(eid),

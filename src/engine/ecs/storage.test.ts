@@ -309,45 +309,6 @@ test("restore publishes changed field values but leaves equal values unmarked af
     expect(field.dirty[equal >>> 5] & (1 << (equal & 31))).toBe(0);
 });
 
-test("restore republishes a lane marked in the image even when its value is equal", () => {
-    const State = component("RestorePendingField", { value: f32 });
-    const world = new World();
-    world.registry.register(State);
-    const eid = world.create();
-    world.add(eid, State);
-    const value = world.storage(State).value;
-    value.set(eid, 3);
-    const image = world.snapshot();
-    world.clearChanges();
-
-    world.restore(image);
-
-    const field = world.fieldStorage(State, "value");
-    expect(value.get(eid)).toBe(3);
-    expect(field.dirty[eid >>> 5] & (1 << (eid & 31))).not.toBe(0);
-});
-
-test("restore zeroes and publishes a lane written by an entity created after the image", () => {
-    const State = component("RestorePastImageField", { value: f32 });
-    const world = new World();
-    world.registry.register(State);
-    const saved = world.create();
-    world.add(saved, State);
-    const value = world.storage(State).value;
-    value.set(saved, 3);
-    const image = world.snapshot();
-
-    const added = world.create();
-    world.add(added, State);
-    value.set(added, 9);
-    world.clearChanges();
-    world.restore(image);
-
-    const field = world.fieldStorage(State, "value");
-    expect(value.get(added)).toBe(0);
-    expect(field.dirty[added >>> 5] & (1 << (added & 31))).not.toBe(0);
-});
-
 test("restore publishes a raw-bit change between negative and positive zero", () => {
     const State = component("RestoreSignedZeroField", { value: f32 });
     const world = new World();

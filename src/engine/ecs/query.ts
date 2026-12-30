@@ -183,19 +183,14 @@ export class RegisteredQuery implements Iterable<number> {
         this._dirty = true;
     }
 
-    /** @internal Rebuild retained queries from restored membership, not historical order. */
-    restore(members: readonly number[]): void {
-        this._order.dense.length = 0;
-        this._sparse.length = 0;
-        this._sorted = 0;
-        this._tombstones = 0;
-        for (const eid of members) this.add(eid);
-        this._dirty = true;
-    }
-
-    /** @internal Whether an iterator is currently borrowing this query's order. */
-    hasActiveIterators(): boolean {
-        return this._order.active !== 0;
+    /** @internal Drop members that are no longer alive or no longer match, then add every other match, so an open iteration keeps its place. */
+    restore(components: Components, entities: Entities): void {
+        for (const eid of this._order.dense)
+            if (eid && !(entities.exists(eid) && this.matches(eid, components))) this.remove(eid);
+        for (let i = 0; i < entities.count; i++) {
+            const eid = entities.dense[i];
+            if (this.matches(eid, components)) this.add(eid);
+        }
     }
 
     [Symbol.iterator](): Iterator<number> {
@@ -301,18 +296,9 @@ export class Queries {
         for (let i = 0; i < this._all.length; i++) this._all[i].remove(eid);
     }
 
-    /** @internal Refilter queries without required or `or` terms because restore also changes which entities are alive, and queries with an active iteration, whose order the changed-bit pass cannot rebuild. */
+    /** @internal Component changes maintain every other query; these also follow which entities are alive. */
     restore(components: Components, entities: Entities): void {
-        let alive: readonly number[] | undefined;
-        for (const query of this._all) {
-            if (
-                (query.required.length !== 0 || query.orGroups.length !== 0) &&
-                !query.hasActiveIterators()
-            )
-                continue;
-            alive ??= entities.all();
-            query.restore(alive.filter((eid) => query.matches(eid, components)));
-        }
+        for (const query of this._unbounded) query.restore(components, entities);
     }
 
     clear(): void {

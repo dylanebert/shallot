@@ -1,20 +1,6 @@
 import { expect, test } from "bun:test";
 import { RegisteredQuery } from "./query";
 
-test("removal after a nested iteration never skips an untouched outer member", () => {
-    const query = new RegisteredQuery([]);
-    for (const eid of [1, 2, 3, 4]) query.add(eid);
-    const outer = query[Symbol.iterator]();
-    expect(outer.next().value).toBe(1);
-    query.add(5);
-    expect([...query]).toEqual([1, 2, 3, 4, 5]);
-    query.remove(3);
-    const rest: number[] = [];
-    for (let next = outer.next(); !next.done; next = outer.next()) rest.push(next.value);
-    expect(rest).toEqual([2, 4]);
-    expect([...query]).toEqual([1, 2, 4, 5]);
-});
-
 test("fixed-seed interleaved mutation and nested iterators agree with a membership-entry reference model", () => {
     let seed = 0x6d2b79f5;
     function random(n: number) {

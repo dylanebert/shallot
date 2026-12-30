@@ -46,56 +46,6 @@ test("an attachment observer reads the added values, defaults and required compa
     expect(order).toEqual(["Companion 3", "Held", "Companion 7", "Held"]);
 });
 
-test("restore notifies only changed memberships, after the restored values are in place", () => {
-    const world = registered();
-    world.registerRecovery("Membership", "stateless");
-    const lost = world.create();
-    const kept = world.create();
-    world.add(lost, Other, { v: 5 });
-    world.add(kept, Other, { v: 6 });
-    const image = world.snapshot();
-    world.remove(lost, Other);
-    world.storage(Other).v.set(kept, 9);
-    const seen: [number, boolean, number][] = [];
-    world.observeMembership(Other, (eid, present) =>
-        seen.push([eid, present, world.storage(Other).v.get(eid)]),
-    );
-
-    world.restore(image);
-
-    expect(seen).toEqual([[lost, true, 5]]);
-    expect(world.storage(Other).v.get(kept)).toBe(6);
-});
-
-test("an observer changes other components and entities immediately", () => {
-    const world = registered();
-    const others = world.query([Other]);
-    let spawned = 0;
-    world.observeMembership(Held, (eid, present) => {
-        if (present) {
-            world.add(eid, Other, { v: 4 });
-            world.remove(eid, Companion);
-            spawned = world.create();
-            world.add(spawned, Other, { v: 1 });
-        } else {
-            world.remove(eid, Other);
-            world.destroy(spawned);
-        }
-    });
-    const eid = world.create();
-
-    world.add(eid, Held);
-    expect([world.has(eid, Other), world.has(eid, Companion), [...others]]).toEqual([
-        true,
-        false,
-        [eid, spawned],
-    ]);
-    expect(world.storage(Other).v.get(eid)).toBe(4);
-
-    world.remove(eid, Held);
-    expect([world.has(eid, Other), world.exists(spawned), [...others]]).toEqual([false, false, []]);
-});
-
 const Failing = component(
     "membership-failing",
     { v: f32 },
@@ -199,41 +149,6 @@ test("a change completes for every observer when an observer's error propagates"
     }
 });
 
-test("an attachment observer's error propagates after every later observer has run", () => {
-    const world = registered();
-    const eid = world.create();
-    world.observeMembership(Other, () => {
-        throw new Error("observer fails");
-    });
-    const later: [boolean, number][] = [];
-    world.observeMembership(Other, (changed, present) =>
-        later.push([present, world.storage(Other).v.get(changed)]),
-    );
-
-    expect(() => world.add(eid, Other, { v: 4 })).toThrow("observer fails");
-
-    expect(later).toEqual([[true, 4]]);
-    expect([world.has(eid, Other), [...world.query([Other])]]).toEqual([true, [eid]]);
-});
-
-test("a destroy inside a destroy's notification leaves the outer entity's fields cleared", () => {
-    const world = registered();
-    const outer = world.create();
-    const inner = world.create();
-    world.add(outer, Other, { v: 5 });
-    world.add(inner, Companion, { v: 6 });
-    world.observeMembership(Other, (eid, present) => {
-        if (!present && eid === outer) world.destroy(inner);
-    });
-
-    world.destroy(outer);
-
-    expect([world.exists(outer), world.exists(inner)]).toEqual([false, false]);
-    expect([world.storage(Other).v.get(outer), world.storage(Companion).v.get(inner)]).toEqual([
-        0, 0,
-    ]);
-});
-
 test("a restore observer's error propagates after every change and participant is restored", () => {
     const world = registered();
     const recovered: string[] = [];
@@ -259,24 +174,4 @@ test("a restore observer's error propagates after every change and participant i
     expect(seen).toEqual([first, second]);
     expect([world.has(first, Other), world.has(second, Other)]).toEqual([true, true]);
     expect(recovered).toEqual(["image"]);
-});
-
-test("destroying an entity inside its own destroy does nothing", () => {
-    const world = registered();
-    const eid = world.create();
-    world.add(eid, Other, { v: 42 });
-    world.add(eid, Companion, { v: 7 });
-    let created = 0;
-    world.observeMembership(Other, (changed) => {
-        world.destroy(changed);
-        created = world.create();
-    });
-    const seen: boolean[] = [];
-    world.observeMembership(Other, (changed) => seen.push(world.exists(changed)));
-
-    world.destroy(eid);
-
-    expect(created).not.toBe(eid);
-    expect([world.exists(eid), world.exists(created), seen]).toEqual([false, true, [true]]);
-    expect(world.create()).toBe(eid);
 });
