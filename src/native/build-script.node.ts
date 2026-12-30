@@ -1,6 +1,13 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+    copyFileSync,
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { TIMEOUT } from "@dylanebert/shallot/testing";
@@ -146,8 +153,24 @@ test("Windows resource selection uses an absolute owner path and refuses failed 
         RC_FIXTURE_STATUS: "2",
     });
     expect(failed.status).not.toBe(0);
-    expect(failed.stderr).toContain("cannot compile requested Windows ICO resource");
+    expect(failed.stderr).toContain("cannot compile Windows ICO resource");
     expect(failed.stdout).not.toContain("cargo:rustc-link-arg=");
+    const sdk = resolve(temp, "program-files/Windows Kits/10/bin/10.0.1.0/x64");
+    mkdirSync(sdk, { recursive: true });
+    copyFileSync(resolve(tools, "rc.exe"), resolve(sdk, "rc.exe"));
+    const outside = { ...vars, PATH: resolve(temp, "no-tools") };
+    const found = runBuild("sdk-resource", {
+        ...outside,
+        "ProgramFiles(x86)": resolve(temp, "program-files"),
+    });
+    expect(found.status, found.stderr).toBe(0);
+    expect(found.stdout).toContain("cargo:rustc-link-arg=");
+    const absent = runBuild("absent-compiler", {
+        ...outside,
+        "ProgramFiles(x86)": resolve(temp, "no-tools"),
+    });
+    expect(absent.status).not.toBe(0);
+    expect(absent.stderr).toContain("install the Windows SDK");
     writeFileSync(custom, "invalid ICO");
     const invalid = runBuild("invalid-resource", { ...vars, SHALLOT_ICON_ICO: custom });
     expect(invalid.status).not.toBe(0);

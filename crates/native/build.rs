@@ -16,11 +16,9 @@ fn main() {
     let manifest = std::env::var("CARGO_MANIFEST_DIR").unwrap();
     let out = std::env::var("OUT_DIR").unwrap();
     println!("cargo:rerun-if-env-changed=SHALLOT_ICON_ICO");
-    let custom = std::env::var("SHALLOT_ICON_ICO")
+    let icon = std::env::var("SHALLOT_ICON_ICO")
         .ok()
-        .filter(|path| !path.is_empty());
-    let icon = custom
-        .as_ref()
+        .filter(|path| !path.is_empty())
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(&manifest).join("icon.ico"));
     assert!(
@@ -41,18 +39,28 @@ fn main() {
     )
     .unwrap();
 
-    // An explicit replacement must never silently compile as the default; the RC stays in OUT_DIR
-    // and names the invocation-owned ICO.
     let res = format!("{out}/icon.res");
-    if try_run("rc.exe", &["/nologo", "/I", &manifest, "/fo", &res, &rc]) {
-        println!("cargo:rustc-link-arg={res}");
-        return;
-    }
-    assert!(custom.is_none(), "cannot compile requested Windows ICO resource {}: rc.exe failed or is unavailable; install the Windows resource toolchain", icon.display());
-    println!("cargo:warning=no resource compiler (rc.exe) found — building without an exe icon");
+    assert!(
+        try_run("rc.exe".as_ref(), &["/nologo", "/I", &manifest, "/fo", &res, &rc])
+            || sdk_rc().is_some_and(|path| try_run(&path, &["/nologo", "/I", &manifest, "/fo", &res, &rc])),
+        "cannot compile Windows ICO resource {}: rc.exe failed or is unavailable; install the Windows SDK",
+        icon.display()
+    );
+    println!("cargo:rustc-link-arg={res}");
 }
 
-fn try_run(prog: &str, args: &[&str]) -> bool {
+/// The newest Windows SDK's rc.exe. Only a Developer shell puts it on PATH.
+fn sdk_rc() -> Option<PathBuf> {
+    let kits = PathBuf::from(std::env::var_os("ProgramFiles(x86)")?).join("Windows Kits/10/bin");
+    std::fs::read_dir(kits)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path().join("x64/rc.exe"))
+        .filter(|path| path.is_file())
+        .max()
+}
+
+fn try_run(prog: &Path, args: &[&str]) -> bool {
     matches!(Command::new(prog).args(args).status(), Ok(s) if s.success())
 }
 
