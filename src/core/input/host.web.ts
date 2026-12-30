@@ -181,7 +181,8 @@ function createHandlers(a: BrowserAdapter, d: DeviceRecord, world: World): void 
     const { document, window } = a.host;
     a.pointerHover = (e) => {
         const target = e.target as HTMLCanvasElement;
-        if (!a.canvases.has(target)) return;
+        // A touch drives the pointer only through the producers, and only the first one held does.
+        if (e.pointerType === "touch" || !a.canvases.has(target)) return;
         canvasPosition(world, a, target, e);
     };
     a.pointerEnter = a.pointerHover;
@@ -261,6 +262,7 @@ function createHandlers(a: BrowserAdapter, d: DeviceRecord, world: World): void 
             ownLock(a, element);
             a.lockCanvas = element;
             pointerLockChanged(world, true);
+            if (!d.enabled) return;
             // Engagement restores held levels, not the press that requested the lock.
             d.pointer.left = (a.mouseButtons & 1) !== 0;
             d.pointer.right = (a.mouseButtons & 2) !== 0;
@@ -303,7 +305,7 @@ function createHandlers(a: BrowserAdapter, d: DeviceRecord, world: World): void 
         a.lastPointerY = e.clientY;
     };
     a.pointerUp = (e) => {
-        if (d.touchPoints.has(e.pointerId)) {
+        if (e.pointerType === "touch") {
             const at = touchPosition(a, e.target, e);
             setTouchPoint(world, d, e.pointerId, at.x, at.y, false);
             followTouch(a, d, e.pointerId);
@@ -319,7 +321,7 @@ function createHandlers(a: BrowserAdapter, d: DeviceRecord, world: World): void 
         releaseCapture(a);
     };
     a.pointerCancel = (e) => {
-        if (d.touchPoints.has(e.pointerId)) {
+        if (e.pointerType === "touch") {
             cancelTouch(world, e.pointerId);
             followTouch(a, d, e.pointerId);
             return;
@@ -330,7 +332,9 @@ function createHandlers(a: BrowserAdapter, d: DeviceRecord, world: World): void 
         releaseCapture(a);
     };
     a.pointerMove = (e) => {
-        if (d.touchPoints.has(e.pointerId)) {
+        if (e.pointerType === "touch") {
+            // A finger outlives the touch that a blur or a suspension ended.
+            if (!d.touchPoints.has(e.pointerId)) return;
             const at = touchPosition(a, e.target, e);
             setTouchPoint(world, d, e.pointerId, at.x, at.y);
             if (e.pointerId === a.activePointerId) e.preventDefault();

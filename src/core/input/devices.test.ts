@@ -444,6 +444,18 @@ test("the production browser adapter carries focus, pointer, touch and visibilit
         fixture.document.emit("visibilitychange");
         if (input.keys.held.has("KeyW") || Number(input.touch.count) !== 0 || input.pointer.left)
             throw new Error("visibility did not release captured input");
+        focusCanvas(world, 0);
+        fixture.window.emit("keydown", { code: "KeyW" });
+        expect(input.keys.held.has("KeyW")).toBe(true);
+        fixture.window.emit("blur");
+        expect(input.keys.held.size).toBe(0);
+        // Without these the page scrolls, zooms or opens a menu under the game.
+        expect(fixture.canvas.style.touchAction).toBe("none");
+        for (const type of ["wheel", "contextmenu"]) {
+            let prevented = false;
+            fixture.emitCanvas(type, { deltaY: 0, preventDefault: () => (prevented = true) });
+            expect({ type, prevented }).toEqual({ type, prevented: true });
+        }
         world.dispose();
         if (
             fixture.listenerCount() !== 0 ||
@@ -918,6 +930,27 @@ test("composing the browser input producer without host globals preserves the pl
         restoreWindow();
         restoreDocument();
     }
+});
+
+test("a draw system reads the frame's edges and deltas before they clear", () => {
+    const world = inputState();
+    const seen: number[][] = [];
+    world.addSystem({
+        group: "draw",
+        update(s: World) {
+            const { keys, pointer } = s.resource(Devices);
+            seen.push([keys.pressed.size, pointer.scroll]);
+        },
+    });
+    pressKey(world, "KeyW");
+    pointerWheel(world, 7);
+    world.step(0);
+    world.step(0);
+    expect(seen).toEqual([
+        [1, 7],
+        [0, 0],
+    ]);
+    world.dispose();
 });
 
 test("key press, pointer, wheel and touch facts reach the frame's readers, and a release edge follows", () => {
@@ -1612,5 +1645,137 @@ test("pointer capture is released once every chorded button is up", () => {
         expect(fixture.captured()).toBeNull();
     } finally {
         world.dispose();
+    }
+});
+
+test("mouse movement reaches pointer deltas only while locked and leaves the position", () => {
+    const f = declaredHost();
+    const world = browserInputStateWith(f.host);
+    world.step(0);
+    const { pointer } = world.resource(Devices);
+    f.document.emit("mousemove", { movementX: 3, movementY: 2 });
+    expect([pointer.deltaX, pointer.deltaY]).toEqual([0, 0]);
+    requestPointerLock(world);
+    f.emitLockChange();
+    f.document.emit("mousemove", { movementX: 3, movementY: 2 });
+    f.document.emit("mousemove", { movementX: 4, movementY: -1 });
+    expect([pointer.x, pointer.y, pointer.deltaX, pointer.deltaY]).toEqual([0, 0, 7, 1]);
+});
+
+test("a refused pointer lock records its reason and leaves the canvas free for the next request", async () => {
+    const f = declaredHost({ pendingLock: true });
+    const world = browserInputStateWith(f.host);
+    world.step(0);
+    const { lock } = world.resource(Devices).pointer;
+    requestPointerLock(world);
+    f.rejectLock(new Error("user gesture needed"));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(lock).toEqual({ status: "refused", refusal: "user gesture needed" });
+    f.document.emit("pointerlockerror");
+    expect(lock.refusal).toBe("user gesture needed");
+    requestPointerLock(world);
+    f.emitLockChange();
+    expect(lock).toEqual({ status: "locked", refusal: null });
+    f.exitLock();
+    // A browser whose request returns no promise reports a refusal by the event alone.
+    requestPointerLock(world);
+    f.document.emit("pointerlockerror");
+    expect(lock).toEqual({ status: "refused", refusal: "the browser rejected pointer lock" });
+});
+
+/** Deterministic draws for generated input orders; `seed` names a failure. */
+function draws(seed: number) {
+    let state = seed;
+    return (n: number) => {
+        state = (state + 0x6d2b79f5) | 0;
+        let t = Math.imul(state ^ (state >>> 15), 1 | state);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) % n;
+    };
+}
+
+test("every browser order of mouse, fingers, blur, suspension and lock leaves only physically held levels", () => {
+    for (let seed = 1; seed <= 300; seed++) {
+        const draw = draws(seed);
+        const fixture = declaredHost();
+        const world = browserInputStateWith(fixture.host);
+        world.step(0);
+        const d = world.resource(Devices);
+        const log: string[] = [];
+        const fingers = new Set<number>();
+        let mouse = 0;
+        const send = (
+            type: string,
+            pointerType: string,
+            pointerId: number,
+            x: number,
+            buttons: number,
+        ) => {
+            const event = {
+                target: fixture.canvas,
+                pointerId,
+                pointerType,
+                button: 0,
+                buttons,
+                clientX: x,
+                clientY: 70,
+                preventDefault() {},
+            };
+            // The canvas hears an event before it bubbles to the window.
+            fixture.emitCanvas(type, event);
+            fixture.window.emit(type === "pointerdown" ? "ignored" : type, event);
+        };
+        requirePointerLock(world, seed % 2 === 0);
+        for (let i = 0; i < 30; i++) {
+            const id = 2 + draw(3);
+            const x = 20 + draw(100);
+            const op = draw(12);
+            const was = d.pointer.x;
+            const moved = d.pointer.motion.length;
+            const drives = d.touch.held.keys().next().value === id;
+            const count = d.touch.count;
+            log.push(`${op}:${id},${x}`);
+            if (op === 0 && mouse === 0 && fingers.size === 0)
+                send("pointerdown", "mouse", 1, x, (mouse = 1 << draw(3)));
+            else if (op === 1 && mouse) send("pointermove", "mouse", 1, x, mouse);
+            else if (op === 2 && mouse) send("pointerup", "mouse", 1, x, (mouse = 0));
+            else if (op === 3 && !mouse && !fingers.has(id)) {
+                fingers.add(id);
+                send("pointerdown", "touch", id, x, 1);
+            } else if (op === 4 && fingers.has(id)) send("pointermove", "touch", id, x, 1);
+            else if (op === 5 && fingers.delete(id)) send("pointerup", "touch", id, x, 0);
+            else if (op === 6 && fingers.delete(id)) send("pointercancel", "touch", id, x, 0);
+            else if (op === 7) fixture.window.emit("blur");
+            else if (op === 8) setInputEnabled(world, !d.enabled);
+            else if (op === 9) {
+                if (d.pointer.lock.status === "locked") fixture.exitLock();
+                else requestPointerLock(world);
+            } else if (op === 10) world.step(0);
+            else if (op === 11) fixture.emitLockChange();
+            const { pointer, touch } = d;
+            const fail = (what: string) => {
+                throw new Error(`seed ${seed}: ${what} after ${log.join(" ")}`);
+            };
+            const levels =
+                Number(pointer.left) | (Number(pointer.right) << 1) | (Number(pointer.middle) << 2);
+            if (levels & ~(mouse | (touch.count === 1 ? 1 : 0)))
+                fail("a button no one holds is down");
+            if (!d.enabled && (levels || touch.count)) fail("a suspended World reads input");
+            if (d.requireLock && pointer.lock.status !== "locked" && levels)
+                fail("a button crossed the lock gate");
+            if (op >= 4 && op <= 6 && !drives && pointer.x !== was)
+                fail("a finger that does not drive the pointer moved it");
+            if (op === 4 && drives && pointer.x !== x - 10)
+                fail("the finger that drives the pointer did not move it");
+            if (op !== 3 && touch.count > count) fail("a finger landed without a press");
+            if (op >= 3 && op <= 6 && pointer.motion.length > moved)
+                fail("a finger recorded mouse motion");
+            if (!mouse && !fingers.size && fixture.captured() !== null)
+                fail("capture outlived every pointer");
+        }
+        world.dispose();
+        if (fixture.listenerCount() || fixture.lock.element || fixture.captured() !== null)
+            throw new Error(`seed ${seed}: disposal left an effect`);
     }
 });
