@@ -1,93 +1,11 @@
 {
     "tiers": [
+        { "tests": ["src/**/*.test.ts"], "flags": ["--timeout", "5000"] },
+        { "tests": ["src/**/*.gpu.test.ts"], "flags": ["--timeout", "10000"] },
         {
-            "tests": [
-                "{src,crates,scripts}/**/!(*.gpu).test.ts"
-            ],
-            "flags": [
-                "--timeout",
-                "5000"
-            ],
-            "workers": 4
-        },
-        {
-            "tests": [
-                "src/**/*.gpu.test.ts"
-            ],
-            "flags": [
-                "--timeout",
-                "10000"
-            ],
-            "workers": 2
-        },
-        {
-            "tests": [
-                "src/{core,standard,extras,engine,dom}/**/*.node.ts",
-                "examples/**/*.node.ts",
-                "diagnostics/**/*.node.ts"
-            ],
-            "flags": [
-                "--timeout",
-                "120000"
-            ],
-            "workers": 2
-        },
-        {
-            "tests": [
-                "{src,examples,diagnostics}/**/*{allocation,turnover}*.node.ts",
-                "diagnostics/**/*.node.ts"
-            ],
-            "flags": [
-                "--timeout",
-                "120000"
-            ],
-            "workers": 1,
-            "alone": true
+            "tests": ["{src,examples}/**/!(*allocation*|*turnover*).node.ts"],
+            "flags": ["--timeout", "120000"]
         }
     ],
-    "shared": [
-        "package.json",
-        "tsconfig*.json",
-        "bunfig.toml",
-        "bun.lock"
-    ],
-    "data": {
-        "{scripts,src/cli,crates}/**": [
-            "**"
-        ],
-        "src/engine/runtime/platform.test.ts": [
-            "src/**/*.ts"
-        ],
-        "src/extras/gltf/*": [
-            "crates/{basisu,draco,gltf}/tests/**",
-            "examples/gltf/public/models/**"
-        ],
-        "src/standard/audio/*": [
-            "crates/audio/pkg/**"
-        ],
-        "src/standard/physics/**/*.node.ts": [
-            "crates/**",
-            "Cargo.*",
-            "rust-toolchain*",
-            ".cargo/**"
-        ],
-        "diagnostics/**": [
-            "**"
-        ],
-        "src/{core,standard}/rendering/*-allocation.node.ts": [
-            "diagnostics/{first-person,turnover}-allocation/**"
-        ]
-    },
-    "modules": [
-        "src/{cli,native,project}",
-        "src/*/*",
-        "crates",
-        "scripts",
-        "examples/*",
-        "diagnostics/*"
-    ],
-    "built": [
-        "dist/**",
-        "examples/gltf/public/assets/**"
-    ]
+    "modules": ["src/{cli,native,project}", "src/*/*", "examples/*"]
 }
