@@ -62,7 +62,7 @@ bun run format                  # biome
 ## Making a change
 
 - Iterate on selected files or subjects on this host. Run `scripts/lavapipe.sh` where a rule or a failure names it
-- [AGENTS.md](AGENTS.md) owns the pre-land check, run once before landing
+- [AGENTS.md](AGENTS.md) owns the pre-land check, run once before landing. Its cheap tier runs at `CEILING.cheap`, so a busy host cannot fail it; `bun run test` holds the speed budget
 - Existing import debts leave with their migrations; no new exception becomes a todo
 
 ### Using the package locally
