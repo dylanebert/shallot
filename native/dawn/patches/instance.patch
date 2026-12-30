@@ -1,0 +1,332 @@
+The addon chooses the instance behind a GPU, so the binding can sit on dawn::native or on the wire.
+
+- GPU and AsyncRunner created and polled a dawn::native::Instance, which the wire's client does not
+  have. They now hold the wgpu::Instance that src/Mode.cpp creates, and Mode.cpp sets the procs.
+- AsyncRunner held the instance by raw pointer while adapters, devices and buffers kept the runner,
+  so a poll after the GPU object was collected read a freed instance and crashed.
+- requestAdapter enumerated native adapters. It now asks the instance, which the wire carries. The
+  `adapter` flag, a filter over that list, goes with it.
+- An empty toggles descriptor is left off, because the wire rejects the structure.
+- Module.cpp exports `testing`, which reaches the native device through GPUDevice.
+
+diff --git a/src/dawn/node/Module.cpp b/src/dawn/node/Module.cpp
+index cb70833c7..625f4429e 100644
+--- a/src/dawn/node/Module.cpp
++++ b/src/dawn/node/Module.cpp
+@@ -31,7 +31,8 @@
+ #include <utility>
+ #include <vector>
+ 
+-#include "dawn/dawn_proc.h"
++#include "Mode.h"
++#include "Testing.h"
+ #include "src/dawn/node/binding/Flags.h"
+ #include "src/dawn/node/binding/GPU.h"
+ 
+@@ -67,8 +68,13 @@ Napi::Value CreateGPU(const Napi::CallbackInfo& info) {
+         flags.Set(arg.substr(0, sep_index), arg.substr(sep_index + 1));
+     }
+ 
++    wgpu::Instance instance = shallot::CreateInstance(env, flags);
++    if (instance == nullptr) {
++        return env.Undefined();
++    }
++
+     // Construct a wgpu::interop::GPU interface, implemented by wgpu::bindings::GPU.
+-    return wgpu::interop::GPU::Create<wgpu::binding::GPU>(env, std::move(flags));
++    return wgpu::interop::GPU::Create<wgpu::binding::GPU>(env, std::move(flags), instance);
+ }
+ 
+ #ifdef DAWN_EMIT_COVERAGE
+@@ -103,15 +109,14 @@ struct Coverage {
+ // types into the global object, and adding the 'create' function on the exported
+ // object.
+ NAPI_MODULE_EXPORT Napi::Object Initialize(Napi::Env env, Napi::Object exports) {
+-    // Set all the Dawn procedure function pointers.
+-    dawnProcSetProcs(&dawn::native::GetProcs());
+-
+     // Register all the interop types
+     exports.Set(Napi::String::New(env, "globals"), wgpu::interop::Initialize(env));
+ 
+     // Export function that creates and returns the wgpu::interop::GPU interface
+     exports.Set(Napi::String::New(env, "create"), Napi::Function::New<CreateGPU>(env));
+ 
++    exports.Set(Napi::String::New(env, "testing"), shallot::CreateTesting(env));
++
+ #ifdef DAWN_EMIT_COVERAGE
+     Coverage* coverage = new Coverage();
+     auto coverage_provider = Napi::Object::New(env);
+diff --git a/src/dawn/node/binding/AsyncRunner.cpp b/src/dawn/node/binding/AsyncRunner.cpp
+index 9c16028b5..3ddd30dd9 100644
+--- a/src/dawn/node/binding/AsyncRunner.cpp
++++ b/src/dawn/node/binding/AsyncRunner.cpp
+@@ -29,17 +29,18 @@
+ 
+ #include <cassert>
+ #include <limits>
++#include <utility>
+ 
+ namespace wgpu::binding {
+ 
+ // static
+-std::shared_ptr<AsyncRunner> AsyncRunner::Create(dawn::native::Instance* instance) {
+-    auto runner = std::make_shared<AsyncRunner>(instance);
++std::shared_ptr<AsyncRunner> AsyncRunner::Create(wgpu::Instance instance) {
++    auto runner = std::make_shared<AsyncRunner>(std::move(instance));
+     runner->weak_this_ = runner;
+     return runner;
+ }
+ 
+-AsyncRunner::AsyncRunner(dawn::native::Instance* instance) : instance_(instance) {}
++AsyncRunner::AsyncRunner(wgpu::Instance instance) : instance_(std::move(instance)) {}
+ 
+ void AsyncRunner::Begin(Napi::Env env) {
+     assert(tasks_waiting_ != std::numeric_limits<decltype(tasks_waiting_)>::max());
+@@ -78,7 +79,7 @@ void AsyncRunner::ScheduleProcessEvents(Napi::Env env) {
+                                     }
+ 
+                                     self->process_events_queued_ = false;
+-                                    wgpuInstanceProcessEvents(self->instance_->Get());
++                                    self->instance_.ProcessEvents();
+                                     self->ScheduleProcessEvents(env);
+                                 }),
+         });
+diff --git a/src/dawn/node/binding/AsyncRunner.h b/src/dawn/node/binding/AsyncRunner.h
+index 2fe3563f3..3967217e9 100644
+--- a/src/dawn/node/binding/AsyncRunner.h
++++ b/src/dawn/node/binding/AsyncRunner.h
+@@ -34,7 +34,6 @@
+ #include <memory>
+ #include <utility>
+ 
+-#include "dawn/native/DawnNative.h"
+ #include "src/dawn/node/interop/Core.h"
+ #include "src/dawn/node/interop/NodeAPI.h"
+ 
+@@ -45,7 +44,7 @@ namespace wgpu::binding {
+ class AsyncRunner {
+   public:
+     // Creates an AsyncRunner to use to process events on the instance.
+-    static std::shared_ptr<AsyncRunner> Create(dawn::native::Instance* instance);
++    static std::shared_ptr<AsyncRunner> Create(wgpu::Instance instance);
+ 
+     // Begin() should be called when a new asynchronous task is started.
+     // If the number of executing asynchronous tasks transitions from 0 to 1, then a function
+@@ -65,13 +64,13 @@ class AsyncRunner {
+     void Reject(Napi::Env env, interop::Promise<void> promise, Napi::Error error);
+ 
+     // Use AsyncRunner::Create instead of this constructor.
+-    explicit AsyncRunner(dawn::native::Instance* instance);
++    explicit AsyncRunner(wgpu::Instance instance);
+ 
+   private:
+     void ScheduleProcessEvents(Napi::Env env);
+ 
+     std::weak_ptr<AsyncRunner> weak_this_;
+-    const dawn::native::Instance* const instance_;
++    const wgpu::Instance instance_;
+     uint64_t tasks_waiting_ = 0;
+     bool process_events_queued_ = false;
+ };
+diff --git a/src/dawn/node/binding/GPU.cpp b/src/dawn/node/binding/GPU.cpp
+index 6c5ae4561..2dbe0a556 100644
+--- a/src/dawn/node/binding/GPU.cpp
++++ b/src/dawn/node/binding/GPU.cpp
+@@ -92,15 +92,6 @@ std::optional<wgpu::BackendType> ParseBackend(std::string_view name) {
+     return std::nullopt;
+ }
+ 
+-const char* BackendName(wgpu::BackendType backend) {
+-    for (auto& info : kBackends) {
+-        if (info.backend == backend) {
+-            return info.name;
+-        }
+-    }
+-    return "<unknown>";
+-}
+-
+ }  // namespace
+ 
+ namespace wgpu::binding {
+@@ -108,29 +99,18 @@ namespace wgpu::binding {
+ ////////////////////////////////////////////////////////////////////////////////
+ // wgpu::bindings::GPU
+ ////////////////////////////////////////////////////////////////////////////////
+-GPU::GPU(Flags flags) : flags_(std::move(flags)) {
+-    // Set up the chained descriptor for the various instance extensions.
+-    dawn::native::DawnInstanceDescriptor dawnDesc;
+-    if (auto validate = flags_.Get("validate"); validate == "1" || validate == "true") {
+-        dawnDesc.backendValidationLevel = dawn::native::BackendValidationLevel::Full;
+-    }
+-
+-    TogglesLoader togglesLoader(flags_);
+-    DawnTogglesDescriptor togglesDesc = togglesLoader.GetDescriptor();
+-    togglesDesc.nextInChain = &dawnDesc;
+-
+-    wgpu::InstanceDescriptor desc;
+-    desc.nextInChain = &togglesDesc;
+-    instance_ = std::make_unique<dawn::native::Instance>(
+-        reinterpret_cast<const WGPUInstanceDescriptor*>(&desc));
+-    async_ = AsyncRunner::Create(instance_.get());
+-}
++GPU::GPU(Flags flags, wgpu::Instance instance)
++    : flags_(std::move(flags)),
++      instance_(std::move(instance)),
++      async_(AsyncRunner::Create(instance_)) {}
+ 
+ interop::Promise<std::optional<interop::Interface<interop::GPUAdapter>>> GPU::requestAdapter(
+     Napi::Env env,
+     interop::GPURequestAdapterOptions options) {
+-    auto promise =
+-        interop::Promise<std::optional<interop::Interface<interop::GPUAdapter>>>(env, PROMISE_INFO);
++    auto ctx =
++        std::make_unique<AsyncContext<std::optional<interop::Interface<interop::GPUAdapter>>>>(
++            env, PROMISE_INFO, async_);
++    auto promise = ctx->promise;
+ 
+     RequestAdapterOptions nativeOptions;
+     nativeOptions.forceFallbackAdapter = options.forceFallbackAdapter;
+@@ -201,73 +181,27 @@ interop::Promise<std::optional<interop::Interface<interop::GPUAdapter>>> GPU::re
+     // Propagate toggles.
+     TogglesLoader togglesLoader(flags_);
+     DawnTogglesDescriptor togglesDescriptor = togglesLoader.GetDescriptor();
+-    nativeOptions.nextInChain = &togglesDescriptor;
+-
+-    auto nativeAdapters = instance_->EnumerateAdapters(&nativeOptions);
+-    if (nativeAdapters.empty()) {
+-        promise.Resolve({});
+-        return promise;
+-    }
+-
+-    std::vector<wgpu::Adapter> adapters(nativeAdapters.size());
+-    for (uint32_t i = 0; i < nativeAdapters.size(); ++i) {
+-        adapters[i] = wgpu::Adapter(nativeAdapters[i].Get());
+-    }
+-
+-    // Check for specific adapter device name.
+-    // This was AdapterProperties.name, now it is AdapterInfo.device.
+-    std::string deviceName;
+-    if (auto f = flags_.Get("adapter")) {
+-        deviceName = *f;
+-    }
+-
+-    wgpu::Adapter* adapter = nullptr;
+-    wgpu::AdapterInfo adapterInfo;
+-    for (auto& a : adapters) {
+-        a.GetInfo(&adapterInfo);
+-
+-        if (!deviceName.empty() &&
+-            std::string_view(adapterInfo.device).find(deviceName) == std::string::npos) {
+-            continue;
+-        }
+-
+-        adapter = &a;
+-        break;
++    // The wire carries no toggles, so an empty descriptor stays off the chain.
++    if (togglesDescriptor.enabledToggleCount + togglesDescriptor.disabledToggleCount > 0) {
++        nativeOptions.nextInChain = &togglesDescriptor;
+     }
+ 
+-    if (!adapter) {
+-        std::stringstream msg;
+-        if (!forceBackend.empty() || deviceName.empty()) {
+-            msg << "no adapter ";
+-            if (!forceBackend.empty()) {
+-                msg << "with backend '" << forceBackend << "'";
+-                if (!deviceName.empty()) {
+-                    msg << " and name '" << deviceName << "'";
+-                }
+-            } else {
+-                msg << " with name '" << deviceName << "'";
++    instance_.RequestAdapter(
++        &nativeOptions, wgpu::CallbackMode::AllowSpontaneous,
++        [ctx = std::move(ctx), flags = flags_, async = async_](
++            wgpu::RequestAdapterStatus status, wgpu::Adapter adapter, wgpu::StringView) {
++            if (status != wgpu::RequestAdapterStatus::Success) {
++                ctx->promise.Resolve({});
++                return;
+             }
+-            msg << " found";
+-        } else {
+-            msg << "no suitable backends found";
+-        }
+-        msg << "\nAvailable adapters:";
+-        for (auto& a : adapters) {
+-            wgpu::AdapterInfo info;
+-            a.GetInfo(&info);
+-            msg << "\n * backend: '" << BackendName(info.backendType) << "', name: '" << info.device
+-                << "'";
+-        }
+-        promise.Reject(msg.str());
+-        return promise;
+-    }
+-
+-    if (flags_.Get("verbose")) {
+-        std::cout << "using GPU adapter: " << adapterInfo.device << "\n";
+-    }
+-
+-    auto gpuAdapter = GPUAdapter::Create<GPUAdapter>(env, *adapter, flags_, async_);
+-    promise.Resolve(std::optional<interop::Interface<interop::GPUAdapter>>(gpuAdapter));
++            if (flags.Get("verbose")) {
++                wgpu::AdapterInfo info;
++                adapter.GetInfo(&info);
++                std::cout << "using GPU adapter: " << std::string_view(info.device) << "\n";
++            }
++            ctx->promise.Resolve(std::optional<interop::Interface<interop::GPUAdapter>>(
++                GPUAdapter::Create<GPUAdapter>(ctx->env, adapter, flags, async)));
++        });
+     return promise;
+ }
+ 
+@@ -310,9 +244,8 @@ interop::Interface<interop::WGSLLanguageFeatures> GPU::getWgslLanguageFeatures(N
+         InteropWGSLFeatureSet features_;
+     };
+ 
+-    wgpu::Instance instance = instance_->Get();
+     wgpu::SupportedWGSLLanguageFeatures supportedFeatures = {};
+-    instance.GetWGSLLanguageFeatures(&supportedFeatures);
++    instance_.GetWGSLLanguageFeatures(&supportedFeatures);
+ 
+     // Add all known WGSLLangaugeFeatures known by dawn.node but warn loudly when there are unknown
+     // ones.
+diff --git a/src/dawn/node/binding/GPU.h b/src/dawn/node/binding/GPU.h
+index 9345441e9..34c1f250d 100644
+--- a/src/dawn/node/binding/GPU.h
++++ b/src/dawn/node/binding/GPU.h
+@@ -39,10 +39,10 @@
+ #include "src/dawn/node/interop/WebGPU.h"
+ 
+ namespace wgpu::binding {
+-// GPU is an implementation of interop::GPU that wraps a dawn::native::Instance.
++// GPU is an implementation of interop::GPU that wraps a wgpu::Instance.
+ class GPU final : public interop::GPU {
+   public:
+-    explicit GPU(Flags flags);
++    GPU(Flags flags, wgpu::Instance instance);
+ 
+     // interop::GPU interface compliance
+     interop::Promise<std::optional<interop::Interface<interop::GPUAdapter>>> requestAdapter(
+@@ -53,7 +53,7 @@ class GPU final : public interop::GPU {
+ 
+   private:
+     const Flags flags_;
+-    std::unique_ptr<dawn::native::Instance> instance_;
++    wgpu::Instance instance_;
+     std::shared_ptr<AsyncRunner> async_;
+ };
+ 
+diff --git a/src/dawn/node/binding/GPUDevice.h b/src/dawn/node/binding/GPUDevice.h
+index 5e048d595..d1640cb54 100644
+--- a/src/dawn/node/binding/GPUDevice.h
++++ b/src/dawn/node/binding/GPUDevice.h
+@@ -62,6 +62,10 @@ class GPUDevice final : public interop::GPUDevice, EventTarget {
+               std::shared_ptr<AsyncRunner> async);
+     ~GPUDevice() override;
+ 
++    // Implicit cast operator to Dawn GPU object
++    // NOLINTNEXTLINE(google-explicit-constructor)
++    inline operator const wgpu::Device&() const { return device_; }
++
+     void ForceLoss(wgpu::DeviceLostReason reason, const char* message);
+ 
+     // interop::GPUDevice interface compliance

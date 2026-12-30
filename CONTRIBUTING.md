@@ -103,6 +103,7 @@ Layers run from `engine` outward through `core`, `standard` and `extras`. Depend
 - CPU-only compositions build and step without a WebGPU backend; [Plugin.gpu and AppConfig.device](src/engine/app/index.ts) declare device needs
 - Native GPU apps require an identified hardware adapter before plugin preparation; `SHALLOT_ALLOW_SOFTWARE_GPU=1` at launch permits deliberate software use. Browser and headless apps have no such requirement
 - Headless GPU apps install the optional `webgpu` peer. The headless CLI calls `setupGlobals` before loading the game; direct Bun or Node tooling can call it from `@dylanebert/shallot/webgpu`. Browser GPU apps use the host's WebGPU
+- `native/dawn` builds Dawn's Node addon at the revision of the `webgpu` peer, for native targets: `bun native/dawn/build.ts` on a host with CMake, Ninja, Go and Python 3. `create(["thread=render"])` runs Dawn behind `dawn_wire` on a render thread, and `create([])` runs it inline. No package or CI job uses the addon yet; its oracle is `bun test ./native/dawn/dawn.oracle.ts`
 - The package's `#platform` import selects headless under Bun and web by default. Headless frames use timers without a refresh-rate cap
 - Each app owns its world storage and allocations; disposing one releases its resources, not the device or a sibling's data
 - Builds serialize registration and warm-up; completed apps coexist

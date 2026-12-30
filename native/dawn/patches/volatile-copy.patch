@@ -1,0 +1,59 @@
+Copy the wire's volatile bytes with memmove.
+
+Dawn's wire writes and reads its buffers through `volatile std::byte`, which guards against another
+process changing shared memory during a read. The compiler then copies one byte at a time: a 1 MiB
+writeBuffer took 145 us of the JavaScript thread, against 15 us inline. Here a block belongs to one
+thread at a time and changes hands whole, so nothing can change it during a copy.
+
+Span::CopyFrom covers the generated commands. The inline memory transfer, which carries mapped data
+and writes of 4 MiB or more, copied with std::ranges::copy and now calls it too.
+
+diff --git a/src/dawn/wire/client/ClientInlineMemoryTransferService.cpp b/src/dawn/wire/client/ClientInlineMemoryTransferService.cpp
+index 9f4e8035a..0effe14f4 100644
+--- a/src/dawn/wire/client/ClientInlineMemoryTransferService.cpp
++++ b/src/dawn/wire/client/ClientInlineMemoryTransferService.cpp
+@@ -77,7 +77,7 @@ class InlineMemoryTransferService : public MemoryTransferService {
+             DAWN_ASSERT(size <= mStagingData.size() - offset);
+ 
+             auto src = GetData().subspan(offset, serializeData.size());
+-            std::ranges::copy(src, serializeData.begin());
++            Span<volatile std::byte>(serializeData).CopyFrom(src);
+         }
+ 
+         bool DeserializeDataUpdate(std::span<const std::byte> deserializeData,
+diff --git a/src/dawn/wire/server/ServerInlineMemoryTransferService.cpp b/src/dawn/wire/server/ServerInlineMemoryTransferService.cpp
+index bdddbee66..d3c9c3c89 100644
+--- a/src/dawn/wire/server/ServerInlineMemoryTransferService.cpp
++++ b/src/dawn/wire/server/ServerInlineMemoryTransferService.cpp
+@@ -59,7 +59,7 @@ class InlineMemoryTransferService : public MemoryTransferService {
+             DAWN_ASSERT(serializeData.size() == GetSerializeDataUpdateSize(offset, size));
+             DAWN_ASSERT(data.size() == size);
+             DAWN_ASSERT(serializeData.size() >= data.size());
+-            std::ranges::copy(data, serializeData.begin());
++            Span<volatile std::byte>(serializeData).CopyFrom(data);
+         }
+ 
+         bool DeserializeDataUpdate(std::span<const std::byte> deserializeData,
+diff --git a/src/utils/span.h b/src/utils/span.h
+index 74929dd97..5dcd24123 100644
+--- a/src/utils/span.h
++++ b/src/utils/span.h
+@@ -465,6 +465,18 @@ class SpanBase : private SpanStorage<Index, PtrType, Extent> {
+             std::add_const_t<std::remove_reference_t<std::ranges::range_reference_t<R>>>;
+         SpanBase<RElement, Index, const RElement*> other(std::forward<R>(range));
+         DAWN_CHECK(other.size() == size());
++        // The STL copies volatile bytes one at a time.
++        using Element = std::remove_cv_t<T>;
++        if constexpr (std::is_same_v<Element, std::byte> &&
++                      (std::is_volatile_v<T> || std::is_volatile_v<RElement>)) {
++            if (!empty()) {
++                // SAFETY: Both spans hold `size()` bytes, checked above.
++                DAWN_UNSAFE_BUFFERS(std::memmove(const_cast<Element*>(&*begin()),
++                                                 const_cast<const Element*>(&*other.begin()),
++                                                 size_bytes()));
++            }
++            return;
++        }
+         // Using `<=` to compare pointers to different allocations is UB;
+         // delegating to the STL is the legal workaround:
+         // https://eel.is/c++draft/defns.order.ptr

@@ -6,10 +6,12 @@
             "bin/**/*.ts",
             "examples/**/*.ts",
             "scripts/**/*.ts",
+            "native/**/*.ts",
             "diagnostics/default-look/**/*.ts",
             "crates/physics/scripts/**/*.ts",
             "!examples/*/public",
             "!bin",
+            "!native/dawn/.cache",
             "!src/project"
         ]
     },

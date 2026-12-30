@@ -1,0 +1,88 @@
+requestDevice's callback may run after requestDevice returns, and after its adapter is collected.
+
+- It wrote the device through a reference to a local of requestDevice. dawn::native calls back before
+  returning; the wire does not, so the write landed on a dead stack frame.
+- It read the adapter through `this`, and the label through a descriptor whose strings were freed.
+- The adapter read its flags through a reference into the GPU object, so requestDevice after that
+  object was collected read freed memory and crashed.
+- An empty toggles descriptor is left off, because the wire rejects the structure.
+
+diff --git a/src/dawn/node/binding/GPUAdapter.cpp b/src/dawn/node/binding/GPUAdapter.cpp
+index 4149b9039..f9d64e7ad 100644
+--- a/src/dawn/node/binding/GPUAdapter.cpp
++++ b/src/dawn/node/binding/GPUAdapter.cpp
+@@ -223,25 +223,31 @@ interop::Promise<interop::Interface<interop::GPUDevice>> GPUAdapter::requestDevi
+     // Propagate enabled/disabled dawn features
+     TogglesLoader togglesLoader(flags_);
+     DawnTogglesDescriptor deviceTogglesDesc = togglesLoader.GetDescriptor();
+-    desc.nextInChain = &deviceTogglesDesc;
++    // The wire carries no toggles, so an empty descriptor stays off the chain.
++    if (deviceTogglesDesc.enabledToggleCount + deviceTogglesDesc.disabledToggleCount > 0) {
++        desc.nextInChain = &deviceTogglesDesc;
++    }
+ 
+-    std::unique_ptr<GPUDevice> gpu_device;
+     adapter_.RequestDevice(
+         &desc, wgpu::CallbackMode::AllowSpontaneous,
+-        [ctx = std::move(ctx), desc, device_lost_promise, this, &gpu_device](
+-            wgpu::RequestDeviceStatus status, wgpu::Device wgpu_device, wgpu::StringView message) {
++        [ctx = std::move(ctx), label = CopyLabel(desc.label), device_lost_promise, valid = valid_,
++         async = async_](wgpu::RequestDeviceStatus status, wgpu::Device wgpu_device,
++                         wgpu::StringView message) {
+             switch (status) {
+-                case wgpu::RequestDeviceStatus::Success:
+-                    gpu_device = std::make_unique<GPUDevice>(ctx->env, desc, wgpu_device,
+-                                                             device_lost_promise, async_);
+-                    if (!valid_) {
++                case wgpu::RequestDeviceStatus::Success: {
++                    wgpu::DeviceDescriptor desc{};
++                    desc.label = std::string_view(label);
++                    auto gpu_device = std::make_unique<GPUDevice>(ctx->env, desc, wgpu_device,
++                                                                  device_lost_promise, async);
++                    if (!*valid) {
+                         gpu_device->ForceLoss(wgpu::DeviceLostReason::Unknown,
+                                               "Device was marked as lost due to a stale adapter.");
+                     }
+-                    valid_ = false;
++                    *valid = false;
+ 
+                     ctx->promise.Resolve(interop::GPUDevice::Bind(ctx->env, std::move(gpu_device)));
+                     break;
++                }
+                 default:
+                     ctx->promise.Reject(Errors::OperationError(ctx->env, std::string(message)));
+                     break;
+diff --git a/src/dawn/node/binding/GPUAdapter.h b/src/dawn/node/binding/GPUAdapter.h
+index f6b0dc0ca..8e39f394c 100644
+--- a/src/dawn/node/binding/GPUAdapter.h
++++ b/src/dawn/node/binding/GPUAdapter.h
+@@ -34,12 +34,11 @@
+ #include <string>
+ 
+ #include "src/dawn/node/binding/AsyncRunner.h"
++#include "src/dawn/node/binding/Flags.h"
+ #include "src/dawn/node/interop/NodeAPI.h"
+ #include "src/dawn/node/interop/WebGPU.h"
+ 
+ namespace wgpu::binding {
+-class Flags;
+-
+ // GPUAdapter is an implementation of interop::GPUAdapter that wraps a wgpu::Adapter.
+ class GPUAdapter final : public interop::GPUAdapter {
+   public:
+@@ -55,12 +54,13 @@ class GPUAdapter final : public interop::GPUAdapter {
+ 
+   private:
+     wgpu::Adapter adapter_;
+-    const Flags& flags_;
++    const Flags flags_;
+     std::shared_ptr<AsyncRunner> async_;
+ 
+     // The adapter becomes invalid after the first successful requestDevice and all subsequent
+     // requestDevice calls will return an already lost device.
+-    bool valid_ = true;
++    // Shared with the requestDevice callbacks, which can outlive this object.
++    std::shared_ptr<bool> valid_ = std::make_shared<bool>(true);
+ };
+ 
+ }  // namespace wgpu::binding

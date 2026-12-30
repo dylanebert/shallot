@@ -1,0 +1,50 @@
+device.destroy() settles what came before it as dawn::native does.
+
+- The wire client settled the device's lost event inside destroy(), which clears the error callback,
+  so the errors of the calls before it were dropped when their replies came. The server answers in
+  order and reports the loss itself, so its reply now settles the event.
+- An invalid asynchronous pipeline then rejected or resolved by whether its answer or the loss came
+  first. dawn::native resolves it once the device is destroyed, so the client checks that as well.
+- An error can then arrive for a device already collected, which the binding looked up and used
+  without a check. Its listeners are gone, so it prints as an error without one does.
+
+diff --git a/src/dawn/node/binding/GPUDevice.cpp b/src/dawn/node/binding/GPUDevice.cpp
+index 6f1cb6a1c..87fd233f8 100644
+--- a/src/dawn/node/binding/GPUDevice.cpp
++++ b/src/dawn/node/binding/GPUDevice.cpp
+@@ -263,6 +263,12 @@ void GPUDevice::handleUncapturedErrorCallback(const wgpu::Device& device,
+                                               ErrorType type,
+                                               wgpu::StringView message) {
+     auto gpuDevice = lookupGPUDeviceFromWGPUDevice(device.Get());
++    if (gpuDevice == nullptr) {
++        // Collected with the error on its way, so its listeners are gone.
++        printf("%.*s:\n", static_cast<int>(str(type).size()), str(type).data());
++        chunkedWrite(message);
++        return;
++    }
+     gpuDevice->handleUncapturedError(type, message);
+ }
+ 
+diff --git a/src/dawn/wire/client/Device.cpp b/src/dawn/wire/client/Device.cpp
+index 6f04f4ccb..37c3b43b9 100644
+--- a/src/dawn/wire/client/Device.cpp
++++ b/src/dawn/wire/client/Device.cpp
+@@ -134,7 +134,7 @@ class CreatePipelineEventBase : public TrackedEvent {
+         if (completionType == EventCompletionType::Shutdown) {
+             mStatus = wgpu::CreatePipelineAsyncStatus::CallbackCancelled;
+             mMessage = "A valid external Instance reference no longer exists.";
+-        } else if (mDevice->IsKnownLost()) {
++        } else if (mDevice->IsDestroyed() || mDevice->IsKnownLost()) {
+             mPipeline =
+                 mDevice->CreateErrorPipeline<Pipeline, CreateErrorCmdT>(ToOutputStringView(mLabel));
+             mStatus = wgpu::CreatePipelineAsyncStatus::Success;
+@@ -472,8 +472,8 @@ WireResult Client::DoDeviceCreateRenderPipelineAsyncCallback(ObjectId instanceId
+ }
+ 
+ void Device::APIDestroy() {
++    // The server's reply completes the lost event, after the errors of the calls before this one.
+     mIsDestroyed = true;
+-    HandleDeviceLost(wgpu::DeviceLostReason::Destroyed, "Device was destroyed.");
+ 
+     DeviceDestroyCmd cmd;
+     cmd.self = ToAPI(this);

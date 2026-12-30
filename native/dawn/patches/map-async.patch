@@ -1,0 +1,129 @@
+mapAsync's callback may run after its buffer is collected.
+
+It reached `mapped_`, `pending_map_` and `async_` through `this`, so a buffer dropped with a mapping
+pending had its freed memory written. Under Guard Malloc both implementations crash there.
+
+Dropping the buffer also rejected the mapping with an AbortError, so whether a promise resolved
+depended on when garbage was collected. The callback now holds the buffer until it runs.
+
+diff --git a/src/dawn/node/binding/GPUBuffer.cpp b/src/dawn/node/binding/GPUBuffer.cpp
+index bf34b3b11..3aacfa8dc 100644
+--- a/src/dawn/node/binding/GPUBuffer.cpp
++++ b/src/dawn/node/binding/GPUBuffer.cpp
+@@ -48,7 +48,7 @@ GPUBuffer::GPUBuffer(wgpu::Buffer buffer,
+       desc_(desc),
+       device_(std::move(device)),
+       async_(std::move(async)),
+-      mapped_(desc.mappedAtCreation),
++      map_(std::make_shared<MapState>(MapState{.mapped = desc.mappedAtCreation})),
+       label_(CopyLabel(desc.label)) {}
+ 
+ interop::Promise<void> GPUBuffer::mapAsync(Napi::Env env,
+@@ -63,7 +63,7 @@ interop::Promise<void> GPUBuffer::mapAsync(Napi::Env env,
+     }
+ 
+     // Early rejection when there is already a mapping pending.
+-    if (pending_map_) {
++    if (map_->pending) {
+         auto promise = interop::Promise<void>(env, PROMISE_INFO);
+         promise.Reject(Errors::OperationError(env));
+         return promise;
+@@ -72,12 +72,13 @@ interop::Promise<void> GPUBuffer::mapAsync(Napi::Env env,
+     uint64_t rangeSize = size.has_value() ? size.value().value : (desc_.size - offset);
+ 
+     auto ctx = std::make_unique<AsyncContext<void>>(env, PROMISE_INFO, async_);
+-    pending_map_.emplace(ctx->promise);
++    map_->pending.emplace(ctx->promise);
+ 
+     buffer_.MapAsync(
+         mode, dawn::checked_cast<size_t>(uint64_t{offset}), dawn::checked_cast<size_t>(rangeSize),
+         wgpu::CallbackMode::AllowProcessEvents,
+-        [ctx = std::move(ctx), this](wgpu::MapAsyncStatus status, wgpu::StringView) {
++        [ctx = std::move(ctx), map = map_, async = async_, buffer = buffer_](
++            wgpu::MapAsyncStatus status, wgpu::StringView) {
+             // The promise may already have been resolved with an AbortError if there was an early
+             // destroy() or early unmap().
+             if (ctx->promise.GetState() != interop::PromiseState::Pending) {
+@@ -88,25 +89,25 @@ interop::Promise<void> GPUBuffer::mapAsync(Napi::Env env,
+             switch (status) {
+                 case wgpu::MapAsyncStatus::Success:
+                     ctx->promise.Resolve();
+-                    mapped_ = true;
++                    map->mapped = true;
+                     break;
+                 case wgpu::MapAsyncStatus::CallbackCancelled:
+                 case wgpu::MapAsyncStatus::Aborted:
+                     assert(status != wgpu::MapAsyncStatus::CallbackCancelled);
+-                    async_->Reject(ctx->env, ctx->promise, Errors::AbortError(ctx->env));
++                    async->Reject(ctx->env, ctx->promise, Errors::AbortError(ctx->env));
+                     break;
+                 case wgpu::MapAsyncStatus::Error:
+-                    async_->Reject(ctx->env, ctx->promise, Errors::OperationError(ctx->env));
++                    async->Reject(ctx->env, ctx->promise, Errors::OperationError(ctx->env));
+                     break;
+             }
+ 
+             // This captured promise is the currently pending mapping, reset it so we can start new
+             // mappings.
+-            assert(*pending_map_ == ctx->promise);
+-            pending_map_.reset();
++            assert(*map->pending == ctx->promise);
++            map->pending.reset();
+         });
+ 
+-    return pending_map_.value();
++    return map_->pending.value();
+ }
+ 
+ interop::ArrayBuffer GPUBuffer::getMappedRange(Napi::Env env,
+@@ -154,12 +155,12 @@ interop::GPUSize64Out GPUBuffer::getSize(Napi::Env) {
+ }
+ 
+ interop::GPUBufferMapState GPUBuffer::getMapState(Napi::Env env) {
+-    if (mapped_) {
++    if (map_->mapped) {
+         return interop::GPUBufferMapState::kMapped;
+     }
+ 
+-    if (pending_map_) {
+-        assert(pending_map_->GetState() == interop::PromiseState::Pending);
++    if (map_->pending) {
++        assert(map_->pending->GetState() == interop::PromiseState::Pending);
+         return interop::GPUBufferMapState::kPending;
+     }
+ 
+@@ -180,11 +181,11 @@ interop::GPUFlagsConstant GPUBuffer::getUsage(Napi::Env env) {
+ }
+ 
+ void GPUBuffer::DetachMappings(Napi::Env env) {
+-    mapped_ = false;
++    map_->mapped = false;
+ 
+-    if (pending_map_) {
+-        pending_map_->Reject(Errors::AbortError(env));
+-        pending_map_.reset();
++    if (map_->pending) {
++        map_->pending->Reject(Errors::AbortError(env));
++        map_->pending.reset();
+     }
+ 
+     for (auto& mapping : mappings_) {
+diff --git a/src/dawn/node/binding/GPUBuffer.h b/src/dawn/node/binding/GPUBuffer.h
+index 92422b9b9..3121ee0e8 100644
+--- a/src/dawn/node/binding/GPUBuffer.h
++++ b/src/dawn/node/binding/GPUBuffer.h
+@@ -96,8 +96,12 @@ class GPUBuffer final : public interop::GPUBuffer {
+     wgpu::Device const device_;
+     std::shared_ptr<AsyncRunner> async_;
+     std::vector<Mapping> mappings_;
+-    bool mapped_;
+-    std::optional<interop::Promise<void>> pending_map_;
++    // Shared with the map callback, which can outlive this object.
++    struct MapState {
++        bool mapped;
++        std::optional<interop::Promise<void>> pending;
++    };
++    std::shared_ptr<MapState> map_;
+     std::string label_;
+ };
+ 

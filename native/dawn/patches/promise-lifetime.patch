@@ -1,0 +1,63 @@
+A promise outlives the scope that made it and, once settled, the JavaScript object behind it.
+
+- Its state was freed with the collected JavaScript promise, while callbacks still asked whether it
+  had settled: a map that destroy() rejected, or a loss reported after destroy() had settled `lost`,
+  which crashed. The promise and every copy now share the state.
+- The deferred's handle to the promise dies with the scope that created it. requestDevice makes the
+  promise behind `lost` and the device reads it from a later scope over the wire, where Node returned
+  something else for `device.lost`. The state now keeps a weak reference to read it through.
+
+diff --git a/src/dawn/node/interop/Core.h b/src/dawn/node/interop/Core.h
+index 8cb35b2fc..eb47589b3 100644
+--- a/src/dawn/node/interop/Core.h
++++ b/src/dawn/node/interop/Core.h
+@@ -214,11 +214,13 @@ class PromiseBase {
+   public:
+     // Implicit conversion operators to Napi promises.
+     // NOLINTNEXTLINE(google-explicit-constructor)
+-    inline operator napi_value() const { return state_->deferred.Promise(); }
++    inline operator napi_value() const { return state_->promise.Value(); }
+     // NOLINTNEXTLINE(google-explicit-constructor)
+-    inline operator Napi::Value() const { return state_->deferred.Promise(); }
++    inline operator Napi::Value() const { return state_->promise.Value(); }
+     // NOLINTNEXTLINE(google-explicit-constructor)
+-    inline operator Napi::Promise() const { return state_->deferred.Promise(); }
++    inline operator Napi::Promise() const {
++        return state_->promise.Value().As<Napi::Promise>();
++    }
+ 
+     // Comparison operator between promises
+     friend bool operator==(const PromiseBase& lhs, const PromiseBase& rhs) {
+@@ -252,22 +254,28 @@ class PromiseBase {
+         Napi::Promise::Deferred deferred;
+         PromiseInfo info;
+         PromiseState state = PromiseState::Pending;
++        // The deferred's own handle to the promise dies with the scope that created it. Weak,
++        // because the deferred keeps the promise alive until it settles.
++        Napi::Reference<Napi::Value> promise = Napi::Weak(Napi::Value(deferred.Promise()));
+     };
+ 
+     PromiseBase(Napi::Env env, const PromiseInfo& info)
+         : state_(new State{Napi::Promise::Deferred::New(env), info}) {
+         state_->deferred.Promise().AddFinalizer(
+-            [](Napi::Env, State* state) {
++            [](Napi::Env, std::shared_ptr<State>* held) {
++                const State* state = held->get();
+                 if (state->state == PromiseState::Pending) {
+                     ::wgpu::utils::Fatal("Promise not resolved or rejected", state->info.file,
+                                          state->info.line, state->info.function);
+                 }
+-                delete state;
++                delete held;
+             },
+-            state_);
++            new std::shared_ptr<State>(state_));
+     }
+ 
+-    State* const state_;
++    // Shared by the JavaScript promise and every copy, so a callback that outlives a settled and
++    // collected promise can still ask for its state.
++    const std::shared_ptr<State> state_;
+ };
+ }  // namespace detail
+ 
