@@ -320,6 +320,13 @@ test("Windows builds use native MSVC rather than cargo-xwin", () => {
     expect(
         resolveCargoInvocation("x86_64-pc-windows-msvc", false, false, false, "linux").kind,
     ).toBe("xwin");
+    expect(resolveCargoInvocation("x86_64-pc-windows-msvc", false, true, true, "linux").kind).toBe(
+        "devshell",
+    );
+    for (const host of ["linux", "darwin"] as const)
+        expect(() =>
+            resolveCargoInvocation("x86_64-pc-windows-msvc", false, true, false, host),
+        ).toThrow("needs a Windows host with Visual Studio");
 });
 
 test("Windows output paths distinguish backend, profile and dev", () => {

@@ -137,6 +137,8 @@ console.log(JSON.stringify({reason:'build-script-executed',package_id:'path+file
         `import assert from 'node:assert/strict';
 import { bundleNativeLinux, bundleNativeMac, bundleNativeWindows } from ${JSON.stringify(resolve(native, "index.ts"))};
 const [kind, project, output, optsJson] = Bun.argv.slice(2); const opts=JSON.parse(optsJson);
+// A portable Windows shell builds from source only on its host; under WSL the bundler keeps the Linux one.
+if(kind==='windows' && opts.portable && !process.env.WSL_INTEROP) Object.defineProperty(process,'platform',{value:'win32'});
 try {
  if(kind==='linux') await bundleNativeLinux(project,output,opts);
  else if(kind==='windows') await bundleNativeWindows(project,output,opts);

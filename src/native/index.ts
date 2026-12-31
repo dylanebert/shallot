@@ -145,7 +145,8 @@ export function nativeHostDiagnostic(target: string, host = process.platform): s
 /**
  * Selects the cargo invocation and flags without I/O. `devshell` is
  * windows-portable under WSL (needs the host's native MSVC toolchain via PowerShell, see
- * devShellBuild); `xwin` cross-compiles MSVC targets off Windows; `native` builds on the host.
+ * devShellBuild); `xwin` cross-compiles the system-webview shell off Windows; `native` builds on the
+ * host. CEF's wrapper needs MSVC and ATL, so a portable Windows shell on any other host throws.
  */
 export function resolveCargoInvocation(
     target: string,
@@ -159,8 +160,12 @@ export function resolveCargoInvocation(
     if (release) flags.push("--release");
 
     const msvc = target.includes("msvc");
-    if (msvc && isWSL && portable) return { kind: "devshell", flags };
-    return { kind: msvc && host !== "win32" ? "xwin" : "native", flags };
+    if (!msvc || host === "win32") return { kind: "native", flags };
+    if (!portable) return { kind: "xwin", flags };
+    if (isWSL) return { kind: "devshell", flags };
+    throw new Error(
+        "Compiling the portable Windows shell needs a Windows host with Visual Studio, its C++ workload and ATL. Another host can only use the prebuilt shell of a published version, with --release.",
+    );
 }
 
 export function cargoBuildEnvironment(
