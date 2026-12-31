@@ -270,8 +270,6 @@ export interface Regather {
     /** (re)create the per-instance params buffer + clear the caches on a (re)build; `onAlloc` is the standard
      * side-effect run when `ensure` allocates the packed list (clear the bind-group cache + bump the gen). */
     reset(onAlloc: () => void): void;
-    /** destroy every GPU buffer this instance owns (at plugin dispose). */
-    dispose(): void;
 }
 
 /** create a shadow-atlas re-gather instance. `label` names its GPU buffers. The A/B pipelines must be
@@ -514,23 +512,6 @@ export function createRegather(world: World, label: string): Regather {
             _metaCap = [];
             _metaStaging = [];
             for (const buffer of _params) buffer?.destroy();
-            _params = [];
-            _aGroups = [];
-            _bGroups = [];
-        },
-        dispose(): void {
-            _eids?.destroy();
-            _args?.destroy();
-            for (const buffer of _meta) buffer.destroy();
-            for (const buffer of _params) buffer?.destroy();
-            _eids = null;
-            _eidCapacity = 0;
-            _eidCombos = 0;
-            _args = null;
-            _argsCap = 0;
-            _meta = [];
-            _metaCap = [];
-            _metaStaging = [];
             _params = [];
             _aGroups = [];
             _bGroups = [];

@@ -120,3 +120,19 @@ test("light falls by the square of its distance, to nothing at its range, and no
     expect(at(11)).toBe(0);
     expect(at(0.1, 1e6)).toBeCloseTo(4, 6);
 });
+
+test("which sun casts does not depend on the order they took the light", async () => {
+    const { world } = await createApp({ defaults: false, plugins: [TransformPlugin, Lights] });
+    const [low, high] = [world.create(), world.create()];
+    for (const [eid, illuminance] of [
+        [high, 5000],
+        [low, 4000],
+    ] as const) {
+        world.add(eid, GlobalTransform);
+        world.add(eid, DirectionalLight, { illuminance, shadowMapsEnabled: 1 });
+    }
+    expectWarning(/entity 2 casts/);
+    expect(shadowDirectionalLight(world)).toBe(high);
+    world.storage(DirectionalLight).illuminance.set(low, 5000);
+    expect(shadowDirectionalLight(world)).toBe(low);
+});

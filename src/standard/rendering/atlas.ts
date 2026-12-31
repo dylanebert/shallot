@@ -562,50 +562,6 @@ export function warmShadowAtlas(world: World, device: GPUDevice): void {
     _atlasState.shadowReady = true;
 }
 
-/** free every shadow-atlas GPU resource standard owns (at plugin dispose): both atlases + their params/buffers,
- * the fallback + comparison sampler, and both re-gather instances. The per-camera prepass/color targets are
- * `forward.ts`'s own (`disposeStandardRenderer`). */
-export function disposeShadowAtlas(world: World): void {
-    const _atlasState = world.resource(atlasStateKey);
-
-    _atlasState.fallbackDepth?.destroy();
-    _atlasState.fallbackParams?.destroy();
-    _atlasState.sunParams?.destroy();
-    _atlasState.pointAtlas?.destroy();
-    _atlasState.pointParams?.destroy();
-    _atlasState.pointTileRects?.destroy();
-    _atlasState.faceVP?.destroy();
-    _atlasState.comboMeta?.destroy();
-    world.resource(pointRegather).dispose();
-    _atlasState.cascadeAtlas?.destroy();
-    _atlasState.cascadeVPBuf?.destroy();
-    _atlasState.cascadeMetaBuf?.destroy();
-    _atlasState.cascadeRectsBuf?.destroy();
-    world.resource(cascadeRegather).dispose();
-    _atlasState.cascadeAtlas = null;
-    _atlasState.cascadeAtlasView = null;
-    _atlasState.cascadeVPBuf = null;
-    _atlasState.cascadeMetaBuf = null;
-    _atlasState.cascadeRectsBuf = null;
-    _atlasState.shadowGroup = null;
-    _atlasState.pointGroup1 = null;
-    _atlasState.cascadeGroup1 = null;
-    _atlasState.faceVP = null;
-    _atlasState.comboMeta = null;
-    _atlasState.pointAtlas = null;
-    _atlasState.pointAtlasView = null;
-    _atlasState.pointParams = null;
-    _atlasState.pointTileRects = null;
-    _atlasState.pointFrames = [];
-    _atlasState.pointFrameCount = 0;
-    _atlasState.fallbackDepth = null;
-    _atlasState.fallbackView = null;
-    _atlasState.fallbackParams = null;
-    _atlasState.sunParams = null;
-    _atlasState.sunCasting = false;
-    _atlasState.shadowReady = false;
-}
-
 /**
  * Allocates the point atlas at pointAtlasSize on the first casting frame and replaces it on resize.
  * Call only when casting: the no-caster path needs no atlas. ShadowCameraSystem calls before draw

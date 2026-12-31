@@ -5,7 +5,7 @@ import { TIMEOUT } from "@dylanebert/shallot/testing";
 setDefaultTimeout(TIMEOUT.gpu);
 
 import * as d from "typegpu/data";
-import { gpuApps } from "../../../scripts/gpu.fixture";
+import { createTestGpuApp, gpuApps } from "../../../scripts/gpu.fixture";
 import { expectWarning } from "../../../scripts/test-console";
 import { MeshInstance } from "../../core/mesh";
 import {
@@ -22,7 +22,7 @@ import {
 } from "../../core/rendering";
 import { Transform } from "../../core/transform";
 import { lookAtRotation, type World } from "../../engine";
-import { probeBuffer } from "../../engine/runtime";
+import { probeBuffer, rawDevice } from "../../engine/runtime";
 import { pointShadowCasters } from "./atlas";
 import { preparePipelines, StandardRenderer } from "./forward";
 import { StandardRenderingPlugin } from "./index";
@@ -317,6 +317,9 @@ test("each pass that lights and shadows a frame is timed, and a second source of
         "standard:pointshadow",
     ]);
 
+    await casters();
+    expect(timed).not.toContain("cluster:aabbs");
+
     const draws = world.resource(Draws);
     const [draw] = [...draws].filter(({ alphaPipelineKey }) => alphaPipelineKey === 0);
     const indirect = world.gpu.root
@@ -326,7 +329,11 @@ test("each pass that lights and shadows a frame is timed, and a second source of
         for (const name of ["second", "third"])
             draws.register({ ...draw!, name, args: { ...draw!.args, indirect } });
         expectWarning(/^standard: 2 point-shadow caster\(s\) dropped/);
-        for (let i = 0; i < 2; i++) expect(await casters()).toEqual([1, 3]);
+        for (let i = 0; i < 2; i++) {
+            expect(await casters()).toEqual([1, 3]);
+            // Each source is gathered by itself.
+            expect(timed.filter((name) => name === "standard:cascaderegather")).toHaveLength(2);
+        }
         for (const name of ["second", "third"]) draws.delete(name);
         expect(await casters()).toEqual([1, 1]);
     }
@@ -376,4 +383,35 @@ test("a shadow camera without a view leaves the others their own tiles", async (
     );
     expect(wrote.get("standard-cascade-vp")).toEqual(rows(cascadeFaceVP(world), 16, [...cascades]));
     expect(wrote.get("standard-cascade-meta")).toEqual(cascades.flatMap((i) => [i, 0, 4096, 0]));
+});
+
+test("a disposed world leaves none of the buffers and textures it drew with", async () => {
+    const { device } = subjects()[0]!.world.gpu;
+    const live = new Set<string>();
+    const native = rawDevice(device);
+    const { createBuffer, createTexture } = native;
+    const watch = <T extends GPUBuffer | GPUTexture>(resource: T): T => {
+        const name = `${live.size} ${resource.label}`;
+        live.add(name);
+        const destroy = resource.destroy.bind(resource);
+        resource.destroy = () => {
+            live.delete(name);
+            destroy();
+        };
+        return resource;
+    };
+    native.createBuffer = (descriptor) => watch(createBuffer.call(native, descriptor));
+    native.createTexture = (descriptor) => watch(createTexture.call(native, descriptor));
+    try {
+        const app = await createTestGpuApp({ ...rendering, device: native });
+        renderedScene(app.world);
+        localLights(app.world, [2, 2, 3], [0, 0, 0]);
+        app.world.step(0);
+        expect(live.size).toBeGreaterThan(20);
+        await native.queue.onSubmittedWorkDone();
+        app.dispose();
+        expect([...live]).toEqual([]);
+    } finally {
+        Object.assign(native, { createBuffer, createTexture });
+    }
 });

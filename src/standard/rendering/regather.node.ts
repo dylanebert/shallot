@@ -170,7 +170,6 @@ test("parallel regather preserves every payload, mesh run and cascade depth agai
         expect(actualDepth).toEqual(new Float32Array(depthReads[1].getMappedRange()));
         for (const b of depthReads) b.unmap();
     } finally {
-        gather.dispose();
         for (const resource of owned) resource.destroy();
     }
 });
@@ -208,7 +207,6 @@ test("one view-independent mesh duplicates its direct payload across every combo
         );
         read.unmap();
     } finally {
-        gather.dispose();
         sourceArgs.destroy();
         packed.destroy();
         read.destroy();

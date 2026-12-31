@@ -43,7 +43,6 @@ import { component, u32 } from "../../engine";
 import { withPipelineOwner } from "../../engine/runtime";
 import {
     cascadeRegather,
-    disposeShadowAtlas,
     ensureCascadeAtlas,
     ensurePointAtlas,
     initializeShadowAtlasState,
@@ -1463,12 +1462,6 @@ export const ShadowMapSystem: System = {
     },
 };
 
-// Standard owns shadow atlases and their params; core releases view targets.
-// destroyCascades tears down the off-screen Camera entities separately.
-function disposeStandardRenderer(world: World): void {
-    disposeShadowAtlas(world);
-}
-
 const PackLightingSystem: System = {
     group: "draw",
     after: [BeginFrameSystem],
@@ -1600,6 +1593,5 @@ export const StandardRenderingPlugin: Plugin = {
         disposePrepassTextures(world);
         destroyPointShadows(world);
         destroyCascades(world);
-        disposeStandardRenderer(world);
     },
 };

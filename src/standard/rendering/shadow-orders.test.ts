@@ -171,7 +171,13 @@ async function play(seed: number, warnings: string[]) {
 
     const spawnCamera = () => {
         main = world.create();
-        world.add(main, GlobalTransform, { translation: place(), rotation: aim() });
+        const scale = pick<Vec3>([
+            [1, 1, 1],
+            [1, 1, 1],
+            [2, 2, 2],
+            [2, 0.5, 1],
+        ]);
+        world.add(main, GlobalTransform, { translation: place(), rotation: aim(), scale });
         world.add(main, Camera, { near: 0.1, far: 500 });
         // Core drops the view a restore orphaned at the next frame, which this world has none of.
         detachView(world, main);
@@ -481,6 +487,7 @@ async function play(seed: number, warnings: string[]) {
             // A first bound past the last makes the later slices empty, and no depth selects them.
             const empty = !ortho && from >= to;
             if (empty) reach("a slice is empty");
+            const level = ortho && eye.forward[1] >= -1e-3;
             const corners: Vec3[] = [];
             if (ortho) {
                 check("one box for every depth", cascadeFars(world)[0]! >= 1e9, true);
@@ -544,6 +551,11 @@ async function play(seed: number, warnings: string[]) {
                         true,
                     );
                 }
+            for (const axis of [0, 1]) {
+                const across = corners.map((corner) => project(recv, at, corner)[axis]!);
+                const middle = (Math.min(...across) + Math.max(...across)) / 2;
+                if (!empty && !level) near(`the middle of ${i}`, [middle], [0], 2 / side);
+            }
             const origin = project(recv, at, [0, 0, 0]);
             for (const axis of [0, 1]) {
                 const texel = (origin[axis]! * side) / 2;

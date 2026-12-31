@@ -209,7 +209,7 @@ export function cascadeFit(
     const px = camWorld[12];
     const py = camWorld[13];
     const pz = camWorld[14];
-    // forward (local -Z), right (col 0), up (col 1), each normalized
+    // forward (local -Z), normalized
     let fx = -camWorld[8];
     let fy = -camWorld[9];
     let fz = -camWorld[10];
@@ -217,35 +217,29 @@ export function cascadeFit(
     fx /= fl;
     fy /= fl;
     fz /= fl;
-    let rx = camWorld[0];
-    let ry = camWorld[1];
-    let rz = camWorld[2];
-    const rl = Math.sqrt(rx * rx + ry * ry + rz * rz) || 1;
-    rx /= rl;
-    ry /= rl;
-    rz /= rl;
-    let ux = camWorld[4];
-    let uy = camWorld[5];
-    let uz = camWorld[6];
-    const ul = Math.sqrt(ux * ux + uy * uy + uz * uz) || 1;
-    ux /= ul;
-    uy /= ul;
-    uz /= ul;
+    // right and up keep their lengths: a scaled camera sees each axis by its scale over the depth's
+    const rx = camWorld[0];
+    const ry = camWorld[1];
+    const rz = camWorld[2];
+    const ux = camWorld[4];
+    const uy = camWorld[5];
+    const uz = camWorld[6];
 
-    // the slice half-extents at the near and far split grow linearly (tan(fov/2)); aspect widens the
-    // horizontal, and a scaled camera sees each axis by its scale over the depth's
-    const tanH = (Math.tan((fov * Math.PI) / 360) * ul) / fl;
-    const tanW = (Math.tan((fov * Math.PI) / 360) * aspect * rl) / fl;
-    const farH = farSplit * tanH;
-    const farW = farSplit * tanW;
-    const nearH = nearSplit * tanH;
-    const nearW = nearSplit * tanW;
+    // the slice half-extents along them at the near and far split grow linearly (tan(fov/2)); aspect
+    // widens the horizontal
+    const tan = Math.tan((fov * Math.PI) / 360) / fl;
+    const farH = farSplit * tan;
+    const farW = farH * aspect;
+    const nearH = nearSplit * tan;
+    const nearW = nearH * aspect;
+    const rl = Math.sqrt(rx * rx + ry * ry + rz * rz);
+    const ul = Math.sqrt(ux * ux + uy * uy + uz * uz);
     // Bevy's `calculate_cascade`: the box side is the slice's longest chord, the larger of its body and
     // far-plane diagonals, so it stays constant as the camera rotates; the box centers on the corners'
     // light-space bounds, which that side always spans. The midpoint of the longest chord is no such
     // center: it leaves other corners outside the box, where the receiver reads lit.
-    const body = Math.hypot(farW + nearW, farH + nearH, farSplit - nearSplit);
-    const farDiagonal = 2 * Math.hypot(farW, farH);
+    const body = Math.hypot((farW + nearW) * rl, (farH + nearH) * ul, farSplit - nearSplit);
+    const farDiagonal = 2 * Math.hypot(farW * rl, farH * ul);
     const b = lightBasis(dir, _basis);
     const lrx = b[0];
     const lry = b[1];
@@ -314,7 +308,7 @@ export function orthoFootprintFit(
     const px = camWorld[12];
     const py = camWorld[13];
     const pz = camWorld[14];
-    // forward (local -Z), right (col 0), up (col 1), each normalized
+    // forward (local -Z), normalized
     let fx = -camWorld[8];
     let fy = -camWorld[9];
     let fz = -camWorld[10];

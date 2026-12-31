@@ -131,7 +131,8 @@ export function shadowDirectionalLight(world: World): number {
         if (!light.shadowMapsEnabled.get(eid)) continue;
         enabled++;
         const illuminance = light.illuminance.get(eid);
-        if (illuminance > brightness || (illuminance === brightness && eid < selected)) {
+        // Entities come in ascending order, so a tie keeps the lower.
+        if (illuminance > brightness) {
             selected = eid;
             brightness = illuminance;
         }
