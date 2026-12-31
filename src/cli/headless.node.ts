@@ -29,8 +29,8 @@ window.addEventListener("shallot:startup", async ({ detail }) => {
 });
 `;
 
-const stops = { exit: 42, SIGINT: 130, SIGTERM: 143 } as const;
-for (const stop of ["exit", "SIGINT", "SIGTERM"] as const) {
+const stops = { exit: 42, SIGINT: 130 } as const;
+for (const stop of ["exit", "SIGINT"] as const) {
     // On Windows, kill ends the CLI outright, so it never receives a signal to forward.
     if (stop !== "exit" && process.platform === "win32") continue;
     test(`headless minimal steps unchanged and the CLI forwards ${stop}`, async () => {

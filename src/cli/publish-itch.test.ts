@@ -1,8 +1,18 @@
 import { afterAll, afterEach, beforeEach, expect, spyOn, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import * as childProcess from "node:child_process";
+import {
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    rmSync,
+    statSync,
+    writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { deflateRawSync } from "node:zlib";
+import { TIMEOUT } from "@dylanebert/shallot/testing";
 import * as projectBuild from "../project";
 import { parseCliArgs } from "./index";
 import { preflightPublish, publishProject, readPublishLink } from "./publish";
@@ -20,6 +30,7 @@ import {
     itchPageUrl,
     itchPush,
     liveItchBuild,
+    runButler,
     waitForItchBuild,
 } from "./publish-itch";
 import * as verify from "./publish-verify";
@@ -192,6 +203,13 @@ test("a pushed build is live only once it is the channel's completed head", () =
     expect(() => itchBuildState(itchChannel(project, failed), 2182067)).toThrow(
         "itch.io failed to process build 2182067",
     );
+    // Another build's failure is not this one's, but fails a wait for whatever is pending.
+    const channel = itchChannel(project, failed);
+    expect(itchBuildState(channel, 1)).toEqual({ done: false, state: "failed" });
+    expect(() => itchBuildState(channel)).toThrow("itch.io failed to process build 2182067");
+    const head = { id: 5, state: "failed" };
+    expect(() => itchBuildState({ uploadId: 1, head }, 5)).toThrow("failed to process build 5");
+    expect(itchBuildState({ uploadId: 1, head }, 6)).toEqual({ done: false, state: "failed" });
 });
 
 test("the processing wait polls until the build is the completed head, and is bounded", async () => {
@@ -207,6 +225,40 @@ test("the processing wait polls until the build is the completed head, and is bo
     await expect(
         waitForItchBuild(project, 2182067, () => answer("statusProcessing"), 20, 5),
     ).rejects.toThrow("itch.io has not processed build 2182067 after 0 minutes (processing)");
+});
+
+test("a stuck butler is stopped, and is given no longer than the processing wait has left", async () => {
+    const spawn = spyOn(childProcess, "spawnSync").mockReturnValue({
+        status: null,
+        error: Object.assign(new Error("spawnSync butler ETIMEDOUT"), { code: "ETIMEDOUT" }),
+    } as unknown as ReturnType<typeof childProcess.spawnSync>);
+    try {
+        const limits: number[] = [];
+        await expect(
+            waitForItchBuild(
+                project,
+                2182067,
+                (limit) => {
+                    limits.push(limit);
+                    return runButler("butler", ["status"], { timeout: TIMEOUT.cheap });
+                },
+                1500,
+            ),
+        ).rejects.toThrow(
+            `butler status did not answer within ${Math.ceil(TIMEOUT.cheap / 1000)} s.`,
+        );
+        expect(limits).toHaveLength(1);
+        expect(limits[0]!).toBeLessThanOrEqual(1500);
+        expect(spawn.mock.calls[0]![2]).toMatchObject({
+            timeout: TIMEOUT.cheap,
+            killSignal: "SIGKILL",
+        });
+        spawn.mockReturnValue({ status: null, error: new Error("EACCES") } as never);
+        expect(() => runButler("butler", ["push"])).toThrow("EACCES");
+        expect(spawn.mock.calls[1]![2]!.timeout).toBeUndefined();
+    } finally {
+        spawn.mockRestore();
+    }
 });
 
 test("the report names the page settings verification cannot see, and where to set them", () => {
@@ -297,6 +349,31 @@ for (const key of ["stored-key", "", " \n", "\u0085", undefined]) {
         }
     });
 }
+
+test("butler's saved login is found where butler keeps it on each host", () => {
+    const env = process.env;
+    const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+    try {
+        for (const [host, home, path] of [
+            ["darwin", "HOME", "Library/Application Support/itch"],
+            ["linux", "HOME", ".config/itch"],
+            ["win32", "USERPROFILE", ".config/itch"],
+        ] as const) {
+            const directory = mkdtempSync(join(root, "home-"));
+            process.env = { [home]: directory };
+            Object.defineProperty(process, "platform", { ...platform, value: host });
+            expect(itch.hasButlerCredentials()).toBe(false);
+            mkdirSync(join(directory, path), { recursive: true });
+            writeFileSync(join(directory, path, "butler_creds"), "key");
+            expect(itch.hasButlerCredentials()).toBe(true);
+        }
+        process.env = { BUTLER_API_KEY: "key" };
+        expect(itch.hasButlerCredentials()).toBe(true);
+    } finally {
+        process.env = env;
+        Object.defineProperty(process, "platform", platform);
+    }
+});
 
 test("an unlinked itch publish without a terminal refuses before fetching butler or building", async () => {
     const directory = mkdtempSync(join(root, "unlinked-"));

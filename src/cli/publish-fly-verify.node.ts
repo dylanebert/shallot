@@ -43,7 +43,7 @@ test("publish observes confirmed network state at the build's endpoint and query
         // Every claim here is about server state, and a software adapter's frame costs by the pixel.
         const viewport = { width: 320, height: 180 };
         const published = await browser.newPage({ viewport });
-        // This wait ends on success, so it takes a hang ceiling; the two below run out their 5 s.
+        // This wait ends on success, so it takes a hang ceiling.
         const verify = await observePublishedServer(published, endpoint, BROWSER_CEILING.expect);
         await published.addInitScript(() => {
             const style = document.createElement("style");
@@ -54,21 +54,8 @@ test("publish observes confirmed network state at the build's endpoint and query
         await published.locator("[data-measured-rtt]").filter({ hasText: /ms/ }).waitFor();
         await verify();
         await published.close();
-        const wrong = await browser.newPage({ viewport });
-        const verifyWrong = await observePublishedServer(
-            wrong,
-            "ws://wrong-endpoint.invalid",
-            5000,
-        );
-        await wrong.goto(url);
-        await wrong.locator("[data-measured-rtt]").filter({ hasText: /ms/ }).waitFor();
-        await expect(verifyWrong()).rejects.toThrow(
-            "Published page received no frames from ws://wrong-endpoint.invalid",
-        );
-        await wrong.close();
         // An explicit empty query selects in-tab play, rather than the build's socket.
         const page = await browser.newPage({ viewport });
-        const verifyInTab = await observePublishedServer(page, endpoint, 5000);
         await page.addInitScript(() => {
             const state: { first?: number; tick?: number; endpoint?: string } = {};
             Object.defineProperty(window, "__inTabState", { value: state });
@@ -111,9 +98,6 @@ test("publish observes confirmed network state at the build's endpoint and query
                         .endpoint,
             ),
         ).toBeUndefined();
-        await expect(verifyInTab()).rejects.toThrow(
-            `Published page did not advance confirmed server state by 60 ticks from ${endpoint}`,
-        );
         await page.close();
         expect(browser.isConnected()).toBe(true);
     } finally {

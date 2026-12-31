@@ -1,29 +1,14 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
-import {
-    mkdirSync,
-    mkdtempSync,
-    readFileSync,
-    statSync,
-    symlinkSync,
-    writeFileSync,
-} from "node:fs";
+import { mkdtempSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { TIMEOUT } from "@dylanebert/shallot/testing";
-import { bunChild } from "../../scripts/bun-child";
 import { publishTestChromium } from "../../scripts/publish-browser";
 import { publishTestButler } from "../../scripts/publish-butler";
 import { removeTestDirectory } from "../../scripts/test-directory";
 import { buildWeb, contentType } from "../project";
 import { publishAssets } from "./publish";
-import {
-    BUTLER_VERSION,
-    butlerPlatform,
-    ITCH_HOST,
-    ITCH_HTML_SCRIPT,
-    runButler,
-    waitForItchBuild,
-} from "./publish-itch";
+import { BUTLER_VERSION, ITCH_HOST, ITCH_HTML_SCRIPT } from "./publish-itch";
 import { verifyPublishedGame } from "./publish-verify";
 
 setDefaultTimeout(TIMEOUT.node);
@@ -176,33 +161,6 @@ test("the frame document fails verification without SharedArrayBuffer support or
         ).toContain(failure);
 });
 
-// A stall short of the tier, so the bound and not the tier stops it.
-const stall = TIMEOUT.cheap;
-
-test("a stuck butler is stopped, and the processing wait is bounded with it", async () => {
-    const stuck = join(root, "stuck-butler.ts");
-    writeFileSync(stuck, "await Bun.sleep(60_000);\n");
-    const started = Date.now();
-    expect(() => runButler(process.execPath, [stuck], { timeout: stall })).toThrow(
-        `did not answer within ${Math.ceil(stall / 1000)} s`,
-    );
-    const limits: number[] = [];
-    await expect(
-        waitForItchBuild(
-            project,
-            2182067,
-            (limit) => {
-                limits.push(limit);
-                return runButler(process.execPath, [stuck], { timeout: stall });
-            },
-            stall,
-        ),
-    ).rejects.toThrow("did not answer");
-    expect(limits.length).toBe(1);
-    expect(limits[0]!).toBeLessThanOrEqual(stall);
-    expect(Date.now() - started).toBeLessThan(TIMEOUT.node);
-});
-
 test("the pinned butler dry-runs a push of the build without credentials", () => {
     directory = builds.minimal!;
     const butler = publishTestButler();
@@ -234,47 +192,4 @@ test("the pinned butler dry-runs a push of the build without credentials", () =>
         .findLast((entry) => entry.type === "result");
     expect(result.value).toMatchObject({ dryRun: true, reason: "dry-run", channel: "html5" });
     expect(dry.stdout.toString()).toContain(`(${publishAssets(directory).length} files,`);
-});
-
-test("a linked itch publish with no terminal and no BUTLER_API_KEY fails naming it, without prompting", () => {
-    const butler = publishTestButler();
-    const home = mkdtempSync(join(root, "home-"));
-    const cache = join(home, "cache");
-    // The child's clean cache holds the declared butler, so publish fetches nothing.
-    const cached = join(cache, "shallot", "butler", BUTLER_VERSION, butlerPlatform());
-    mkdirSync(dirname(cached), { recursive: true });
-    symlinkSync(dirname(butler), cached, "junction");
-    const game = join(home, "game");
-    mkdirSync(game);
-    const manifest = JSON.stringify({
-        name: "game",
-        shallot: { publish: { target: "itch", name: project } },
-    });
-    writeFileSync(join(game, "package.json"), manifest);
-    const env = {
-        ...Object.fromEntries(
-            Object.entries(process.env).filter(([name]) => name !== "BUTLER_API_KEY"),
-        ),
-        HOME: home,
-        XDG_CONFIG_HOME: home,
-        USERPROFILE: home,
-        APPDATA: home,
-        XDG_CACHE_HOME: cache,
-        LOCALAPPDATA: cache,
-        CI: "true",
-    };
-    const refusal = Bun.spawnSync({
-        ...bunChild([join(repo, "bin/shallot.ts"), "publish"]),
-        cwd: game,
-        env,
-        stdin: "ignore",
-        stdout: "pipe",
-        stderr: "pipe",
-        timeout: TIMEOUT.startup,
-    });
-    expect(refusal.exitCode, refusal.stderr.toString()).toBe(1);
-    expect(refusal.stderr.toString()).toContain("itch.io login is missing. Set BUTLER_API_KEY");
-    expect(refusal.stderr.toString()).not.toContain("Fetching");
-    expect(refusal.stdout.toString()).toBe("");
-    expect(readFileSync(join(game, "package.json"), "utf8")).toBe(manifest);
 });

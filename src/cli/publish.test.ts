@@ -7,6 +7,7 @@ import {
     readFileSync,
     rmSync,
     statSync,
+    symlinkSync,
     writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,6 +17,7 @@ import { normalizePath } from "../project/paths";
 import { parseCliArgs } from "./index";
 import {
     preflightPublish,
+    publishAssets,
     publishHeaders,
     publishInteraction,
     publishProject,
@@ -24,6 +26,8 @@ import {
 } from "./publish";
 import * as cloudflare from "./publish-cloudflare";
 import {
+    CLOUDFLARE_LOGIN_ARGS,
+    CLOUDFLARE_LOGIN_DISCLOSURE,
     cloudflareConfig,
     cloudflareDeployment,
     WRANGLER_VERSION,
@@ -213,6 +217,71 @@ test("deployment reporting consumes Wrangler's structured result, not its prose"
     expect(() => cloudflareDeployment(answer(0, "https://game.user.workers.dev"))).toThrow(
         "did not report",
     );
+});
+
+test("inline login requests only publishing scopes and discloses shared Wrangler login", () => {
+    expect(CLOUDFLARE_LOGIN_ARGS).toEqual([
+        "login",
+        "--scopes",
+        "account:read",
+        "user:read",
+        "workers_scripts:write",
+    ]);
+    expect(CLOUDFLARE_LOGIN_DISCLOSURE).toContain("offline_access");
+    expect(CLOUDFLARE_LOGIN_DISCLOSURE).toContain("shared with other Wrangler use");
+});
+
+test("publish refuses a server it does not know and a pending link it did not write, before any provider", async () => {
+    await expect(publishProject("/no-such-project", undefined, "aws")).rejects.toThrow(
+        "Unknown server target: aws. Available: fly.",
+    );
+    const directory = mkdtempSync(join(root, "pending-"));
+    for (const publishServer of [
+        { target: "fly", app: "../x" },
+        { target: "aws", app: "a1" },
+        null,
+    ]) {
+        writeFileSync(
+            join(directory, "package.json"),
+            JSON.stringify({ shallot: { publishServer } }),
+        );
+        await expect(publishProject(directory)).rejects.toThrow("Invalid shallot.publishServer");
+    }
+});
+
+test.skipIf(process.platform === "win32")(
+    "a web build with a symbolic link is refused by its path",
+    () => {
+        const directory = mkdtempSync(join(root, "assets-"));
+        mkdirSync(join(directory, "b"));
+        writeFileSync(join(directory, "b/file"), "four");
+        writeFileSync(join(directory, "a"), "");
+        expect(publishAssets(directory)).toEqual([
+            { path: "a", size: 0 },
+            { path: "b/file", size: 4 },
+        ]);
+        symlinkSync("file", join(directory, "b/link"));
+        expect(() => publishAssets(directory)).toThrow("b/link: publish refuses symbolic links");
+    },
+);
+
+test("a host without Node.js is told Wrangler needs it", () => {
+    const spawn = spyOn(childProcess, "spawnSync");
+    try {
+        for (const [code, message] of [
+            ["ENOENT", "requires Node.js 22 or newer on PATH"],
+            ["EACCES", "spawn failed"],
+        ] as const) {
+            spawn.mockReturnValue({
+                error: Object.assign(new Error("spawn failed"), { code }),
+            } as never);
+            expect(() =>
+                cloudflare.runWrangler(root, "cli", ["whoami"], join(root, "out")),
+            ).toThrow(message);
+        }
+    } finally {
+        spawn.mockRestore();
+    }
 });
 
 for (const scenario of ["package-lock.json", "bun.lock", "bun.lock with member Cargo.lock"]) {

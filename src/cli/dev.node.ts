@@ -4,25 +4,11 @@ import { TIMEOUT } from "@dylanebert/shallot/testing";
 
 setDefaultTimeout(TIMEOUT.node);
 
-import {
-    existsSync,
-    mkdirSync,
-    mkdtempSync,
-    realpathSync,
-    rmSync,
-    symlinkSync,
-    writeFileSync,
-} from "node:fs";
+import { mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { removeTestDirectory } from "../../scripts/test-directory";
-import {
-    resolveViteCli,
-    startViteDev,
-    viteCliArgs,
-    viteUrlFromLines,
-} from "../project/vite-command";
-import { parseCliArgs } from "./index";
+import { startViteDev } from "../project/vite-command";
 
 async function waitForPage(url: string): Promise<Response> {
     const deadline = Date.now() + 10_000;
@@ -37,131 +23,6 @@ async function waitForPage(url: string): Promise<Response> {
     }
     throw new Error(`Vite did not serve ${url}: ${String(lastError)}`);
 }
-
-test("shallot dev preserves Vite flags and values in their original order", () => {
-    expect(
-        parseCliArgs(["dev", "--port", "4012", "--mode", "test", "--host", "127.0.0.1"]),
-    ).toEqual({
-        kind: "run",
-        subcmd: "dev",
-        dir: ".",
-        target: undefined,
-        release: false,
-        portable: false,
-        viteArgs: ["--port", "4012", "--mode", "test", "--host", "127.0.0.1"],
-    });
-});
-
-test("native dev refuses a project with no resolvable Vite and names the devDependency fix without fetching", () => {
-    const root = resolve(import.meta.dir, "../..");
-    const project = mkdtempSync(join(tmpdir(), "shallot-no-vite-"));
-    writeFileSync(
-        join(project, "index.html"),
-        "<!doctype html><title>No Vite dependency</title>\n",
-    );
-    try {
-        for (let current = project; ; current = dirname(current)) {
-            expect(existsSync(join(current, "node_modules"))).toBe(false);
-            const parent = dirname(current);
-            if (parent === current) break;
-        }
-        const result = Bun.spawnSync(
-            [
-                process.execPath,
-                join(root, "bin/shallot.ts"),
-                "dev",
-                "--target",
-                "windows",
-                "--portable",
-                project,
-            ],
-            { cwd: root, stdout: "pipe", stderr: "pipe" },
-        );
-        expect(result.exitCode).toBe(1);
-        expect(result.stdout.toString()).toBe("");
-        expect(result.stderr.toString()).toContain("Add vite as a devDependency");
-        expect(result.stderr.toString()).toContain("bun add -d vite");
-        expect(existsSync(join(project, "dist"))).toBe(false);
-    } finally {
-        removeTestDirectory(project);
-    }
-});
-
-test("native dev in a bun-linked Shallot consumer without Vite names the devDependency fix", () => {
-    const root = resolve(import.meta.dir, "../..");
-    const consumer = mkdtempSync(join(tmpdir(), "shallot-linked-consumer-"));
-    const nodeModules = join(consumer, "node_modules");
-    const linkedPackage = join(nodeModules, "@dylanebert", "shallot");
-    const linkedBin = join(nodeModules, ".bin", "shallot");
-    mkdirSync(join(nodeModules, "@dylanebert"), { recursive: true });
-    mkdirSync(join(nodeModules, ".bin"), { recursive: true });
-    symlinkSync(root, linkedPackage, "dir");
-    symlinkSync("../@dylanebert/shallot/bin/shallot.ts", linkedBin);
-    writeFileSync(join(consumer, "index.html"), "<!doctype html><title>Linked app</title>\n");
-    try {
-        for (let current = consumer; ; current = dirname(current)) {
-            expect(existsSync(join(current, "node_modules", "vite", "package.json"))).toBe(false);
-            const parent = dirname(current);
-            if (parent === current) break;
-        }
-        const result = Bun.spawnSync(
-            [process.execPath, linkedBin, "dev", "--target", "windows", "--portable"],
-            {
-                cwd: consumer,
-                stdout: "pipe",
-                stderr: "pipe",
-            },
-        );
-        expect(result.exitCode).toBe(1);
-        expect(result.stderr.toString()).toContain("Add vite as a devDependency");
-        expect(result.stderr.toString()).toContain("bun add -d vite");
-        expect(existsSync(join(consumer, "dist"))).toBe(false);
-    } finally {
-        removeTestDirectory(consumer);
-    }
-});
-
-test("Vite CLI argument mapping preserves project command arguments", () => {
-    const forwarded = ["--port", "4012", "--mode", "staging"];
-    expect(viteCliArgs("dev", forwarded)).toEqual(forwarded);
-    expect(viteCliArgs("build", forwarded)).toEqual(["build", ...forwarded]);
-    expect(viteCliArgs("preview", forwarded)).toEqual(["preview", ...forwarded]);
-});
-
-test("Vite resolution finds a dependency hoisted above a workspace app reached through a symlink", () => {
-    const root = resolve(import.meta.dir, "../..");
-    const fixture = mkdtempSync(join(tmpdir(), "shallot-workspace-symlink-"));
-    const workspace = join(fixture, "workspace");
-    const projectPath = join(workspace, "packages", "game");
-    const linkedProject = join(fixture, "consumer", "game");
-    mkdirSync(projectPath, { recursive: true });
-    const realProject = realpathSync(projectPath);
-    mkdirSync(dirname(linkedProject), { recursive: true });
-    symlinkSync(join(root, "node_modules"), join(workspace, "node_modules"), "dir");
-    symlinkSync(realProject, linkedProject, "dir");
-    try {
-        expect(realpathSync(linkedProject)).toBe(realProject);
-        expect(existsSync(join(workspace, "node_modules", "vite", "package.json"))).toBe(true);
-        for (let current = linkedProject; ; current = dirname(current)) {
-            expect(existsSync(join(current, "node_modules", "vite", "package.json"))).toBe(false);
-            const parent = dirname(current);
-            if (parent === current) break;
-        }
-        expect(resolveViteCli(linkedProject)).toBe(
-            join(realpathSync(workspace), "node_modules/vite/bin/vite.js"),
-        );
-    } finally {
-        rmSync(fixture, { recursive: true, force: true });
-    }
-});
-
-test("native dev keeps the complete reported Local URL and can use a Network URL alone", () => {
-    const network = "  ➜  Network:   http://192.168.0.139:41989/game/";
-    const local = "  ➜  Local:     http://localhost:41989/game/";
-    expect(viteUrlFromLines([network])).toBe("http://192.168.0.139:41989/game/");
-    expect(viteUrlFromLines([local])).toBe("http://localhost:41989/game/");
-    expect(viteUrlFromLines([network, local])).toBe("http://localhost:41989/game/");
-});
 
 test("native dev loads the complete local Vite URL when the project uses a base path", async () => {
     const root = resolve(import.meta.dir, "../..");

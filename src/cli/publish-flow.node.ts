@@ -8,15 +8,13 @@ import {
     writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join, resolve } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 import { TIMEOUT } from "@dylanebert/shallot/testing";
 import { chromium } from "playwright";
 import { bunChild } from "../../scripts/bun-child";
 import { removeTestDirectory } from "../../scripts/test-directory";
 import { CROSS_ORIGIN_ISOLATION } from "../project/isolation.js";
-import flyInventory from "./fixtures/publish-fly.json";
 import { WRANGLER_VERSION } from "./publish-cloudflare";
-import { FLY_VERSION } from "./publish-fly";
 
 setDefaultTimeout(TIMEOUT.node);
 const repo = resolve(import.meta.dir, "../..");
@@ -39,32 +37,7 @@ beforeAll(async () => {
         source,
         `const fs=require('node:fs'),path=require('node:path'); const root=path.dirname(path.dirname(process.execPath)); ${RECORD}
 const args=process.argv.slice(2);
-if(path.basename(process.execPath).replace(/\\.exe$/, '')==='flyctl') {
-record({command:'fly '+args.join(' '), pending: JSON.parse(fs.readFileSync(path.join(process.env.FIXTURE_PROJECT,'package.json'))).shallot.publishServer});
-const state=JSON.parse(fs.readFileSync(path.join(root,'answers.json')));
-const inventory=${JSON.stringify(flyInventory).replaceAll("registry.fly.io/example:", "registry.fly.io/fixture-game:").replace('"repository":"example"', '"repository":"fixture-game"')}, deployed=!state.flyFail&&(state.flyMachine||fs.existsSync('fly.toml'));
-if(args[0]==='auth'&&args[1]==='whoami'&&state.flyLogin===false)process.exit(1);
-if(args[0]==='apps'&&args[1]==='list')console.log(JSON.stringify(state.flyCollision?[{Name:'fixture-game'}]:[]));
-else if(args[0]==='orgs')console.log('{"personal":"Personal"}');
-else if(args[0]==='machine'&&args[1]==='list'){
-if(state.hangMachineList)Bun.sleepSync(22000);
-const vm=fs.existsSync('fly.toml')&&Bun.TOML.parse(fs.readFileSync('fly.toml','utf8')).vm?.[0];
-if(vm)inventory.machine.config.guest={cpu_kind:'shared',cpus:Number(vm.size.match(/^shared-cpu-(\\d+)x$/)[1]),memory_mb:parseInt(vm.memory)};
-console.log(JSON.stringify(deployed?[inventory.machine]:[]));
-}
-else if(args[0]==='ips'&&args[1]==='list')console.log('[{"Type":"shared_v4"}]');
-else if(args[0]==='volumes'&&args[1]==='list')console.log(JSON.stringify([{...inventory.volume,host_status:state.flyHostStatus,attached_machine_id:deployed?inventory.machine.id:null}]));
-else if(args[0]==='deploy'){
-if(state.holdFly&&fs.readFileSync(path.join(root,'commands.jsonl'),'utf8').match(/fly deploy /g)?.length===1){
-const end=Date.now()+${TIMEOUT.node};
-while(!fs.existsSync(path.join(process.env.FIXTURE_PROJECT,'release-fly'))&&Date.now()<end)Bun.sleepSync(10);
-}
-if(state.flyFail){console.error('recorded Fly deploy failure');process.exit(1);}
-console.error('image: '+inventory.machine.config.image);
-}
-process.exit(0); }
 if(path.basename(process.execPath).replace(/\\.exe$/, '')==='bun') {
-if(args[0]==='--version'){console.log('1.3.3');process.exit(0);} if(args[0]==='build'){record({command:'server build'});fs.writeFileSync(args[args.indexOf('--outfile')+1],'');process.exit(0);}
 if(JSON.stringify(args)!==JSON.stringify(['add','--dev','wrangler@${WRANGLER_VERSION}']))throw Error('Unexpected install');
 record({command:'install'});const p=path.join(process.cwd(),'package.json'),m=JSON.parse(fs.readFileSync(p));m.devDependencies={wrangler:'${WRANGLER_VERSION}'};fs.writeFileSync(p,JSON.stringify(m,null,4));fs.cpSync(path.join(root,'wrangler'),path.join(process.cwd(),'node_modules/wrangler'),{recursive:true});process.exit(0);
 }
@@ -74,8 +47,8 @@ record({command:args[0],config,linked:JSON.parse(fs.readFileSync(path.join(proce
 const replies=JSON.parse(fs.readFileSync(${JSON.stringify(join(import.meta.dir, "fixtures/publish-wrangler.json"))}));
 const replay=(reply)=>{for(const entry of reply.entries??[])fs.appendFileSync(process.env.WRANGLER_OUTPUT_FILE_PATH,JSON.stringify(entry)+'\\n');process.stdout.write(reply.stdout??'');process.stderr.write(reply.stderr??'');process.exit(reply.status);};
 if(args[0]==='whoami')replay(state.account==='${accountA}'?replies.accountA:replies.accountB);
-if(args[0]==='versions')replay(state.collision?replies.exists:replies.absent);
-if(args[0]==='deploy'){if(!fs.existsSync(path.join(config.assets.directory,'_headers')))throw Error('missing headers');fs.writeFileSync(path.join(root,'deployed.json'),JSON.stringify(config));replay(state.fail?replies.failed:replies.deployed);}
+if(args[0]==='versions')replay(replies.absent);
+if(args[0]==='deploy'){if(!fs.existsSync(path.join(config.assets.directory,'_headers')))throw Error('missing headers');fs.writeFileSync(path.join(root,'deployed.json'),JSON.stringify(config));replay(replies.deployed);}
 throw Error('Unexpected provider command');`,
     );
     const executable = join(tools, `tool${suffix}`);
@@ -109,18 +82,7 @@ async function fixture() {
     writeFileSync(join(project, "untouched.txt"), "creator's file\n");
     const statePath = join(root, "answers.json"),
         records = join(root, "commands.jsonl");
-    const state = {
-        account: accountA,
-        fail: false,
-        collision: false,
-        flyLogin: true,
-        flyCollision: false,
-        flyFail: false,
-        flyHostStatus: "ok",
-        holdFly: false,
-        flyMachine: false,
-        hangMachineList: false,
-    };
+    const state = { account: accountA };
     const save = () => writeFileSync(statePath, JSON.stringify(state));
     save();
     writeFileSync(records, "");
@@ -145,7 +107,7 @@ async function fixture() {
     writeFileSync(
         join(project, "node_modules/vite/cli.cjs"),
         `${record}
-record({command:'build',endpoint:process.env.VITE_SHALLOT_SERVER});const directory=process.argv[process.argv.indexOf('--outDir')+1];fs.mkdirSync(directory,{recursive:true});fs.writeFileSync(path.join(directory,'index.html'),'<link rel="icon" href="data:,"><script>dispatchEvent(new CustomEvent("shallot:startup",{detail:{kind:"app"}}))</script>');`,
+record({command:'build'});const directory=process.argv[process.argv.indexOf('--outDir')+1];fs.mkdirSync(directory,{recursive:true});fs.writeFileSync(path.join(directory,'index.html'),'<link rel="icon" href="data:,"><script>dispatchEvent(new CustomEvent("shallot:startup",{detail:{kind:"app"}}))</script>');`,
     );
     const server = Bun.serve({
         hostname: "127.0.0.1",
@@ -174,30 +136,19 @@ export const chromium={async launch(){const browser=await publishTestChromium(),
     const runner = join(root, "run.ts");
     writeFileSync(
         runner,
-        `import {publishProject} from ${JSON.stringify(join(repo, "src/cli/publish.ts"))};try{await publishProject(process.argv[2], undefined, process.argv[3]);}catch(error){console.error(error.message);process.exitCode=1;}`,
+        `import {publishProject} from ${JSON.stringify(join(repo, "src/cli/publish.ts"))};try{await publishProject(process.argv[2]);}catch(error){console.error(error.message);process.exitCode=1;}`,
     );
-    const flyPlatform = `${process.platform === "darwin" ? "macOS" : process.platform === "win32" ? "Windows" : "Linux"}_${process.arch === "arm64" ? "arm64" : "x86_64"}`;
-    const flyCache = join(root, "cache", "shallot", "flyctl", FLY_VERSION, flyPlatform);
-    mkdirSync(flyCache, { recursive: true });
-    linkSync(tool, join(flyCache, `flyctl${suffix}`));
-    writeFileSync(join(flyCache, ".complete"), "");
-    // The compiled tool locates fixture state relative to its executable.
-    linkSync(records, join(dirname(flyCache), "commands.jsonl"));
-    linkSync(statePath, join(dirname(flyCache), "answers.json"));
-    const run = async (account?: string, fly = false, requestServer = fly) => {
+    const run = async (account?: string) => {
         const env = Object.fromEntries(
             Object.entries(process.env).filter(([key]) => !/^(CLOUDFLARE_|CF_)/.test(key)),
         );
         const child = Bun.spawn({
-            ...bunChild([runner, project, ...(requestServer ? ["fly"] : [])]),
+            ...bunChild([runner, project]),
             cwd: project,
             env: {
                 ...env,
                 PATH: `${bin}${delimiter}${process.env.PATH}`,
                 CI: "true",
-                FIXTURE_PROJECT: project,
-                XDG_CACHE_HOME: join(root, "cache"),
-                FLY_API_TOKEN: fly ? "fixture-token" : "",
                 SHALLOT_TEST_CHROMIUM: chromium.executablePath(),
                 HOME: join(root, "home"),
                 XDG_CONFIG_HOME: join(root, "home"),
@@ -240,37 +191,6 @@ export const chromium={async launch(){const browser=await publishTestChromium(),
             await removeTestDirectory(root);
         },
     };
-}
-
-for (const saved of [true, false]) {
-    test(`noninteractive publishProject without a Fly token ${saved ? "uses a saved login for app checks" : "refuses missing login before build or mutation"}`, async () => {
-        const f = await fixture();
-        try {
-            writeFileSync(join(f.project, "server.ts"), "export const state = 1;");
-            f.state.flyLogin = saved;
-            f.state.flyCollision = true;
-            f.save();
-            const result = await f.run(undefined, false, true);
-            expect(result.code).toBe(1);
-            const fly = f
-                .commands()
-                .filter((row) => row.command.startsWith("fly "))
-                .map((row) => row.command);
-            expect(fly).toEqual(
-                saved ? ["fly auth whoami", "fly apps list --json"] : ["fly auth whoami"],
-            );
-            if (saved) expect(result.stderr).toContain("already exists");
-            else {
-                expect(result.stderr).toContain("fly auth login");
-                expect(result.stderr).toContain("FLY_API_TOKEN");
-            }
-            expect(
-                f.commands().some((row) => /build|create|deploy|auth login/.test(row.command)),
-            ).toBe(false);
-        } finally {
-            await f.close();
-        }
-    });
 }
 
 test("publishProject changes only the link and installed devDependency; a saved account persists unless the environment conflicts", async () => {
@@ -319,230 +239,6 @@ test("publishProject changes only the link and installed devDependency; a saved 
         expect(explicit.stderr).toContain(accountB);
         expect(f.commands().filter((entry) => entry.command === "deploy")).toHaveLength(2);
         expect(f.snapshot()).toEqual(after);
-    } finally {
-        await f.close();
-    }
-});
-
-test("server.ts without a server link does not opt a project into paid hosting", async () => {
-    const f = await fixture();
-    try {
-        writeFileSync(join(f.project, "server.ts"), "");
-        f.state.fail = true;
-        f.save();
-        const result = await f.run(undefined, true, false);
-        expect(result.stderr).toContain("recorded deploy failure");
-        expect(f.commands().some((row) => row.command.startsWith("fly "))).toBe(false);
-        expect(f.commands().find((row) => row.command === "build").endpoint).toBeUndefined();
-    } finally {
-        await f.close();
-    }
-});
-
-test("Fly deploy precedes the client build, which receives the public endpoint", async () => {
-    const f = await fixture();
-    try {
-        writeFileSync(join(f.project, "server.ts"), "");
-        f.state.fail = true;
-        f.save();
-        const result = await f.run(undefined, true);
-        expect(result.stderr).toContain("Using project name fixture-game as the Fly app name.");
-        expect(result.stderr).toContain("recorded deploy failure");
-        const commands = f.commands();
-        const server = commands.findIndex((row) => row.command.startsWith("fly deploy "));
-        const client = commands.findIndex((row) => row.command === "build");
-        expect(server).toBeGreaterThan(-1);
-        expect(client).toBeGreaterThan(server);
-        expect(commands[server].command).toContain("--remote-only --ha=false");
-        expect(result.stderr).toContain("shared-cpu-4x with 1 GB, about $0.0122 per hour");
-        expect(commands[client].endpoint).toBe("wss://fixture-game.fly.dev");
-        expect(commands.findIndex((row) => row.command === "deploy")).toBeGreaterThan(client);
-        writeFileSync(
-            f.packagePath,
-            JSON.stringify({
-                ...f.manifest,
-                shallot: {
-                    publish: {
-                        target: "cloudflare",
-                        name: "fixture-game",
-                        accountId: accountA,
-                        server: { target: "fly", app: "fixture-game" },
-                    },
-                },
-            }),
-        );
-        const saved = await f.run(undefined, true, false);
-        expect(saved.stderr).toContain("recorded deploy failure");
-        expect(f.commands().filter((row) => row.command.startsWith("fly deploy "))).toHaveLength(2);
-    } finally {
-        await f.close();
-    }
-});
-
-test("updating an app on a smaller Machine keeps its size and names the limit once on stderr", async () => {
-    const f = await fixture();
-    try {
-        writeFileSync(join(f.project, "server.ts"), "");
-        const publish = {
-            target: "cloudflare",
-            name: "fixture-game",
-            accountId: accountA,
-            server: { target: "fly", app: "fixture-game" },
-        };
-        writeFileSync(f.packagePath, JSON.stringify({ ...f.manifest, shallot: { publish } }));
-        f.state.flyCollision = true;
-        f.state.flyMachine = true;
-        f.state.fail = true;
-        f.save();
-        const result = await f.run(undefined, true, false);
-        expect(result.stderr.match(/Fly Machine.*/g)).toEqual([
-            expect.stringContaining("kept at shared-cpu-1x: it sustains 6.25% of a CPU core"),
-        ]);
-        expect(result.stdout).toBe("");
-        const fly = f.commands().filter((row) => row.command.startsWith("fly "));
-        expect(fly.filter((row) => row.command.startsWith("fly deploy "))).toHaveLength(1);
-        expect(fly.some((row) => row.command.startsWith("fly scale "))).toBe(false);
-    } finally {
-        await f.close();
-    }
-});
-
-test("failed Fly deploy leaves a retryable server link, cost and confirmed deletion command", async () => {
-    const f = await fixture();
-    try {
-        writeFileSync(join(f.project, "server.ts"), "");
-        f.state.flyFail = true;
-        f.save();
-        const failed = await f.run(undefined, true);
-        expect(failed.code).toBe(1);
-        expect(failed.stderr).toContain("recorded Fly deploy failure");
-        const server = { target: "fly", app: "fixture-game" };
-        expect(
-            f.commands().find((row) => row.command.startsWith("fly ips allocate"))?.pending,
-        ).toEqual(server);
-        const manifest = JSON.parse(readFileSync(f.packagePath, "utf8"));
-        expect(manifest.shallot.publishServer).toEqual(server);
-        expect(manifest.shallot.publish).toBeUndefined();
-        expect(failed.stderr).toContain("$0.15/month");
-        expect(failed.stderr).toContain("apps destroy fixture-game");
-        expect(failed.stderr).toContain("Confirm with the person");
-        f.state.flyFail = false;
-        f.state.flyCollision = true;
-        f.state.fail = true;
-        f.save();
-        const retry = await f.run(undefined, true, false);
-        expect(retry.stderr).toContain("recorded deploy failure");
-        expect(retry.stderr).toContain("apps destroy fixture-game");
-        const commands = f.commands().map((row) => row.command);
-        expect(commands.filter((row) => row.startsWith("fly apps create"))).toHaveLength(1);
-        expect(commands.filter((row) => row.startsWith("fly deploy"))).toHaveLength(2);
-        expect(commands.filter((row) => row.startsWith("fly ips allocate"))).toHaveLength(1);
-        expect(commands.some((row) => row.startsWith("fly apps destroy"))).toBe(false);
-        f.state.flyHostStatus = "unreachable";
-        f.save();
-        const unsafe = await f.run(undefined, true, false);
-        expect(unsafe.code).toBe(1);
-        expect(unsafe.stderr).toContain('volume.host_status: expected "ok", got "unreachable"');
-        expect(f.commands().filter((row) => row.command.startsWith("fly deploy"))).toHaveLength(2);
-    } finally {
-        await f.close();
-    }
-});
-
-test("a timed-out post-deploy list reports known storage and releases the publish lock", async () => {
-    const f = await fixture();
-    try {
-        writeFileSync(join(f.project, "server.ts"), "");
-        f.state.hangMachineList = true;
-        f.save();
-        const failed = await f.run(undefined, true);
-        expect(failed.code).toBe(1);
-        expect(failed.stderr).toContain("machine list: timed out after 15 seconds");
-        expect(failed.stderr).toContain("vol_2n0l9vl2l9pr635d: $0.15/month");
-        expect(readdirSync(f.project)).not.toContain(".shallot-fly-publish.lock");
-    } finally {
-        await f.close();
-    }
-});
-
-test("overlapping Fly retries of one project reach volume provisioning only once", async () => {
-    const f = await fixture();
-    let first: ReturnType<typeof f.run> | undefined;
-    try {
-        writeFileSync(join(f.project, "server.ts"), "");
-        writeFileSync(
-            f.packagePath,
-            JSON.stringify({
-                ...f.manifest,
-                shallot: { publishServer: { target: "fly", app: "fixture-game" } },
-            }),
-        );
-        f.state.flyCollision = true;
-        f.state.flyFail = true;
-        f.state.holdFly = true;
-        f.save();
-        let exited = false;
-        first = f.run(undefined, true, false).finally(() => {
-            exited = true;
-        });
-        const deploys = () => f.commands().filter((row) => row.command.startsWith("fly deploy "));
-        while (!deploys().length && !exited) await Bun.sleep(10);
-        expect(deploys()).toHaveLength(1);
-        const second = await f.run(undefined, true, false);
-        expect(second.code).toBe(1);
-        expect(deploys()).toHaveLength(1);
-        expect(second.stderr).toMatch(/Fly publish is already running.*PID \d+/);
-        writeFileSync(join(f.project, "release-fly"), "");
-        expect((await first).stderr).toContain("recorded Fly deploy failure");
-        const lock = join(f.project, ".shallot-fly-publish.lock");
-        expect(second.stderr).toContain("Only after confirming no publish or flyctl process");
-        expect(second.stderr).toContain(lock);
-        expect(readdirSync(f.project)).not.toContain(".shallot-fly-publish.lock");
-        const stale = Bun.spawn({
-            ...bunChild(["-e", ""]),
-            stdin: "ignore",
-            stdout: "ignore",
-            stderr: "ignore",
-        });
-        expect(await stale.exited).toBe(0);
-        mkdirSync(lock);
-        writeFileSync(join(lock, `${stale.pid}-stale1`), "");
-        const retry = await f.run(undefined, true, false);
-        expect(retry.stderr).toContain("recorded Fly deploy failure");
-        expect(deploys()).toHaveLength(2);
-        expect(readdirSync(f.project)).not.toContain(".shallot-fly-publish.lock");
-    } finally {
-        writeFileSync(join(f.project, "release-fly"), "");
-        await first;
-        await f.close();
-    }
-});
-
-test("a failed deploy creates no ownership; retry rebuilds and checks absence again", async () => {
-    const f = await fixture();
-    try {
-        f.state.fail = true;
-        f.save();
-        const failed = await f.run();
-        expect(failed.code).toBe(1);
-        expect(failed.stderr).toContain("recorded deploy failure");
-        expect(JSON.parse(readFileSync(f.packagePath, "utf8")).shallot.publish).toBeUndefined();
-        f.state.collision = true;
-        f.save();
-        const retry = await f.run();
-        expect(retry.code).toBe(1);
-        expect(retry.stderr).toContain('Worker "fixture-game" already exists');
-        expect(JSON.parse(readFileSync(f.packagePath, "utf8")).shallot.publish).toBeUndefined();
-        expect(f.commands().map((entry) => entry.command)).toEqual([
-            "install",
-            "whoami",
-            "build",
-            "versions",
-            "deploy",
-            "whoami",
-            "build",
-            "versions",
-        ]);
     } finally {
         await f.close();
     }

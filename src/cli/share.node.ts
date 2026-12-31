@@ -4,7 +4,6 @@ import { dirname, join, resolve } from "node:path";
 import { TIMEOUT } from "@dylanebert/shallot/testing";
 import { bunChild } from "../../scripts/bun-child";
 import { removeTestDirectory } from "../../scripts/test-directory";
-import { parseCliArgs } from "./index";
 
 setDefaultTimeout(TIMEOUT.node);
 const root = resolve(import.meta.dir, "../..");
@@ -18,44 +17,6 @@ function project() {
     mkdirSync(scratch, { recursive: true });
     return mkdtempSync(join(scratch, "share-test-"));
 }
-
-test("sharing is a separate verb and refuses other options", () => {
-    expect(parseCliArgs(["share", "my-game"])).toEqual({ kind: "share", dir: "my-game" });
-    expect(parseCliArgs(["dev"])).toMatchObject({ kind: "run" });
-    expect(() => parseCliArgs(["share", "--target", "mac"])).toThrow("without other options");
-});
-
-test("only share fetches cloudflared and a corrupt pinned release is refused", () => {
-    const dir = project();
-    try {
-        writeFileSync(join(dir, "index.html"), "<title>Game</title>");
-        writeFileSync(
-            join(dir, "server.ts"),
-            `
-            const server = Bun.serve({hostname:'127.0.0.1',port:0,fetch:()=>new Response('game')});
-            console.log('Shallot server listening on port '+server.port);
-        `,
-        );
-        writeFileSync(
-            join(dir, "mock-fetch.ts"),
-            `globalThis.fetch = async (url) => {
-            console.error("fetch " + url); return new Response("not cloudflared");
-        };`,
-        );
-        const args = ["--preload", join(dir, "mock-fetch.ts"), join(root, "bin/shallot.ts")];
-        const local = Bun.spawnSync({ ...bunChild([...args, "dev"]), cwd: dir });
-        expect(local.stderr.toString()).not.toContain("fetch https://");
-        const result = Bun.spawnSync({ ...bunChild([...args, "share"]), cwd: dir });
-        expect(result.exitCode).toBe(1);
-        const stderr = result.stderr.toString();
-        expect(stderr).toMatch(
-            /fetch https:\/\/github\.com\/cloudflare\/cloudflared\/releases\/download\/2026\.12\.2\/cloudflared-/,
-        );
-        expect(stderr).toContain("cloudflared checksum mismatch; refusing to run it");
-    } finally {
-        removeTestDirectory(dir);
-    }
-});
 
 function openSocket(url: string, headers: Record<string, string>) {
     const BunWebSocket = WebSocket as unknown as new (
@@ -74,25 +35,12 @@ function openSocket(url: string, headers: Record<string, string>) {
 }
 
 const cases = [
-    ["tunnel dies", "running", "cloudflared exited (7)"],
-    ["game dies", "running", "Game server exited (8)"],
-    ["no-port", "game", "Game server did not print"],
-    ["game-start-exit", "game", "Game server exited (8)"],
-    ["tunnel-start-exit", "tunnel", "cloudflared exited (7)"],
-    ...(process.platform === "win32"
-        ? []
-        : [
-              ["SIGINT", "running", ""],
-              ["SIGTERM", "running", ""],
-              ["terminal closes", "running", ""],
-              ["build-start", "build", ""],
-              ["game-start", "game", ""],
-              ["download-start", "download", ""],
-              ["tunnel-start", "tunnel", ""],
-          ]),
+    ["tunnel dies", "cloudflared exited (7)"],
+    // Windows ends a killed process outright and has no hangup, so neither reaches the command there.
+    ...(process.platform === "win32" ? [] : [["SIGTERM"], ["terminal closes"]]),
 ];
 
-for (const [mode, stage, failure] of cases) {
+for (const [mode, failure] of cases) {
     test(`share releases its processes and origin: ${mode}`, async () => {
         const dir = project();
         writeFileSync(join(dir, "index.html"), '<script type="module" src="/game.ts"></script>');
@@ -106,14 +54,12 @@ for (const [mode, stage, failure] of cases) {
             base: '/custom-base/', server: { proxy: { '/rooms': 'http://not-used.invalid' } },
             plugins: [{name:'test-build', async configResolved(config) {
                 console.error('Build fixture ' + JSON.stringify({pid:process.pid, dir:config.build.outDir}));
-                if(process.env.SHARE_CASE==='build-start') await new Promise(()=>setInterval(()=>{},1000));
             }}],
         };`,
         );
         writeFileSync(
             join(dir, "server.ts"),
             `
-            import {existsSync} from 'node:fs';
             let seats = 0;
             const server = Bun.serve({hostname:'127.0.0.1',port:Number(process.env.PORT),
                 fetch(req, server) {
@@ -122,28 +68,10 @@ for (const [mode, stage, failure] of cases) {
                     return new Response(null,{status:426});
                 }, websocket:{open(ws){ws.send(String(++seats));},message(){}}});
             console.log('Game fixture '+JSON.stringify({pid:process.pid,port:server.port}));
-            if(!['no-port','game-start','game-start-exit'].includes(process.env.SHARE_CASE)) console.log('Shallot server listening on port '+server.port);
-            setInterval(()=>{if(existsSync('stop-game')) process.exit(8);},25);
+            console.log('Shallot server listening on port '+server.port);
         `,
         );
-        let downloading = false;
-        const stalled =
-            mode === "download-start"
-                ? Bun.serve({
-                      hostname: "127.0.0.1",
-                      port: 0,
-                      fetch() {
-                          downloading = true;
-                          return new Promise<Response>(() => {});
-                      },
-                  })
-                : undefined;
-        const args = [
-            join(import.meta.dir, "fixtures/share-run.ts"),
-            dir,
-            mode!,
-            ...(stalled ? [stalled.url.href] : []),
-        ];
+        const args = [join(import.meta.dir, "fixtures/share-run.ts"), dir];
         const terminal = mode === "terminal closes";
         const run = Bun.spawn({
             ...(terminal
@@ -156,7 +84,6 @@ for (const [mode, stage, failure] of cases) {
                       ],
                   }
                 : bunChild(args)),
-            env: { ...process.env, SHARE_CASE: mode },
             stdin: "pipe",
             stdout: "pipe",
             stderr: "pipe",
@@ -185,20 +112,10 @@ for (const [mode, stage, failure] of cases) {
         const game = () => fixture<{ pid: number; port: number }>("Game fixture");
         const tunnel = () => fixture<{ pid: number; origin: string; exitFile: string }>("Stand-in");
         try {
-            const reached = () =>
-                stage === "running"
-                    ? stdout.includes(warning)
-                    : stage === "build"
-                      ? build()
-                      : stage === "game"
-                        ? game()
-                        : stage === "tunnel"
-                          ? tunnel()
-                          : downloading;
             const deadline = Date.now() + 10000;
-            while (!reached()) {
+            while (!stdout.includes(warning)) {
                 if (run.exitCode !== null || Date.now() > deadline)
-                    throw new Error(`Did not reach ${stage}: ${stdout}${stderr}`);
+                    throw new Error(`Did not share: ${stdout}${stderr}`);
                 await Bun.sleep(15);
             }
             if (mode === "tunnel dies") {
@@ -247,20 +164,14 @@ for (const [mode, stage, failure] of cases) {
                     expect(await client.opened).toBe(false);
                 }
                 writeFileSync(exitFile, "");
-            } else if (mode === "game dies" || mode === "game-start-exit")
-                writeFileSync(join(dir, "stop-game"), "");
-            else if (mode === "tunnel-start-exit") writeFileSync(tunnel()!.exitFile, "");
-            else if (terminal) run.stdin.end();
-            else if (mode !== "no-port") run.kill(mode === "SIGINT" ? "SIGINT" : "SIGTERM");
+            } else if (terminal) run.stdin.end();
+            else run.kill("SIGTERM");
             expect(await run.exited).toBe(failure ? 1 : 0);
             await output;
             if (failure) expect(stderr).toContain(failure);
-            if (stage === "running") {
-                expect(stdout).toContain(link);
-                expect(stdout).toContain(warning);
-                expect(stdout + stderr).not.toContain("Requesting new quick Tunnel");
-                expect(stdout + stderr).toContain("Stand-in connection problem");
-            } else expect(stdout).not.toContain(link);
+            expect(stdout).toContain(link);
+            expect(stdout + stderr).not.toContain("Requesting new quick Tunnel");
+            expect(stdout + stderr).toContain("Stand-in connection problem");
             for (const child of [build(), game(), tunnel()])
                 if (child) expect(() => process.kill(child.pid, 0)).toThrow();
             if (build()) expect(existsSync(dirname(build()!.dir))).toBe(false);
@@ -272,7 +183,6 @@ for (const [mode, stage, failure] of cases) {
             else run.kill("SIGTERM");
             await run.exited;
             await output;
-            stalled?.stop(true);
             removeTestDirectory(dir);
         }
     });

@@ -8,10 +8,8 @@ console.error(
 );
 console.error("2026-12-25T00:00:00Z INF Requesting new quick Tunnel on trycloudflare.com...");
 console.error("2026-12-25T00:00:00Z ERR Stand-in connection problem");
-if (!existsSync("hold")) {
-    console.error("2026-12-25T00:00:00Z INF |  https://game-fixture.trycloudflare.com  |");
-    console.error("2026-12-25T00:00:00Z INF Registered tunnel connection connIndex=0");
-}
+console.error("2026-12-25T00:00:00Z INF |  https://game-fixture.trycloudflare.com  |");
+console.error("2026-12-25T00:00:00Z INF Registered tunnel connection connIndex=0");
 setInterval(() => {
     if (existsSync(exitFile)) process.exit(7);
 }, 25);

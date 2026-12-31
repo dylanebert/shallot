@@ -1,57 +1,103 @@
-import { afterAll, beforeAll, expect, setDefaultTimeout, spyOn, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
+import * as childProcess from "node:child_process";
+import {
+    appendFileSync,
+    existsSync,
+    mkdtempSync,
+    readFileSync,
+    rmSync,
+    writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { TIMEOUT } from "@dylanebert/shallot/testing";
-import { removeTestDirectory } from "../../scripts/test-directory";
 import flyInventory from "./fixtures/publish-fly.json";
 import { readPublishLink } from "./publish";
 import { deployFlyServer, ensureFly, flyOrganizations } from "./publish-fly";
 
-setDefaultTimeout(TIMEOUT.node);
 const root = mkdtempSync(join(tmpdir(), "shallot-fly-target-"));
-const cli = join(root, process.platform === "win32" ? "fly.exe" : "fly");
+const cli = join(root, "fly");
 const { machine, volume } = flyInventory;
 const { guest } = machine.config;
 const machines = [machine];
 const ips = [{ Type: "shared_v4" }, { Type: "v6" }];
 const commands = join(root, "commands.jsonl");
-beforeAll(async () => {
-    const source = join(root, "fake.ts");
-    writeFileSync(
-        source,
-        `import {appendFileSync,existsSync,readFileSync} from 'node:fs';
-import {join,dirname} from 'node:path';
-const root=dirname(process.execPath);const args=process.argv.slice(2);
-const app=args[args.indexOf('--app')+1];
-const deployedImage='registry.fly.io/'+app+':'+${JSON.stringify(machine.image_ref.tag)};
-appendFileSync(join(root,'commands.jsonl'),JSON.stringify(args)+'\\n');
-if(args[1]==='list'&&existsSync(join(root,'fail-'+args[0]))){console.error('recorded '+args[0]+' list failure');process.exit(1);}
-if(args[0]==='auth'&&args[1]==='whoami'&&readFileSync(join(root,'login'),'utf8')==='missing')process.exit(1);
-if(args[0]==='apps'&&args[1]==='list')console.log(JSON.stringify([{Name:'occupied'}]));
-else if(args[0]==='machine'&&args[1]==='list'){
-let rows=readFileSync(join(root,'machines.json'),'utf8');
-const vm=existsSync('fly.toml')&&!existsSync(join(root,'ignore-vm'))&&Bun.TOML.parse(readFileSync('fly.toml','utf8')).vm?.[0];
-if(vm)rows=rows.replaceAll(${JSON.stringify(JSON.stringify(guest))},JSON.stringify({cpu_kind:'shared',cpus:Number(/^shared-cpu-(\\d+)x$/.exec(vm.size)[1]),memory_mb:parseInt(vm.memory)}));
-console.log(existsSync('fly.toml')?rows.replaceAll(${JSON.stringify(machine.config.image)},deployedImage).replaceAll('"repository":"example"','"repository":"'+app+'"'):rows);
+/** The pinned flyctl's answers from the account the files beside it describe, and the project's bun. */
+function answer(
+    command: string,
+    args: string[],
+    cwd: string,
+): { stdout?: string; stderr?: string } {
+    if (command === "bun") {
+        if (args[0] === "build") writeFileSync(args[args.indexOf("--outfile") + 1]!, "");
+        return { stdout: "1.5.0" };
+    }
+    if (command !== cli) throw new Error(`Unexpected command ${command}`);
+    appendFileSync(commands, `${JSON.stringify(args)}\n`);
+    const refuse = (stderr: string): never => {
+        throw new Error(stderr);
+    };
+    const app = args[args.indexOf("--app") + 1]!;
+    const [noun, verb] = args;
+    const image = `registry.fly.io/${app}:${machine.image_ref.tag}`;
+    const read = (name: string) => readFileSync(join(root, name), "utf8");
+    if (verb === "list" && existsSync(join(root, `fail-${noun}`)))
+        refuse(`recorded ${noun} list failure`);
+    if (noun === "auth" && verb === "whoami" && read("login") === "missing") refuse("");
+    if (noun === "apps") return { stdout: '[{"Name":"occupied"}]' };
+    if (noun === "ips" && verb === "list") return { stdout: read("ips.json") };
+    if (noun === "volumes") return { stdout: read("volumes.json") };
+    if (noun === "orgs") return { stdout: '{"personal":"Personal"}' };
+    if (noun === "deploy") {
+        if (existsSync(join(root, "fail-deploy"))) refuse("recorded deployment failed");
+        return { stderr: existsSync(join(root, "omit-image")) ? "" : `image: ${image}\n` };
+    }
+    if (noun !== "machine") return {};
+    const rows = read("machines.json");
+    const config = join(cwd, "fly.toml");
+    if (!existsSync(config)) return { stdout: rows };
+    const { vm } = Bun.TOML.parse(readFileSync(config, "utf8")) as {
+        vm?: { size: string; memory: string }[];
+    };
+    const size = vm && {
+        ["cpu_kind"]: "shared",
+        cpus: Number(/^shared-cpu-(\d+)x$/.exec(vm[0]!.size)![1]),
+        ["memory_mb"]: Number.parseInt(vm[0]!.memory),
+    };
+    return {
+        stdout: rows
+            .replaceAll(JSON.stringify(guest), JSON.stringify(size ?? guest))
+            .replaceAll(machine.config.image, image)
+            .replaceAll('"repository":"example"', `"repository":"${app}"`),
+    };
 }
-else if(args[0]==='ips'&&args[1]==='list')console.log(readFileSync(join(root,'ips.json'),'utf8'));
-else if(args[0]==='volumes'&&args[1]==='list')console.log(readFileSync(join(root,'volumes.json'),'utf8'));
-else if(args[0]==='orgs')console.log('{"personal":"Personal"}');
-else if(args[0]==='deploy'){
-if(existsSync(join(root,'fail-deploy'))){console.error('recorded deployment failed');process.exit(1);}
-if(!existsSync(join(root,'omit-image')))console.error('image: '+deployedImage);
-}`,
-    );
+let spawn: ReturnType<typeof spyOn<typeof childProcess, "spawnSync">>;
+let stderr: ReturnType<typeof spyOn<typeof process.stderr, "write">>;
+beforeAll(() => {
     writeFileSync(join(root, "server.ts"), "export const state = 1;");
     writeFileSync(join(root, "login"), "present");
     writeFileSync(join(root, "machines.json"), JSON.stringify(machines));
     writeFileSync(join(root, "ips.json"), JSON.stringify(ips));
     writeFileSync(join(root, "volumes.json"), JSON.stringify([volume]));
-    const result = await Bun.build({ entrypoints: [source], compile: { outfile: cli } });
-    if (!result.success) throw new Error(result.logs.join("\n"));
 });
-afterAll(() => removeTestDirectory(root));
+beforeEach(() => {
+    stderr = spyOn(process.stderr, "write").mockImplementation(() => true);
+    spawn = spyOn(childProcess, "spawnSync").mockImplementation(((
+        command: string,
+        args: string[],
+        { cwd }: { cwd: string },
+    ) => {
+        try {
+            return { status: 0, stdout: "", stderr: "", ...answer(command, args, cwd) };
+        } catch (error) {
+            return { status: 1, stdout: "", stderr: `${(error as Error).message}\n` };
+        }
+    }) as unknown as typeof childProcess.spawnSync);
+});
+afterEach(() => {
+    spawn.mockRestore();
+    stderr.mockRestore();
+});
+afterAll(() => rmSync(root, { recursive: true, force: true }));
 const ask = async () => {
     throw new Error("Unexpected prompt");
 };
@@ -62,7 +108,7 @@ test("Fly organizations use the pinned CLI's slug-to-name JSON object", () => {
         "personal",
         "studio",
     ]);
-    for (const invalid of ["[]", "{}", "null", '{"personal":false}'])
+    for (const invalid of ['"text"', "[]", "{}", "null", '{"personal":false}'])
         expect(() => flyOrganizations(invalid)).toThrow("organizations");
 });
 
@@ -82,7 +128,7 @@ test("an absent app deploys with the sole organization without prompting", async
         );
         expect(readFileSync(join(work, "fly.toml"), "utf8")).toContain('app = "scratch-app"');
     } finally {
-        await removeTestDirectory(work);
+        rmSync(work, { recursive: true, force: true });
         if (token === undefined) delete process.env.FLY_API_TOKEN;
         else process.env.FLY_API_TOKEN = token;
     }
@@ -117,7 +163,7 @@ test("an authorized existing app inside the envelope deploys without allocating 
             "machine list",
         ]);
     } finally {
-        await removeTestDirectory(work);
+        rmSync(work, { recursive: true, force: true });
         if (token === undefined) delete process.env.FLY_API_TOKEN;
         else process.env.FLY_API_TOKEN = token;
     }
@@ -125,7 +171,6 @@ test("an authorized existing app inside the envelope deploys without allocating 
 
 async function capturePublish(app: string, authorized: boolean) {
     const work = mkdtempSync(join(tmpdir(), "shallot-fly-size-"));
-    const stderr = spyOn(process.stderr, "write").mockImplementation(() => true);
     try {
         await deployFlyServer(root, work, { target: "fly", app }, false, authorized, ask, cli);
         return {
@@ -135,8 +180,7 @@ async function capturePublish(app: string, authorized: boolean) {
             printed: stderr.mock.calls.map(([text]) => String(text)).join(""),
         };
     } finally {
-        stderr.mockRestore();
-        await removeTestDirectory(work);
+        rmSync(work, { recursive: true, force: true });
     }
 }
 
@@ -310,7 +354,7 @@ for (const [label, inventory, addresses, reason, inspect] of [
         } finally {
             writeFileSync(join(root, "machines.json"), JSON.stringify(machines));
             writeFileSync(join(root, "ips.json"), JSON.stringify(ips));
-            await removeTestDirectory(work);
+            rmSync(work, { recursive: true, force: true });
             if (token === undefined) delete process.env.FLY_API_TOKEN;
             else process.env.FLY_API_TOKEN = token;
         }
@@ -352,7 +396,7 @@ test("an existing app with missing or mismatched storage is not redeployed", asy
         }
     } finally {
         writeFileSync(join(root, "volumes.json"), JSON.stringify([volume]));
-        await removeTestDirectory(work);
+        rmSync(work, { recursive: true, force: true });
     }
 });
 
@@ -395,7 +439,7 @@ test.each([false, true])(
         } finally {
             writeFileSync(join(root, "volumes.json"), JSON.stringify([volume]));
             writeFileSync(join(root, "machines.json"), JSON.stringify(machines));
-            await removeTestDirectory(work);
+            rmSync(work, { recursive: true, force: true });
         }
     },
 );
@@ -425,7 +469,7 @@ test.each([
         } finally {
             writeFileSync(join(root, "volumes.json"), JSON.stringify([volume]));
             writeFileSync(join(root, "machines.json"), JSON.stringify(machines));
-            await removeTestDirectory(work);
+            rmSync(work, { recursive: true, force: true });
         }
     },
 );
@@ -488,7 +532,7 @@ test.each([
         } finally {
             writeFileSync(join(root, "volumes.json"), JSON.stringify([volume]));
             writeFileSync(join(root, "machines.json"), JSON.stringify(machines));
-            await removeTestDirectory(work);
+            rmSync(work, { recursive: true, force: true });
         }
     },
 );
@@ -520,7 +564,7 @@ test.each([
                 `${machine.id}: about ${app === "occupied" ? "$2.19" : "$8.78"}/month`,
             );
             await expect(deployed).rejects.toThrow(`machine destroy ${machine.id} --app ${app}`);
-            await removeTestDirectory(work);
+            rmSync(work, { recursive: true, force: true });
         }
     } finally {
         writeFileSync(join(root, "machines.json"), JSON.stringify(machines));
@@ -544,7 +588,7 @@ test.each(["occupied", "scratch-app"])(
             expect(readFileSync(commands, "utf8").includes('"deploy"')).toBe(!existing);
         } finally {
             writeFileSync(join(root, "machines.json"), JSON.stringify(machines));
-            await removeTestDirectory(work);
+            rmSync(work, { recursive: true, force: true });
         }
     },
 );
@@ -576,7 +620,7 @@ test.each([
         expect(readFileSync(commands, "utf8").includes('"deploy"')).toBe(!existing);
     } finally {
         writeFileSync(join(root, "machines.json"), JSON.stringify(machines));
-        await removeTestDirectory(work);
+        rmSync(work, { recursive: true, force: true });
     }
 });
 
@@ -597,7 +641,7 @@ test.each(["stopped", "suspended"])(
             );
         } finally {
             writeFileSync(join(root, "machines.json"), JSON.stringify(machines));
-            await removeTestDirectory(work);
+            rmSync(work, { recursive: true, force: true });
         }
     },
 );
@@ -632,7 +676,7 @@ test.each([
         ).rejects.toThrow(`${machine.id}: machine.${field}: expected`);
     } finally {
         writeFileSync(join(root, "machines.json"), JSON.stringify(machines));
-        await removeTestDirectory(work);
+        rmSync(work, { recursive: true, force: true });
     }
 });
 
@@ -654,7 +698,7 @@ test("post-deploy refuses missing release image evidence", async () => {
         ).rejects.toThrow('Fly deploy did not report one release image for "scratch-app"');
     } finally {
         rmSync(flag, { force: true });
-        await removeTestDirectory(work);
+        rmSync(work, { recursive: true, force: true });
     }
 });
 
@@ -671,7 +715,7 @@ test("an attached volume with scheduled snapshots enabled refuses before deploy"
         expect(existsSync(join(work, "fly.toml"))).toBe(false);
     } finally {
         writeFileSync(join(root, "volumes.json"), JSON.stringify([volume]));
-        await removeTestDirectory(work);
+        rmSync(work, { recursive: true, force: true });
     }
 });
 
@@ -719,7 +763,7 @@ test.each([false, true])(
         } finally {
             rmSync(failFlag, { force: true });
             writeFileSync(join(root, "volumes.json"), JSON.stringify([volume]));
-            await removeTestDirectory(work);
+            rmSync(work, { recursive: true, force: true });
         }
     },
 );
@@ -758,13 +802,19 @@ test.each([
             rmSync(failFlag, { force: true });
             writeFileSync(join(root, "volumes.json"), JSON.stringify([volume]));
             writeFileSync(join(root, "machines.json"), JSON.stringify(machines));
-            await removeTestDirectory(work);
+            rmSync(work, { recursive: true, force: true });
         }
     },
 );
 
 test.each([
     ["machine", [null]],
+    ["volumes", [null, volume]],
+    ["machine", [{ ...machine, region: 4 }]],
+    ["machine", [{ ...machine, config: null }]],
+    ["machine", [{ ...machine, config: { guest: "shared" } }]],
+    ["machine", [{ ...machine, config: { guest: { ...guest, cpus: 0 } } }]],
+    ["machine", [{ ...machine, config: { guest: { ...guest, ["memory_mb"]: "256" } } }]],
     ["volumes", [volume, { ...volume, id: "vol_2n0l9vl2l9pr635e", ["size_gb"]: -1 }]],
     ["volumes", [volume, { ...volume, id: "arbitrary-token" }]],
     ["machine", [...machines, { ...machines[0], id: "arbitrary-token" }]],
@@ -791,12 +841,12 @@ test.each([
             );
             expect(error).toContain(`${kind === "machine" ? "Machine" : "volume"} count unknown`);
             expect(error).toContain(`${volume.id}: $0.15/month`);
-            if (rows[0] !== null) expect(error).toContain(`${machines[0]!.id}: about $8.78/month`);
+            if (rows.length > 1) expect(error).toContain(`${machines[0]!.id}: about $8.78/month`);
             expect(error).not.toContain("$-0.15");
             expect(error).not.toContain("destroy arbitrary-token");
         } finally {
             writeFileSync(path, original);
-            await removeTestDirectory(work);
+            rmSync(work, { recursive: true, force: true });
         }
     },
 );
@@ -824,7 +874,36 @@ test("a Fly deploy that leaves two Machines names both and the always-on cost", 
         await expect(deployed).rejects.toThrow("machine destroy 7591857c12836e --app scratch-app");
     } finally {
         writeFileSync(join(root, "machines.json"), JSON.stringify(machines));
-        await removeTestDirectory(work);
+        rmSync(work, { recursive: true, force: true });
+    }
+});
+
+test("a Machine whose price publish cannot compute is reported without one", async () => {
+    const other = (id: string, changes: object) => ({
+        ...machine,
+        id,
+        config: { ...machine.config, guest: { ...guest, ...changes } },
+    });
+    writeFileSync(
+        join(root, "machines.json"),
+        JSON.stringify([
+            other("7591857c12836a", { ["cpu_kind"]: "performance", ["memory_mb"]: 2048 }),
+            other("7591857c12836b", { gpus: 1 }),
+            { ...machine, id: "7591857c12836c", region: "ord" },
+        ]),
+    );
+    const work = mkdtempSync(join(tmpdir(), "shallot-fly-price-"));
+    try {
+        const link = { target: "fly", app: "occupied" } as const;
+        const error = await deployFlyServer(root, work, link, false, true, ask, cli).then(
+            () => "",
+            (error: Error) => error.message,
+        );
+        for (const id of ["a", "b", "c"])
+            expect(error).toContain(`7591857c12836${id}: monthly compute depends on size`);
+    } finally {
+        writeFileSync(join(root, "machines.json"), JSON.stringify(machines));
+        rmSync(work, { recursive: true, force: true });
     }
 });
 
@@ -837,6 +916,7 @@ test("server links retain Fly and reject malformed targets and app names", () =>
     for (const invalid of [
         { target: "other", app: "scratch-app" },
         { target: "fly", app: "../bad" },
+        { target: "fly", app: ["scratch-app"] },
         null,
     ]) {
         writeFileSync(path, JSON.stringify({ shallot: { publish: { ...link, server: invalid } } }));
@@ -905,7 +985,7 @@ test("project Fly configuration refuses before login or remote commands", async 
             ),
         ).rejects.toThrow("Fly config found");
     } finally {
-        await removeTestDirectory(project);
+        rmSync(project, { recursive: true, force: true });
     }
 });
 

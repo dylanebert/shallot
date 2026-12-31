@@ -1,14 +1,20 @@
-import { afterAll, afterEach, beforeEach, expect, setDefaultTimeout, spyOn, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { afterAll, afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import * as childProcess from "node:child_process";
+import {
+    appendFileSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    realpathSync,
+    rmSync,
+    writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
-import { TIMEOUT } from "@dylanebert/shallot/testing";
-import { expectError } from "../../scripts/test-console";
+import { dirname, join, relative } from "node:path";
+import * as web from "../project";
 import { normalizePath } from "../project";
 import { publishHeaders, publishProject, readPublishLink } from "./publish";
 import { projectChromium } from "./publish-verify";
-
-setDefaultTimeout(TIMEOUT.node);
 
 const root = mkdtempSync(join(tmpdir(), "shallot-publish-refusals-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -18,6 +24,8 @@ let stderr: ReturnType<typeof spyOn<typeof process.stderr, "write">>;
 function expectProgress(pattern: RegExp, options: { optional?: boolean } = {}): void {
     expectedProgress.push({ pattern, ...options });
 }
+let spawn: ReturnType<typeof spyOn<typeof childProcess, "spawnSync">>;
+let build: ReturnType<typeof spyOn<typeof web, "buildWeb">>;
 let previousCI: string | undefined;
 let previousAccount: string | undefined;
 let previousToken: string | undefined;
@@ -27,6 +35,18 @@ beforeEach(() => {
     stderr = spyOn(process.stderr, "write").mockImplementation((chunk) => {
         progress.push(chunk.toString().replace(/\n$/, ""));
         return true;
+    });
+    spawn = spyOn(childProcess, "spawnSync").mockImplementation(((
+        command: string,
+        [script, ...args]: string[],
+        options: { cwd: string; env: Record<string, string> },
+    ) => {
+        if (command !== "node") throw new Error(`Unexpected command ${command}`);
+        return { stdout: "", stderr: "", ...wrangler(dirname(script!), args, options) };
+    }) as unknown as typeof childProcess.spawnSync);
+    build = spyOn(web, "buildWeb").mockImplementation(async (_project, options) => {
+        mkdirSync(options!.outDir!, { recursive: true });
+        writeFileSync(join(options!.outDir!, "index.html"), "<title>fixture</title>");
     });
     previousCI = process.env.CI;
     previousAccount = process.env.CLOUDFLARE_ACCOUNT_ID;
@@ -42,7 +62,7 @@ afterEach(() => {
     else process.env.CLOUDFLARE_ACCOUNT_ID = previousAccount;
     if (previousToken === undefined) delete process.env.CLOUDFLARE_API_TOKEN;
     else process.env.CLOUDFLARE_API_TOKEN = previousToken;
-    stderr.mockRestore();
+    for (const mock of [stderr, spawn, build]) mock.mockRestore();
     for (const { pattern, optional } of expectedProgress) {
         if (!optional)
             expect(
@@ -61,6 +81,44 @@ interface Answer {
     name?: string;
     link?: unknown;
     captureDeploy?: boolean;
+}
+
+/** The project's Wrangler, answering from the file beside it and recording what it was asked. */
+function wrangler(
+    provider: string,
+    args: string[],
+    { cwd, env }: { cwd: string; env: Record<string, string> },
+) {
+    const answer: Answer & { identity: { loggedIn: boolean } } = JSON.parse(
+        readFileSync(join(provider, "answers.json"), "utf8"),
+    );
+    appendFileSync(join(provider, "commands.jsonl"), `${JSON.stringify(args)}\n`);
+    if (args[0] === "whoami")
+        return answer.whoamiFailure
+            ? { status: 1, stderr: answer.whoamiFailure }
+            : {
+                  status: answer.identity.loggedIn === false ? 1 : 0,
+                  stdout: JSON.stringify(answer.identity),
+              };
+    if (args[0] === "versions") {
+        const { status, stdout, code } = answer.versions!;
+        if (status !== 0)
+            appendFileSync(
+                env.WRANGLER_OUTPUT_FILE_PATH!,
+                `${JSON.stringify({ type: "command-failed", version: 1, code })}\n`,
+            );
+        return { status, stdout };
+    }
+    if (args[0] !== "deploy" || !answer.captureDeploy)
+        throw new Error(`Unexpected provider mutation or prompt: ${args.join(" ")}`);
+    const configPath = args[args.indexOf("--config") + 1]!;
+    const config = JSON.parse(readFileSync(configPath, "utf8"));
+    const headers = readFileSync(join(config.assets.directory, "_headers"), "utf8");
+    writeFileSync(
+        join(provider, "deployment.json"),
+        JSON.stringify({ cwd, configPath, config, headers }),
+    );
+    return { status: 1, stderr: "fixture deploy refused\n" };
 }
 
 function fixture(answer: Answer): { project: string; original: string; commands: string } {
@@ -88,53 +146,6 @@ function fixture(answer: Answer): { project: string; original: string; commands:
         join(provider, "answers.json"),
         JSON.stringify({ ...answer, identity: answer.identity ?? identity }),
     );
-    writeFileSync(
-        join(provider, "cli.cjs"),
-        `
-const fs = require('node:fs'), path = require('node:path');
-const answer = JSON.parse(fs.readFileSync(path.join(__dirname, 'answers.json')));
-const args = process.argv.slice(2);
-fs.appendFileSync(path.join(__dirname, 'commands.jsonl'), JSON.stringify(args) + '\\n');
-if (args[0] === 'whoami') {
-  if (answer.whoamiFailure) {
-    console.error(answer.whoamiFailure);
-    process.exit(1);
-  }
-  console.log(JSON.stringify(answer.identity));
-  process.exit(answer.identity.loggedIn === false ? 1 : 0);
-}
-if (args[0] === 'versions') {
-  const result = answer.versions;
-  if (result.status !== 0) fs.appendFileSync(process.env.WRANGLER_OUTPUT_FILE_PATH,
-    JSON.stringify({ type: 'command-failed', version: 1, code: result.code }) + '\\n');
-  process.stdout.write(result.stdout);
-  process.exit(result.status);
-}
-if (args[0] === 'deploy' && answer.captureDeploy) {
-  const configPath = args[args.indexOf('--config') + 1];
-  const config = JSON.parse(fs.readFileSync(configPath));
-  fs.writeFileSync(path.join(__dirname, 'deployment.json'), JSON.stringify({
-    cwd: process.cwd(), configPath, config,
-    headers: fs.readFileSync(path.join(config.assets.directory, '_headers'), 'utf8')
-  }));
-  console.error('fixture deploy refused');
-  process.exit(1);
-}
-throw new Error('Unexpected provider mutation or prompt: ' + args.join(' '));
-`,
-    );
-    if (answer.versions) {
-        const vite = join(project, "node_modules/vite");
-        mkdirSync(vite, { recursive: true });
-        writeFileSync(
-            join(vite, "package.json"),
-            JSON.stringify({ name: "vite", bin: { vite: "cli.cjs" } }),
-        );
-        writeFileSync(
-            join(vite, "cli.cjs"),
-            `const fs = require('node:fs'), path = require('node:path'); const directory = process.argv[process.argv.indexOf('--outDir') + 1]; fs.mkdirSync(directory, {recursive:true}); fs.writeFileSync(path.join(directory,'index.html'), '<title>fixture</title>');`,
-        );
-    }
     return { project, original, commands };
 }
 
@@ -234,8 +245,8 @@ test("a deliberate saved link skips the first-link collision query", async () =>
         link: { target: "cloudflare", name: "fixture-game", accountId: account.id },
     });
     expectProgress(/^Using Cloudflare account fixture /);
-    expectError(/^Cannot resolve Vite /);
-    await expect(publishProject(project)).rejects.toThrow("vite build exited");
+    build.mockRejectedValue(new Error("build reached"));
+    await expect(publishProject(project)).rejects.toThrow("build reached");
     expect(readFileSync(commands, "utf8")).not.toContain('"versions"');
     expect(readFileSync(join(project, "package.json"), "utf8")).toBe(original);
 });
@@ -345,16 +356,14 @@ export const chromium = { async launch() {
 } };
 `,
     );
-    writeFileSync(
-        join(provider, "cli.js"),
-        `
-import { writeFileSync } from 'node:fs';
-writeFileSync(new URL('./installed.json', import.meta.url), JSON.stringify(process.argv.slice(2)));
-`,
-    );
+    spawn.mockReturnValue({ status: 0 } as ReturnType<typeof childProcess.spawnSync>);
     expectProgress(/^Installing the project's Playwright Chromium\.$/);
     const browser = await projectChromium(project);
-    expect(JSON.parse(readFileSync(join(provider, "installed.json"), "utf8"))).toEqual([
+    expect(spawn).toHaveBeenCalledTimes(1);
+    const [command, [script, ...args]] = spawn.mock.calls[0] as unknown as [string, string[]];
+    expect([command, realpathSync(dirname(script!)), ...args]).toEqual([
+        "node",
+        realpathSync(provider),
         "install",
         "chromium",
     ]);

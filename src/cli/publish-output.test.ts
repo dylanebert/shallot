@@ -88,6 +88,13 @@ for (const status of [0, 1]) {
             expect(options.env?.WRANGLER_LOG_SANITIZE).toBe("true");
             expect(options.env?.WRANGLER_LOG_PATH).toBe(`${outputPath}.log`);
             expect(output.join("")).toBe(status ? "full provider deploy log\n" : "");
+            // Without a terminal the caller reads the output, so nothing is held back from it.
+            output.length = 0;
+            runWrangler(root, "fixture", ["deploy"], outputPath);
+            const piped = spawn.mock.calls[1]![2]!;
+            expect(piped.stdio).toEqual(["ignore", "pipe", "pipe"]);
+            expect(piped.env?.WRANGLER_LOG_PATH).toBe(process.env.WRANGLER_LOG_PATH);
+            expect(output).toEqual([]);
         } finally {
             spawn.mockRestore();
             stderr.mockRestore();
