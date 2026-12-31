@@ -9,9 +9,11 @@ for manifest in crates/*/Cargo.toml; do
     git diff --quiet "$base" -- "$crate" && continue
     package=shallot-${crate##*/}
     cargo clippy -p "$package" --all-targets -- -D warnings
-    # Native declares shell binaries, no library, and CEF dependencies.
+    # Native declares shell binaries and no library, and its two backends exclude each other.
     # The other crates build WASM libraries.
-    if [ "$crate" != crates/native ]; then
+    if [ "$crate" = crates/native ]; then
+        cargo clippy -p "$package" --all-targets --no-default-features --features portable -- -D warnings
+    else
         cargo clippy -p "$package" --lib --target wasm32-unknown-unknown -- -D warnings
         # MSVC's link.exe resolves every symbol before dropping dead code, so a native test that reaches an
         # unresolved wasm import fails only on Windows; ld64 and GNU ld strip it first. Keeping dead code models it.

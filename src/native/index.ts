@@ -38,18 +38,23 @@ export function dropSwiftshader(): boolean {
     return process.env.SHALLOT_DROP_SWIFTSHADER != null;
 }
 
-/** A native build's output dir. Dev and standalone shells occupy separate directories. */
+/**
+ * A native build's output dir: `build/<platform>/<profile>-<mode>`, with `-dev` for dev shells.
+ * Portable and system shells, and dev and standalone shells, occupy separate directories.
+ */
 export function nativeOutDir(
     projectDir: string,
     platform: string,
     release: boolean,
+    portable: boolean,
     dev = false,
 ): string {
     const profile = release ? "release" : "debug";
-    return resolve(projectDir, "build", platform, `${profile}-portable${dev ? "-dev" : ""}`);
+    const mode = portable ? "portable" : "system";
+    return resolve(projectDir, "build", platform, `${profile}-${mode}${dev ? "-dev" : ""}`);
 }
 
-// cargo's build output root for the crate. The Windows build under WSL redirects to a local
+// cargo's build output root for the crate. The windows-portable WSL build redirects to a local
 // Windows dir (winBuildDir) instead; everything else uses this. cargoBuild pins CARGO_TARGET_DIR to
 // it, so the path is the same whether the crate builds as a member of the source repo's workspace
 // (whose default is the root target/) or standalone from the npm tarball.
@@ -65,7 +70,7 @@ export function cargoTarget(target: string, release: boolean, targetDir = CRATE_
     );
 }
 
-// Windows targets under WSL use the host's MSVC toolchain through PowerShell.
+// Windows portable targets under WSL use the host's MSVC toolchain through PowerShell.
 const isWSL = process.env.WSL_INTEROP != null || existsSync("/proc/sys/fs/binfmt_misc/WSLInterop");
 
 // translate a WSL path to its Windows form (\\wsl.localhost\… UNC) so PowerShell can `cd` into it.
@@ -73,7 +78,7 @@ function winPath(p: string): string {
     return execSync(`wslpath -w "${p}"`, { encoding: "utf-8" }).trim();
 }
 
-// the WSL build can't write to the crate's target/ over the 9p UNC share — rust's
+// the windows-portable build can't write to the crate's target/ over the 9p UNC share — rust's
 // incremental lock and the CEF cmake build fail there.
 // Returns the local Windows target directory and its WSL view for reading artifacts.
 function winBuildDir(): { win: string; wsl: string } {
@@ -105,18 +110,22 @@ function devShellBuild(
     const setDist = distDir ? `$env:SHALLOT_DIST='${winPath(distDir)}'; ` : "";
     // build into a local Windows dir, not the crate's target/ on the 9p share (see winBuildDir).
     const setTarget = winTargetDir ? `$env:CARGO_TARGET_DIR='${winTargetDir}'; ` : "";
+    // .cargo/config.toml pins the linker to lld-link for cargo-xwin's cross builds; the native MSVC
+    // toolchain ships link.exe, not lld-link, so override back to it (env beats config in cargo).
+    const linker = "$env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER='link.exe'; ";
     return [
         `$p=(& '${VSWHERE}' -products * -all -latest -property installationPath | Select-Object -First 1);`,
         `if(-not $p){Write-Error 'Visual Studio with the C++ workload (incl. ATL) not found'; exit 1};`,
         `Import-Module (Join-Path $p 'Common7\\Tools\\Microsoft.VisualStudio.DevShell.dll');`,
         `Enter-VsDevShell -VsInstallPath $p -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64' | Out-Null;`,
         `Set-Location '${winPath(RUST_CRATE)}';`,
-        `${setTarget}${setDist}$env:SHALLOT_ICON_ICO='${iconPath ? winPath(iconPath).replaceAll("'", "''") : ""}'; cargo build ${flags.join(" ")}`,
+        `${linker}${setTarget}${setDist}$env:SHALLOT_ICON_ICO='${iconPath ? winPath(iconPath).replaceAll("'", "''") : ""}'; cargo build ${flags.join(" ")}`,
     ].join(" ");
 }
 
 export type CargoInvocation =
     | { kind: "devshell"; flags: string[] }
+    | { kind: "xwin"; flags: string[] }
     | { kind: "native"; flags: string[] };
 
 /** Refuse native targets that require a different host before building or launching. */
@@ -134,24 +143,38 @@ export function nativeHostDiagnostic(target: string, host = process.platform): s
 }
 
 /**
- * Selects the cargo invocation and flags without I/O. `devshell` builds for Windows under WSL with
- * the host's MSVC toolchain (see devShellBuild); `native` builds on the host. CEF's wrapper needs
- * MSVC and ATL on Windows, so any other host throws.
+ * Selects the cargo invocation and flags without I/O. `devshell` is
+ * windows-portable under WSL (needs the host's native MSVC toolchain via PowerShell, see
+ * devShellBuild); `xwin` cross-compiles MSVC targets off Windows; `native` builds on the host.
  */
 export function resolveCargoInvocation(
     target: string,
     release: boolean,
+    portable: boolean,
     isWSL: boolean,
     host = process.platform,
 ): CargoInvocation {
     const flags: string[] = ["--target", target];
+    if (portable) flags.push("--no-default-features", "--features", "portable");
     if (release) flags.push("--release");
 
-    if (!target.includes("msvc") || host === "win32") return { kind: "native", flags };
-    if (isWSL) return { kind: "devshell", flags };
-    throw new Error(
-        "Compiling the Windows shell needs a Windows host with Visual Studio, its C++ workload and ATL. Another host can only use the prebuilt shell of a published version, with --release.",
-    );
+    const msvc = target.includes("msvc");
+    if (msvc && isWSL && portable) return { kind: "devshell", flags };
+    return { kind: msvc && host !== "win32" ? "xwin" : "native", flags };
+}
+
+export function cargoBuildEnvironment(
+    target: string,
+    invocation: CargoInvocation,
+    env: NodeJS.ProcessEnv,
+): NodeJS.ProcessEnv {
+    // Cargo's environment overrides the lld-link cross-build default in .cargo/config.toml.
+    return {
+        ...env,
+        ...(invocation.kind === "native" && target.includes("msvc")
+            ? { CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: "link.exe" }
+            : {}),
+    };
 }
 
 // crates/native ships in the npm tarball (package.json `files` includes `crates/native`), so a missing
@@ -172,23 +195,27 @@ function requireRustCrate(): void {
 
 // SHALLOT_DIST bakes the web assets into the binary at compile time (release only) so the exe carries
 // no appended overlay and never extracts itself at runtime. Debug serves from the sibling dist/ for
-// fast iteration. See build.rs.
+// fast iteration. `portable` selects the CEF backend (self-contained Chromium) over the default
+// system webview; it drops the default `system` feature so the artifact never links wry. See build.rs.
 // The runtime path comes from this invocation's Cargo build-script message, not the target cache.
 function cargoBuild(
     target: string,
     release: boolean,
+    portable: boolean,
     distDir?: string,
     winTargetDir?: string,
     iconPath?: string,
 ): string | null {
     requireRustCrate();
-    const invocation = resolveCargoInvocation(target, release, isWSL);
+    const invocation = resolveCargoInvocation(target, release, portable, isWSL);
     const marker = target.includes("windows")
         ? "libcef.dll"
         : target.includes("darwin")
           ? CEF_FRAMEWORK
           : "libcef.so";
 
+    // cargo-xwin's clang-cl can't build CEF's libcef_dll_wrapper
+    // (no ATL, and CEF's `/MP` trips clang-cl's `/WX`); real cl.exe handles both.
     // The dev-shell's internal cmd.exe needs a local Windows cwd before switching to the crate's UNC path.
     if (invocation.kind === "devshell") {
         const winCwd = execSync("wslpath -u 'C:\\'", { encoding: "utf-8" }).trim();
@@ -209,7 +236,7 @@ function cargoBuild(
         if (r.error) throw r.error;
         if (r.status !== 0) {
             console.error(
-                "  windows build failed — the host needs the Rust MSVC toolchain plus Visual Studio (or Build Tools) with the C++ workload incl. ATL, which CEF's wrapper requires",
+                "  windows portable build failed — the host needs the Rust MSVC toolchain plus Visual Studio (or Build Tools) with the C++ workload incl. ATL, which CEF's wrapper requires",
             );
             process.exit(1);
         }
@@ -218,17 +245,19 @@ function cargoBuild(
         );
     }
 
+    const cmd = invocation.kind === "xwin" ? "cargo xwin build" : "cargo build";
+    const env = cargoBuildEnvironment(target, invocation, {
+        ...process.env,
+        CARGO_TARGET_DIR: CRATE_TARGET,
+        SHALLOT_ICON_ICO: iconPath ?? "",
+        ...(distDir ? { SHALLOT_DIST: distDir } : {}),
+    });
     const output = execSync(
-        ["cargo build", ...invocation.flags, "--message-format=json-render-diagnostics"].join(" "),
+        [cmd, ...invocation.flags, "--message-format=json-render-diagnostics"].join(" "),
         {
             cwd: RUST_CRATE,
             encoding: "utf8",
-            env: {
-                ...process.env,
-                CARGO_TARGET_DIR: CRATE_TARGET,
-                SHALLOT_ICON_ICO: iconPath ?? "",
-                ...(distDir ? { SHALLOT_DIST: distDir } : {}),
-            },
+            env,
             stdio: ["inherit", "pipe", "inherit"],
         },
     );
@@ -290,15 +319,18 @@ function copyLocale(srcLocales: string, destLocales: string): void {
 export async function bundleNativeWindows(
     projectDir: string,
     outputDir: string,
-    opts: { release?: boolean; dev?: boolean },
+    opts: { release?: boolean; portable?: boolean; dev?: boolean },
 ): Promise<void> {
     const release = opts.release ?? false;
+    const portable = opts.portable ?? false;
     const dev = opts.dev ?? false;
     const name = basename(projectDir);
 
     const distDir = projectDist(projectDir, dev);
 
-    console.log(`  compiling CEF shell (${release ? "release" : "debug"})...`);
+    console.log(
+        `  compiling ${portable ? "CEF" : "webview"} shell (${release ? "release" : "debug"})...`,
+    );
 
     const customIco = resolve(projectDir, "public/icon.ico");
     let iconPath = existsSync(customIco) ? customIco : undefined;
@@ -315,10 +347,10 @@ export async function bundleNativeWindows(
         if (bytes.equals(readFileSync(resolve(RUST_CRATE, "icon.ico")))) iconPath = undefined;
         else
             console.log(
-                "  public/icon.ico requires a source build (Rust + rc.exe; target tools: shallot build --help)",
+                "  public/icon.ico requires a source build (Rust + rc.exe or windres; target tools: shallot build --help)",
             );
     }
-    const prebuilt = iconPath ? null : await tryPrebuilt(WIN_TARGET, release);
+    const prebuilt = iconPath ? null : await tryPrebuilt(WIN_TARGET, release, portable);
     let exe: string;
     let cefDir: string | undefined;
     let targetDir = CRATE_TARGET;
@@ -326,21 +358,22 @@ export async function bundleNativeWindows(
         exe = prebuilt.binaryPath;
         cefDir = prebuilt.cefDir;
     } else {
-        // WSL builds into a local Windows dir (off the 9p share); read its artifacts back through the
-        // /mnt view. A Windows host uses the in-tree target/.
-        const winBuild = isWSL ? winBuildDir() : null;
+        // portable on WSL builds into a local Windows dir (off the 9p share); read its artifacts back
+        // through the /mnt view. Every other case uses the in-tree target/.
+        const winBuild = portable && isWSL ? winBuildDir() : null;
         targetDir = winBuild ? winBuild.wsl : CRATE_TARGET;
         cefDir =
             cargoBuild(
                 WIN_TARGET,
                 release,
+                portable,
                 release ? distDir : undefined,
                 winBuild?.win,
                 iconPath,
             ) ?? undefined;
         exe = cargoTarget(WIN_TARGET, release, targetDir);
     }
-    cefDir = requireRuntimeDir(cefDir, "libcef.dll");
+    if (portable) cefDir = requireRuntimeDir(cefDir, "libcef.dll");
     if (!existsSync(exe)) {
         console.error(`  cargo build produced no exe at ${exe}`);
         process.exit(1);
@@ -353,7 +386,8 @@ export async function bundleNativeWindows(
     cpSync(exe, outExe);
     stageDevIcon(projectDir, outputDir, dev);
 
-    copyCefDlls(outputDir, cefDir);
+    // portable ships the Chromium runtime beside the exe (Windows resolves DLLs from the exe dir).
+    if (portable) copyCefDlls(outputDir, cefDir!);
 
     if (!dev && (!release || prebuilt)) {
         cpSync(distDir, resolve(outputDir, "dist"), { recursive: true });
@@ -471,31 +505,37 @@ function trimMacLocales(frameworkDir: string): void {
     }
 }
 
-// The .app holds the CEF framework plus five helper sub-apps (CEF runs renderer/GPU/etc. as separate
-// processes), auto-discovered from the standard bundle layout.
+// macOS portable ships the Chromium runtime via CEF: the .app holds the framework plus five helper
+// sub-apps (CEF runs renderer/GPU/etc. as separate processes), auto-discovered from the standard
+// bundle layout. The default (system-webview) build is a plain .app over the wry binary — no framework,
+// no helpers — that uses WKWebView. Both ad-hoc sign so they launch on Apple Silicon.
 export async function bundleNativeMac(
     projectDir: string,
     outputDir: string,
-    opts: { release?: boolean; dev?: boolean },
+    opts: { release?: boolean; portable?: boolean; dev?: boolean },
 ): Promise<void> {
     const release = opts.release ?? false;
+    const portable = opts.portable ?? false;
     const dev = opts.dev ?? false;
     const name = basename(projectDir);
 
     const distDir = projectDist(projectDir, dev);
 
-    console.log(`  compiling CEF shell (${release ? "release" : "debug"})...`);
+    console.log(
+        `  compiling ${portable ? "CEF" : "webview"} shell (${release ? "release" : "debug"})...`,
+    );
 
-    const prebuilt = await tryPrebuilt(MAC_TARGET, release);
+    const prebuilt = await tryPrebuilt(MAC_TARGET, release, portable);
     let bin: string;
     let cefDir = prebuilt?.cefDir;
     if (prebuilt) {
         bin = prebuilt.binaryPath;
     } else {
-        cefDir = cargoBuild(MAC_TARGET, release, release ? distDir : undefined) ?? undefined;
+        cefDir =
+            cargoBuild(MAC_TARGET, release, portable, release ? distDir : undefined) ?? undefined;
         bin = cargoTarget(MAC_TARGET, release);
     }
-    const runtimeDir = requireRuntimeDir(cefDir, CEF_FRAMEWORK);
+    const runtimeDir = portable ? requireRuntimeDir(cefDir, CEF_FRAMEWORK) : undefined;
     if (!existsSync(bin)) {
         console.error(`  cargo build produced no binary at ${bin}`);
         process.exit(1);
@@ -524,41 +564,43 @@ export async function bundleNativeMac(
     convertIconToIcns(nativeIcon(projectDir, dev), resolve(resourcesDir, "app.icns"));
     stageDevIcon(projectDir, resourcesDir, dev);
 
-    const helperBin = prebuilt?.helperPath ?? macHelperBin(release);
-    if (!existsSync(helperBin)) {
-        console.error(`  cargo build produced no helper binary at ${helperBin}`);
-        process.exit(1);
+    if (portable) {
+        const helperBin = prebuilt?.helperPath ?? macHelperBin(release);
+        if (!existsSync(helperBin)) {
+            console.error(`  cargo build produced no helper binary at ${helperBin}`);
+            process.exit(1);
+        }
+        const frameworksDir = resolve(contentsDir, "Frameworks");
+        mkdirSync(frameworksDir, { recursive: true });
+
+        const fwOut = resolve(frameworksDir, CEF_FRAMEWORK);
+        // ditto is the canonical tool for copying a macOS framework (preserves symlinks, perms, xattrs).
+        execSync(`ditto "${resolve(runtimeDir!, CEF_FRAMEWORK)}" "${fwOut}"`, { stdio: "pipe" });
+
+        for (const suffix of MAC_HELPER_SUFFIXES) {
+            const helperName = `${name} ${suffix}`;
+            const helperContents = resolve(frameworksDir, `${helperName}.app`, "Contents");
+            const helperMacos = resolve(helperContents, "MacOS");
+            mkdirSync(helperMacos, { recursive: true });
+            writeFileSync(
+                resolve(helperContents, "Info.plist"),
+                macInfoPlist({
+                    executable: helperName,
+                    bundleName: helperName,
+                    identifier,
+                    helper: true,
+                    icon: false,
+                }),
+            );
+            const outHelper = resolve(helperMacos, helperName);
+            cpSync(helperBin, outHelper);
+            chmodSync(outHelper, 0o755);
+        }
+
+        // size trims must run before codesign — stripping/pruning invalidates a signature.
+        trimMacLocales(fwOut);
+        if (release) tryStrip(resolve(fwOut, "Chromium Embedded Framework"), "-x -S");
     }
-    const frameworksDir = resolve(contentsDir, "Frameworks");
-    mkdirSync(frameworksDir, { recursive: true });
-
-    const fwOut = resolve(frameworksDir, CEF_FRAMEWORK);
-    // ditto is the canonical tool for copying a macOS framework (preserves symlinks, perms, xattrs).
-    execSync(`ditto "${resolve(runtimeDir, CEF_FRAMEWORK)}" "${fwOut}"`, { stdio: "pipe" });
-
-    for (const suffix of MAC_HELPER_SUFFIXES) {
-        const helperName = `${name} ${suffix}`;
-        const helperContents = resolve(frameworksDir, `${helperName}.app`, "Contents");
-        const helperMacos = resolve(helperContents, "MacOS");
-        mkdirSync(helperMacos, { recursive: true });
-        writeFileSync(
-            resolve(helperContents, "Info.plist"),
-            macInfoPlist({
-                executable: helperName,
-                bundleName: helperName,
-                identifier,
-                helper: true,
-                icon: false,
-            }),
-        );
-        const outHelper = resolve(helperMacos, helperName);
-        cpSync(helperBin, outHelper);
-        chmodSync(outHelper, 0o755);
-    }
-
-    // size trims must run before codesign — stripping/pruning invalidates a signature.
-    trimMacLocales(fwOut);
-    if (release) tryStrip(resolve(fwOut, "Chromium Embedded Framework"), "-x -S");
 
     // Disk assets live in Resources/, not MacOS/ — codesign treats everything under MacOS/ as nested
     // code and rejects the bundle on the first non-Mach-O asset; Resources is where bundled data belongs.
@@ -566,9 +608,10 @@ export async function bundleNativeMac(
         cpSync(distDir, resolve(resourcesDir, "dist"), { recursive: true });
     }
 
-    // macOS requires valid signatures to launch on Apple Silicon; ad-hoc sign. --deep signs the
-    // nested framework and helper apps inside-out.
-    execSync(`codesign --force --deep --sign - "${appDir}"`, { stdio: "pipe" });
+    // macOS requires valid signatures to launch on Apple Silicon; ad-hoc sign. Portable has a nested
+    // framework + helper tree, so --deep signs inside-out; the plain default .app has none.
+    const deep = portable ? "--deep " : "";
+    execSync(`codesign --force ${deep}--sign - "${appDir}"`, { stdio: "pipe" });
 
     const appSize = (statSync(outBin).size / 1024 / 1024).toFixed(1);
     console.log(`  ${name}.app (${appSize} MB binary)`);
@@ -645,26 +688,30 @@ function copyCefDlls(outputDir: string, cefSrc: string): void {
 export async function bundleNativeLinux(
     projectDir: string,
     outputDir: string,
-    opts: { release?: boolean; dev?: boolean },
+    opts: { release?: boolean; portable?: boolean; dev?: boolean },
 ): Promise<void> {
     const release = opts.release ?? false;
+    const portable = opts.portable ?? false;
     const dev = opts.dev ?? false;
     const name = basename(projectDir);
 
     const distDir = projectDist(projectDir, dev);
 
-    console.log(`  compiling CEF shell (${release ? "release" : "debug"})...`);
+    console.log(
+        `  compiling ${portable ? "CEF" : "webview"} shell (${release ? "release" : "debug"})...`,
+    );
 
-    const prebuilt = await tryPrebuilt(LINUX_TARGET, release);
+    const prebuilt = await tryPrebuilt(LINUX_TARGET, release, portable);
     let bin: string;
     let cefDir = prebuilt?.cefDir;
     if (prebuilt) {
         bin = prebuilt.binaryPath;
     } else {
-        cefDir = cargoBuild(LINUX_TARGET, release, release ? distDir : undefined) ?? undefined;
+        cefDir =
+            cargoBuild(LINUX_TARGET, release, portable, release ? distDir : undefined) ?? undefined;
         bin = cargoTarget(LINUX_TARGET, release);
     }
-    cefDir = requireRuntimeDir(cefDir, "libcef.so");
+    if (portable) cefDir = requireRuntimeDir(cefDir, "libcef.so");
     if (!existsSync(bin)) {
         console.error(`  cargo build produced no binary at ${bin}`);
         process.exit(1);
@@ -678,7 +725,8 @@ export async function bundleNativeLinux(
     chmodSync(outBin, 0o755);
     stageDevIcon(projectDir, outputDir, dev);
 
-    copyCefLibs(outputDir, cefDir, release);
+    // portable ships the Chromium runtime; the default depends on the host's WebKitGTK (no copy).
+    if (portable) copyCefLibs(outputDir, cefDir!, release);
 
     if (!dev && (!release || prebuilt)) {
         cpSync(distDir, resolve(outputDir, "dist"), { recursive: true });

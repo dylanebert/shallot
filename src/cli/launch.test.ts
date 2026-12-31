@@ -74,8 +74,8 @@ afterEach(() => {
 });
 
 /** Leaves a file where the native build puts its app. */
-function built(target: string, { release = false, dev = false } = {}): string {
-    const output = nativeOutDir(root, target, release, dev);
+function built(target: string, { release = false, portable = false, dev = false } = {}): string {
+    const output = nativeOutDir(root, target, release, portable, dev);
     const suffix = { mac: ".app", windows: ".exe", linux: "" }[target];
     mkdirSync(output, { recursive: true });
     const artifact = join(output, `${basename(root)}${suffix}`);
@@ -86,8 +86,8 @@ function built(target: string, { release = false, dev = false } = {}): string {
 test("preview launches each target's own build with the terminal's stdio", async () => {
     const app = built("mac", { release: true });
     expect(await previewProject(root, { target: "mac", release: true })).toBe(0);
-    const linux = built("linux");
-    expect(await previewProject(root, { target: "linux" })).toBe(0);
+    const linux = built("linux", { portable: true });
+    expect(await previewProject(root, { target: "linux", portable: true })).toBe(0);
     const windows = built("windows");
     on("win32");
     expect(await previewProject(root, { target: "windows" })).toBe(0);
@@ -130,8 +130,13 @@ test("a dev launch runs the dev build's executable with Vite's URL", async () =>
 });
 
 test("preview refuses a missing build and an unknown target without launching", async () => {
-    built("linux", { release: true });
-    await expect(previewProject(root, { target: "linux" })).rejects.toThrow(
+    // Neither the other backend's build nor the release one stands in.
+    built("linux", { portable: true, release: true });
+    built("mac", { portable: true });
+    await expect(previewProject(root, { target: "mac" })).rejects.toThrow(
+        `no mac build found at build/mac/debug-system/${basename(root)}.app; run \`shallot build --target mac\` first.`,
+    );
+    await expect(previewProject(root, { target: "linux", portable: true })).rejects.toThrow(
         `no linux build found at build/linux/debug-portable/${basename(root)}; run \`shallot build --target linux --portable\` first.`,
     );
     expectError(/^unknown target: web$/);
@@ -154,10 +159,10 @@ test("a launched process's end is the command's status", async () => {
     await expect(previewProject(root, { target: "linux" })).rejects.toThrow("not executable");
 });
 
-test("the Linux library path keeps what the host already had", () => {
-    expect(linuxPreviewEnv("/games/app", { LD_LIBRARY_PATH: "/system" }).LD_LIBRARY_PATH).toBe(
-        "/games/app/cef:/system",
-    );
+test("the Linux library path adds a portable build's CEF to what the host already had", () => {
+    const env = { LD_LIBRARY_PATH: "/system" };
+    expect(linuxPreviewEnv("/games/app", true, env).LD_LIBRARY_PATH).toBe("/games/app/cef:/system");
+    expect(linuxPreviewEnv("/games/app", false, env).LD_LIBRARY_PATH).toBe("/system");
 });
 
 test("headless runs the game's entry, forwards every signal and exits as the first one did", async () => {
@@ -217,27 +222,27 @@ test("build makes the web build first, except in dev, and bundles only its targe
     const args = ["--mode", "test"];
     await build.buildProject(root, { target: "windows", release: true, args });
     await build.buildProject(root, { target: "mac", dev: true });
-    await build.buildProject(root, { target: "linux" });
+    await build.buildProject(root, { target: "linux", portable: true });
     expect(calls).toEqual([
         ["web", root, {}, args],
         [
             "bundleNativeWindows",
             root,
-            nativeOutDir(root, "windows", true),
-            { release: true, dev: undefined },
+            nativeOutDir(root, "windows", true, false),
+            { release: true, portable: false, dev: undefined },
         ],
         [
             "bundleNativeMac",
             root,
-            nativeOutDir(root, "mac", false, true),
-            { release: false, dev: true },
+            nativeOutDir(root, "mac", false, false, true),
+            { release: false, portable: false, dev: true },
         ],
         ["web", root, {}, undefined],
         [
             "bundleNativeLinux",
             root,
-            nativeOutDir(root, "linux", false),
-            { release: false, dev: undefined },
+            nativeOutDir(root, "linux", false, true),
+            { release: false, portable: true, dev: undefined },
         ],
     ]);
 });
@@ -295,9 +300,9 @@ test("native dev builds the shell, serves the page to it and closes the server h
     const args = ["dev", root, "--target", "windows", "--portable", "--port", "4000"];
     const target = "windows";
     const expected = [
-        ["build", { target, release: false, dev: true }],
+        ["build", { target, release: false, portable: true, dev: true }],
         ["vite", root, ["--port", "4000"], "vite.js"],
-        ["preview", { target, devUrl: "http://localhost:1/" }],
+        ["preview", { target, portable: true, devUrl: "http://localhost:1/" }],
         ["close"],
     ];
     expect(await shallot(args, { previewed: async () => 143 })).toEqual({
@@ -323,11 +328,13 @@ test("native build and preview pass on their options and status", async () => {
     const native = ["--target", "windows", "--portable", "--release"];
     expect(await shallot(["build", root, ...native, "--mode", "x"], { buildStatus: 5 })).toEqual({
         status: 5,
-        calls: [["build", { target: "windows", release: true, args: ["--mode", "x"] }]],
+        calls: [
+            ["build", { target: "windows", release: true, portable: true, args: ["--mode", "x"] }],
+        ],
     });
     expect(await shallot(["preview", root, ...native], { previewed: async () => 9 })).toEqual({
         status: 9,
-        calls: [["preview", { target: "windows", release: true }]],
+        calls: [["preview", { target: "windows", release: true, portable: true }]],
     });
     expectError(/^no windows build$/);
     const refused = await shallot(["preview", root, ...native], {
@@ -379,6 +386,20 @@ test("every native command refuses a Linux target on macOS before any build or l
         expect(await shallot(args)).toEqual({ status: 1, calls: [] });
     }
     expect(launches).toEqual([]);
+});
+
+test("a system-webview build for Linux is refused before any work, naming --portable", async () => {
+    on("linux");
+    expectError(/^ {2}Cannot build linux without --portable/);
+    expectError(/^ {2}Rebuild with --portable/);
+    const web = spyOn(project, "buildWeb");
+    mocks.push(web);
+    const exit = spyOn(process, "exit").mockImplementation((code) => {
+        throw new Error(`exit ${code}`);
+    });
+    mocks.push(exit);
+    await expect(build.buildProject(root, { target: "linux" })).rejects.toThrow("exit 1");
+    expect(web).not.toHaveBeenCalled();
 });
 
 test("shallot dev preserves Vite flags and values in their original order", () => {

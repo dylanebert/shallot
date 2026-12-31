@@ -826,9 +826,10 @@ fn find_cef_dir() -> Option<std::path::PathBuf> {
     None
 }
 
-// Windows: same single-binary subprocess model as Linux (the exe re-execs itself for
+// Windows portable CEF: same single-binary subprocess model as Linux (the exe re-execs itself for
 // renderer/GPU/etc.), reading libcef.dll + the resource paks beside it. WebGPU runs on the default
 // Dawn backend (D3D12), so only `enable-unsafe-webgpu` is needed (set in the command-line handler).
+// No fullscreen key handler here yet — the system-webview build owns that path.
 #[cfg(target_os = "windows")]
 pub fn run() {
     let _ = api_hash(sys::CEF_API_VERSION_LAST, 0);

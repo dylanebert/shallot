@@ -1,12 +1,22 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+// The build mode picks the backend, not the platform. `portable` ships the Chromium runtime (CEF);
+// the default uses the system webview through wry (WebView2 on Windows, WKWebView on macOS), so it is
+// small but depends on the host. The CLI refuses the default on Linux, whose WebKitGTK does not enable
+// WebGPU.
+#[cfg(feature = "portable")]
 mod cef_backend;
 mod gpu_policy;
-#[cfg(target_os = "macos")]
+#[cfg(all(feature = "portable", target_os = "macos"))]
 mod mac;
+#[cfg(not(feature = "portable"))]
+mod wry_backend;
 
 use std::borrow::Cow;
 use std::path::PathBuf;
+
+#[cfg(not(feature = "portable"))]
+pub(crate) const BG: (u8, u8, u8) = (14, 13, 12); // #0e0d0c
 
 #[cfg(windows)]
 fn local_app_data() -> PathBuf {
@@ -153,7 +163,10 @@ pub(crate) fn content_type(path: &str) -> &'static str {
 }
 
 fn main() {
+    #[cfg(feature = "portable")]
     cef_backend::run();
+    #[cfg(not(feature = "portable"))]
+    wry_backend::run();
 }
 
 #[cfg(test)]
@@ -222,13 +235,13 @@ mod tests {
         assert_eq!(
             launch_url(
                 Some("http://localhost:5173/".into()),
-                "http://127.0.0.1:20000/".into()
+                "shallot://localhost/".into()
             ),
             "http://localhost:5173/"
         );
         assert_eq!(
-            launch_url(None, "http://127.0.0.1:20000/".into()),
-            "http://127.0.0.1:20000/"
+            launch_url(None, "shallot://localhost/".into()),
+            "shallot://localhost/"
         );
     }
 }

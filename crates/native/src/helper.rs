@@ -1,8 +1,9 @@
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", feature = "portable"))]
 mod gpu_policy;
 
-// Only macOS uses separate helper .app bundles; Windows and Linux re-exec the main binary.
-#[cfg(target_os = "macos")]
+// Only the macOS portable (CEF) build uses separate helper .app bundles;
+// Windows/Linux CEF re-exec the main binary.
+#[cfg(all(target_os = "macos", feature = "portable"))]
 fn main() {
     use cef::args::Args;
     use cef::library_loader::LibraryLoader;
@@ -22,5 +23,5 @@ fn main() {
     );
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(all(target_os = "macos", feature = "portable")))]
 fn main() {}

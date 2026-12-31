@@ -1,9 +1,9 @@
 # Prebuilt shallot-native shell release pipeline.
 #
-# Pushed v* tags publish the Linux and Windows archives and SHA256SUMS.
-# After the tag run, scripts/release-mac-shells.sh adds the Apple Silicon archive and
+# Pushed v* tags publish the four Linux and Windows archives and SHA256SUMS.
+# After the tag run, scripts/release-mac-shells.sh adds both Apple Silicon archives and
 # updates SHA256SUMS. Until then, Shallot can compile the Mac shell on demand.
-# Manual dispatch builds all three as run artifacts only, even when dispatched at a tag.
+# Manual dispatch builds all six as run artifacts only, even when dispatched at a tag.
 
 name: release
 
@@ -44,6 +44,7 @@ jobs:
       fail-fast: false
       matrix:
         runner: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["ubuntu-latest","windows-latest","macos-15"]' || '["ubuntu-latest","windows-latest"]') }}
+        mode: [system, portable]
         include:
           - runner: ubuntu-latest
             target: x86_64-unknown-linux-gnu
@@ -52,7 +53,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     env:
       TARGET: ${{ matrix.target || 'aarch64-apple-darwin' }}
-      ARCHIVE: shallot-native-${{ matrix.target || 'aarch64-apple-darwin' }}-portable.tar.gz
+      ARCHIVE: shallot-native-${{ matrix.target || 'aarch64-apple-darwin' }}-${{ matrix.mode }}.tar.gz
     steps:
       # First-party actions on major tags, deliberately (see comment at top of file).
       - uses: actions/checkout@v7
@@ -62,12 +63,13 @@ jobs:
       - name: Add Rust target
         run: rustup target add "$TARGET"
 
-      # CEF links -lX11, which needs the X11 dev headers.
+      # The system shell links WebKitGTK, and CEF links -lX11.
       - name: Install Linux build deps
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
             libx11-dev \
             g++ \
             pkg-config
@@ -76,14 +78,21 @@ jobs:
         working-directory: crates/native
         env:
           SHALLOT_ASSETS: disk
-        run: cargo build --release --target-dir target --target "$TARGET" --message-format=json-render-diagnostics > ../../cargo-messages.json
+        run: |
+          if [ "${{ matrix.mode }}" = "portable" ]; then
+            cargo build --release --target-dir target --target "$TARGET" --no-default-features --features portable --message-format=json-render-diagnostics > ../../cargo-messages.json
+          else
+            cargo build --release --target-dir target --target "$TARGET" --message-format=json-render-diagnostics > ../../cargo-messages.json
+          fi
 
       # Assemble the archive per the pinned contract:
-      #   linux/win → shallot-native[.exe] + cef/ (copyCefLibs/copyCefDlls file sets)
-      #   mac       → shallot-native + shallot-helper + Chromium Embedded Framework.framework/
+      #   system       → shallot-native[.exe]
+      #   linux/win portable → shallot-native[.exe] + cef/ (copyCefLibs/copyCefDlls file sets)
+      #   mac portable → shallot-native + shallot-helper + Chromium Embedded Framework.framework/
       # The selected Cargo build-script result names the CEF runtime, including on cache hits.
       - name: Assemble archive
         env:
+          MODE: ${{ matrix.mode }}
           BINARY: ${{ runner.os == 'Windows' && 'shallot-native.exe' || 'shallot-native' }}
         run: bash scripts/assemble-native-archive.sh
 

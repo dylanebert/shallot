@@ -7,9 +7,9 @@ import { previewProject } from "./preview";
 
 const desktopStatus = `
   Desktop status (experimental)
-    linux x86_64   Checked on a hardware GPU.
-    mac arm64      Checked on a hardware GPU.
-    windows x64    Checked only on a software GPU.
+    linux x86_64   Use --portable; WebKitGTK does not enable WebGPU by default.
+    mac arm64      Without --portable, needs macOS 26 for WebGPU.
+    windows x64    --portable is checked only on a software GPU; without it, unchecked.
 `;
 
 const usage = `
@@ -32,7 +32,7 @@ const usage = `
   Desktop options
     --target <platform>          windows, mac, linux
     --release                    optimized native build
-    --portable                   bundle the Chromium runtime (CEF); required
+    --portable                   bundle the Chromium runtime (CEF)
     Desktop targets are experimental; see \`shallot build --help\` for status.
 
   Help
@@ -157,7 +157,7 @@ const commandUsage = {
   -h, --help   Show this help
 `,
     dev: `
-  shallot dev --target <platform> --portable [dir] [Vite options]
+  shallot dev --target <platform> [dir] [Vite options]
   shallot dev --target headless [dir]
 
   Headless runs src/main.ts under Bun without a window. Install the optional
@@ -169,28 +169,29 @@ const commandUsage = {
 
   Common examples
     bun run dev
+    shallot dev --target mac
     shallot dev --target mac --portable
 
   Shallot options
     --target <platform>   windows, mac, linux, headless
-    --portable            Bundle the Chromium runtime (CEF); required for desktop
+    --portable            Bundle the Chromium runtime (CEF)
     -h, --help            Show this help
 ${desktopStatus}`,
     build: `
-  shallot build --target <platform> --portable [dir] [Vite options]
+  shallot build --target <platform> [dir] [Vite options]
 
   Build a native desktop app with the project's Vite config. Web projects run \`bun run build\`.
   The directory defaults to the current directory (.). Other arguments go to Vite unchanged.
 
   Common examples
     bun run build
-    shallot build --target mac --portable
+    shallot build --target mac
     shallot build --target linux --portable
 
   Shallot options
     --target <platform>   windows, mac, linux
     --release             Optimized native build
-    --portable            Bundle the Chromium runtime (CEF); required
+    --portable            Bundle the Chromium runtime (CEF) instead of the system webview.
     -h, --help            Show this help
 
 ${desktopStatus}
@@ -200,25 +201,26 @@ ${desktopStatus}
     source. Debug builds always compile from source. Source builds need the Rust toolchain
     (https://rustup.rs) and, per target:
       mac       macOS host with Xcode command line tools
-      linux     Linux host with libx11-dev
-      windows   Windows host with Visual Studio, its C++ workload and ATL
-    Source builds download CEF on first build, or use CEF_PATH when set.
+      linux     Linux host; --portable only (WebKitGTK does not enable WebGPU by default), with libx11-dev
+      windows   cargo-xwin to cross-compile; --portable needs a Windows host with Visual Studio,
+                its C++ workload and ATL
+    Portable builds download CEF on first build, or use CEF_PATH when set.
 `,
     preview: `
-  shallot preview --target <platform> --portable [dir]
+  shallot preview --target <platform> [dir]
 
   Launch an existing native desktop build. Web projects run \`bun run preview\`.
   The directory defaults to the current directory (.).
 
   Common examples
     bun run preview
-    shallot preview --target mac --portable
+    shallot preview --target mac
     shallot preview --target linux --portable
 
   Shallot options
     --target <platform>   windows, mac, linux
     --release             Launch the optimized native build
-    --portable            Launch the build that bundles Chromium (CEF); required
+    --portable            Launch the build with its bundled Chromium runtime (CEF)
     -h, --help            Show this help
 
 ${desktopStatus}
@@ -445,7 +447,7 @@ export async function main(
     }
     if (!target || target === "web") {
         console.error(
-            `For web, run \`bun run ${parsed.subcmd}\`; for desktop, rerun with \`--target mac|windows|linux --portable\`${
+            `For web, run \`bun run ${parsed.subcmd}\`; for desktop, rerun with \`--target mac|windows|linux\`${
                 parsed.subcmd === "dev" ? "; without a window, with `--target headless`" : ""
             }.`,
         );
@@ -460,13 +462,6 @@ export async function main(
     const hostDiagnostic = nativeHostDiagnostic(target);
     if (hostDiagnostic) {
         console.error(hostDiagnostic);
-        exit(1);
-    }
-
-    if (!parsed.portable) {
-        console.error(
-            `Desktop targets need --portable, which bundles Chromium: \`shallot ${parsed.subcmd} --target ${target} --portable\`.`,
-        );
         exit(1);
     }
 
@@ -486,6 +481,7 @@ export async function main(
         const status = await buildProject(projectDir, {
             target,
             release: false,
+            portable: parsed.portable,
             dev: true,
         });
         if (status !== 0) exit(status);
@@ -494,6 +490,7 @@ export async function main(
         try {
             appStatus = await previewProject(projectDir, {
                 target,
+                portable: parsed.portable,
                 devUrl: server.url,
             });
         } finally {
@@ -507,6 +504,7 @@ export async function main(
             await buildProject(projectDir, {
                 target,
                 release: parsed.release,
+                portable: parsed.portable,
                 args: parsed.viteArgs,
             }),
         );
@@ -517,6 +515,7 @@ export async function main(
             await previewProject(projectDir, {
                 target,
                 release: parsed.release,
+                portable: parsed.portable,
             }),
         );
     } catch (error) {

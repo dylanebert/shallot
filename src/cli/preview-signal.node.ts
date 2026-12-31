@@ -13,7 +13,7 @@ setDefaultTimeout(TIMEOUT.node);
 test("native preview returns 143 when its executable terminates itself with SIGTERM", async () => {
     const project = mkdtempSync(join(tmpdir(), "shallot-preview-signal-"));
     try {
-        const output = nativeOutDir(project, "linux", false);
+        const output = nativeOutDir(project, "linux", false, false);
         mkdirSync(output, { recursive: true });
         const executable = join(output, basename(project));
         writeFileSync(executable, "#!/bin/sh\nkill -TERM $$\n");

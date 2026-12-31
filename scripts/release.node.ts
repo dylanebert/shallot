@@ -23,7 +23,7 @@ const workflow = Bun.YAML.parse(
         {
             permissions?: Record<string, string>;
             steps: Step[];
-            strategy?: { matrix: { runner: string } };
+            strategy?: { matrix: { runner: string; mode: string[] } };
         }
     >;
 };
@@ -33,15 +33,20 @@ for (const [event, runners] of [
     ["push", ["ubuntu-latest", "windows-latest"]],
     ["workflow_dispatch", ["ubuntu-latest", "windows-latest", "macos-15"]],
 ] as const) {
-    test(`${event}: builds on only the intended hosts`, () => {
+    test(`${event}: builds system and portable on only the intended hosts`, () => {
+        expect(matrix.mode).toEqual(["system", "portable"]);
         const expression = matrix.runner
             .slice(3, -2)
             .replace("github.event_name", JSON.stringify(event));
         expect(new Function("fromJSON", `return (${expression})`)(JSON.parse)).toEqual(runners);
     });
 }
-const archives = ["aarch64-apple-darwin", "x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"].map(
-    (target) => `shallot-native-${target}-portable.tar.gz`,
+const archives = [
+    "aarch64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+    "x86_64-unknown-linux-gnu",
+].flatMap((target) =>
+    ["portable", "system"].map((mode) => `shallot-native-${target}-${mode}.tar.gz`),
 );
 const digest = (i: number) => `${i}`.repeat(64);
 
@@ -69,7 +74,7 @@ function run(tag: string, copy: string, exists = false, macUpload = false) {
             join(import.meta.dir, "publish-native-archives.sh"),
             join(root, "scripts/publish-native-archives.sh"),
         );
-        for (const archive of macUpload ? archives.slice(0, 1) : archives.slice(1))
+        for (const archive of macUpload ? archives.slice(0, 2) : archives.slice(2))
             writeFileSync(join(root, "archives", archive), "new build");
         writeFileSync(
             join(root, "assets"),
@@ -111,7 +116,10 @@ esac
         );
         chmodSync(join(root, "bin/gh"), 0o755);
         const source = macUpload
-            ? `bash scripts/publish-native-archives.sh "$RELEASE_TAG" archives/${archives[0]}`
+            ? `bash scripts/publish-native-archives.sh "$RELEASE_TAG" ${archives
+                  .slice(0, 2)
+                  .map((name) => `archives/${name}`)
+                  .join(" ")}`
             : step.run;
         const result = Bun.spawnSync(["/bin/bash", "-e", "-c", source], {
             cwd: root,
@@ -151,7 +159,7 @@ for (const tag of ["v0.10.4", "v0.10.4-next.1"]) {
         expect(result.calls.includes("--prerelease")).toBe(tag.includes("-"));
         expect(result.calls).toContain("--verify-tag");
         expect(result.calls).not.toContain("--generate-notes");
-        for (const archive of archives.slice(1)) expect(result.calls).toContain(archive);
+        for (const archive of archives.slice(2)) expect(result.calls).toContain(archive);
         expect(result.calls).not.toContain("aarch64-apple-darwin");
     });
 }
@@ -174,10 +182,11 @@ test("tag rerun keeps all published archives and checksums their remote bytes", 
     expect(uploads[0]).toMatch(/^release upload v0\.10\.4 --clobber .*\/SHA256SUMS$/);
     expect(result.sums).toBe(archives.map((name, i) => `${digest(i)}  ${name}\n`).join(""));
 });
-test("Mac retry fills a missing archive and keeps the other published digests", () => {
+test("Mac retry fills a missing archive and keeps the other five published digests", () => {
     const result = run("v0.10.4", "", true, true);
     expect(result.code).toBe(0);
     expect(result.calls).toContain(`release upload v0.10.4 archives/${archives[0]}`);
+    expect(result.calls).not.toContain(`release upload v0.10.4 archives/${archives[1]}`);
     expect(result.sums).toBe(archives.map((name, i) => `${digest(i)}  ${name}\n`).join(""));
 });
 test("Mac upload refuses to write when the release is missing", () => {

@@ -9,7 +9,7 @@ import {
     writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { delimiter, resolve } from "node:path";
 import { TIMEOUT } from "@dylanebert/shallot/testing";
 
 import { removeTestDirectory } from "../../scripts/test-directory";
@@ -167,6 +167,27 @@ test("Windows resource selection uses an absolute owner path and refuses failed 
     });
     expect(found.status, found.stderr).toBe(0);
     expect(found.stdout).toContain("cargo:rustc-link-arg=");
+    // A cross build's windres also stands in only for a missing compiler, never for a refusal.
+    const windres = `x86_64-w64-mingw32-windres${process.platform === "win32" ? ".exe" : ""}`;
+    const cross = resolve(temp, "cross-tools");
+    mkdirSync(cross);
+    const ok = resolve(cross, "windres.rs");
+    writeFileSync(ok, "fn main() {}");
+    execFileSync("rustc", [ok, "-o", resolve(cross, windres)], { stdio: "pipe" });
+    const noSdk = { "ProgramFiles(x86)": resolve(temp, "no-tools") };
+    const crossed = runBuild("cross-resource", { ...vars, ...noSdk, PATH: cross });
+    expect(crossed.status, crossed.stderr).toBe(0);
+    expect(crossed.stdout).toContain(
+        `cargo:rustc-link-arg=${resolve(temp, "cross-resource")}/icon.o`,
+    );
+    const refused = runBuild("cross-refused", {
+        ...vars,
+        ...noSdk,
+        PATH: `${tools}${delimiter}${cross}`,
+        RC_FIXTURE_STATUS: "2",
+    });
+    expect(refused.status).not.toBe(0);
+    expect(refused.stdout).not.toContain("cargo:rustc-link-arg=");
     const absent = runBuild("absent-compiler", {
         ...outside,
         "ProgramFiles(x86)": resolve(temp, "no-tools"),

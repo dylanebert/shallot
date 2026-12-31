@@ -45,15 +45,24 @@ fn main() {
             .args(["/nologo", "/I", &manifest, "/fo", &res, &rc])
             .status()
     };
-    // The SDK's stands in for a missing compiler, not for one that refused the icon.
+    // Each next compiler stands in for a missing one, not for one that refused the icon. A cross build
+    // has only mingw's windres, whose object lld-link takes.
+    let mut linked = &res;
+    let obj = format!("{out}/icon.o");
     let status = compile("rc.exe".as_ref())
-        .or_else(|missing| sdk_rc().map_or(Err(missing), |path| compile(&path)));
+        .or_else(|missing| sdk_rc().map_or(Err(missing), |path| compile(&path)))
+        .or_else(|_| {
+            linked = &obj;
+            Command::new("x86_64-w64-mingw32-windres")
+                .args([&rc, &obj])
+                .status()
+        });
     assert!(
         status.is_ok_and(|status| status.success()),
-        "cannot compile Windows ICO resource {}: rc.exe failed or is unavailable; install the Windows SDK",
+        "cannot compile Windows ICO resource {}: the resource compiler failed or is unavailable; install the Windows SDK, or mingw-w64's windres to cross-compile",
         icon.display()
     );
-    println!("cargo:rustc-link-arg={res}");
+    println!("cargo:rustc-link-arg={linked}");
 }
 
 /// The newest Windows SDK's rc.exe. Only a Developer shell puts it on PATH.

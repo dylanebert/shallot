@@ -21,10 +21,12 @@ fi
 
 out=$3/$tag
 export TARGET=aarch64-apple-darwin BINARY=shallot-native
-archive=shallot-native-$TARGET-portable.tar.gz
+prefix=$out/shallot-native-$TARGET
 if [[ $command == upload ]]; then
-  test -f "$out/$archive"
-  exec bash "$script_dir/publish-native-archives.sh" "$tag" "$out/$archive"
+  for mode in system portable; do
+    test -f "$prefix-$mode.tar.gz"
+  done
+  exec bash "$script_dir/publish-native-archives.sh" "$tag" "$prefix-system.tar.gz" "$prefix-portable.tar.gz"
 fi
 
 if [[ $(uname -sm) != 'Darwin arm64' ]]; then
@@ -38,8 +40,12 @@ export MACOSX_DEPLOYMENT_TARGET=11.0 SHALLOT_ASSETS=disk
 unset SHALLOT_DIST
 export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$HOME=/build-user"$'\x1f'"--remap-path-prefix=$(pwd -P)=/source"
 export CARGO_MESSAGES=$work/cargo-messages.json STAGE=$work/stage
-export ARCHIVE=$work/$archive
-(cd crates/native; time cargo build --locked --release --target-dir target --target "$TARGET" \
-  --message-format=json-render-diagnostics > "$CARGO_MESSAGES")
-bash scripts/assemble-native-archive.sh
-mv "$ARCHIVE" "$out/"
+for MODE in system portable; do
+  export MODE ARCHIVE=$work/shallot-native-$TARGET-$MODE.tar.gz
+  features=()
+  if [[ $MODE == portable ]]; then features=(--no-default-features --features portable); fi
+  (cd crates/native; time cargo build --locked --release --target-dir target --target "$TARGET" \
+    ${features[@]+"${features[@]}"} --message-format=json-render-diagnostics > "$CARGO_MESSAGES")
+  bash scripts/assemble-native-archive.sh
+done
+mv "$work"/*.tar.gz "$out/"

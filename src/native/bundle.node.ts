@@ -83,6 +83,7 @@ const env = process.env.OMIT_CEF_PROVENANCE === '1' || !runtime ? [] : [['SHALLO
 console.log(JSON.stringify({ reason: 'build-script-executed', package_id: 'path+file:///fixture#shallot-native@0.10.0', env }));
 `;
     writeTool(tools, "cargo", cargo);
+    writeTool(tools, "cargo-xwin", cargo);
     writeTool(
         tools,
         "ditto",
@@ -136,25 +137,23 @@ console.log(JSON.stringify({reason:'build-script-executed',package_id:'path+file
         `import assert from 'node:assert/strict';
 import { bundleNativeLinux, bundleNativeMac, bundleNativeWindows } from ${JSON.stringify(resolve(native, "index.ts"))};
 const [kind, project, output, optsJson] = Bun.argv.slice(2); const opts=JSON.parse(optsJson);
-// Source builds for Windows need its host; under WSL the bundler keeps the Linux one.
-if(kind==='windows' && !process.env.WSL_INTEROP) Object.defineProperty(process,'platform',{value:'win32'});
 try {
  if(kind==='linux') await bundleNativeLinux(project,output,opts);
  else if(kind==='windows') await bundleNativeWindows(project,output,opts);
  else if(kind==='mac') await bundleNativeMac(project,output,opts);
  else if(kind==='missing') await bundleNativeLinux(project,output,opts);
  else if(kind==='prebuilt-platform') {
-   if(opts.target==='windows') await bundleNativeWindows(project,output,{release:true});
-   else if(opts.target==='mac') await bundleNativeMac(project,output,{release:true});
-   else await bundleNativeLinux(project,output,{release:true});
+   if(opts.target==='windows') await bundleNativeWindows(project,output,{release:true,portable:true});
+   else if(opts.target==='mac') await bundleNativeMac(project,output,{release:true,portable:true});
+   else await bundleNativeLinux(project,output,{release:true,portable:true});
    assert.equal(process.env.CEF_PATH,process.env.CALLER_CEF_PATH);
  }
  else if(kind==='prebuilt-sequence') {
-   await bundleNativeLinux(project,output,{release:true});
+   await bundleNativeLinux(project,output,{release:true,portable:true});
    assert.equal(process.env.CEF_PATH,process.env.CALLER_CEF_PATH);
    const cache=process.env.PREBUILT_CACHE; await import('node:fs').then(fs=>fs.rmSync(cache+'/.complete',{force:true}));
    globalThis.fetch=async()=>new Response('',{status:404});
-   await bundleNativeLinux(project,output,{release:true});
+   await bundleNativeLinux(project,output,{release:true,portable:true});
    assert.equal(process.env.CEF_PATH,process.env.CALLER_CEF_PATH);
  }
  else if(kind==='dev-sequence') {
@@ -163,12 +162,13 @@ try {
    const { buildProject } = await import(${JSON.stringify(resolve(pkg, "src/cli/build.ts"))});
    const { previewProject } = await import(${JSON.stringify(resolve(pkg, "src/cli/preview.ts"))});
    const platform = process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'mac' : 'linux';
-   const standalone = nativeOutDir(project,platform,false);
+   const portable = platform === 'linux';
+   const standalone = nativeOutDir(project,platform,false,portable);
    const bundle = platform === 'windows' ? bundleNativeWindows : platform === 'mac' ? bundleNativeMac : bundleNativeLinux;
-   await bundle(project,standalone,{});
-   await buildProject(project,{target:platform,dev:true});
+   await bundle(project,standalone,{portable});
+   await buildProject(project,{target:platform,portable,dev:true});
    const standaloneDist = (await import('node:fs')).existsSync(platform === 'mac' ? standalone+'/game.app/Contents/Resources/dist/index.html' : standalone+'/dist/index.html');
-   const devShell = nativeOutDir(project,platform,false,true);
+   const devShell = nativeOutDir(project,platform,false,portable,true);
    const fs = await import('node:fs');
    const cp = await import('node:child_process');
    const { mock } = await import('bun:test');
@@ -182,10 +182,10 @@ try {
    } }));
    let previewStatus; let standalonePreviewStatus;
    try {
-     previewStatus = await previewProject(project,{target:platform,devUrl:'http://127.0.0.1:5173'});
-     standalonePreviewStatus = await previewProject(project,{target:platform});
+     previewStatus = await previewProject(project,{target:platform,portable,devUrl:'http://127.0.0.1:5173'});
+     standalonePreviewStatus = await previewProject(project,{target:platform,portable});
    } finally { mock.restore(); }
-   (await import('node:fs')).writeFileSync(process.env.DEV_SEQUENCE_LOG, JSON.stringify({platform,standalone,standaloneDist,devShell,previewStatus,standalonePreviewStatus}));
+   (await import('node:fs')).writeFileSync(process.env.DEV_SEQUENCE_LOG, JSON.stringify({platform,portable,standalone,standaloneDist,devShell,previewStatus,standalonePreviewStatus}));
  }
 } catch(error) {
  if(kind==='missing') { assert.match(String(error),/no CEF runtime provenance/); assert.equal((await import('node:fs')).existsSync(output),false); }
@@ -269,15 +269,10 @@ function stagedAssetPath(output: string, platform: string): string {
         : resolve(output, "dist/index.html");
 }
 
-const RUNTIME_MARKERS: Record<string, string> = {
-    linux: "libcef.so",
-    mac: "Chromium Embedded Framework.framework",
-    windows: "libcef.dll",
-};
-
 function seedAssetPrebuilt(
     f: ReturnType<typeof fixture>,
     platform: string,
+    portable = false,
 ): Record<string, string> {
     const target = {
         linux: "x86_64-unknown-linux-gnu",
@@ -286,17 +281,25 @@ function seedAssetPrebuilt(
     }[platform]!;
     const cacheRoot = resolve(f.root, "asset-cache");
     const version = JSON.parse(readFileSync(resolve(f.pkg, "package.json"), "utf8")).version;
-    const cache = resolve(cacheRoot, "shallot/prebuilt", version, `${target}-portable`);
+    const cache = resolve(
+        cacheRoot,
+        "shallot/prebuilt",
+        version,
+        `${target}-${portable ? "portable" : "system"}`,
+    );
     mkdirSync(cache, { recursive: true });
     writeFileSync(
         resolve(cache, platform === "windows" ? "shallot-native.exe" : "shallot-native"),
         "shell",
     );
     writeFileSync(resolve(cache, ".complete"), "");
-    if (platform === "mac") writeFileSync(resolve(cache, "shallot-helper"), "helper");
-    const cef = platform === "mac" ? cache : resolve(cache, "cef");
-    cpSync(runtimeDir(f, "cached", RUNTIME_MARKERS[platform]!), cef, { recursive: true });
-    return { XDG_CACHE_HOME: cacheRoot, LOCALAPPDATA: cacheRoot, FIXTURE_RUNTIME: cef };
+    if (portable) {
+        const cef = resolve(cache, "cef");
+        mkdirSync(cef);
+        writeFileSync(resolve(cef, "libcef.dll"), "cached runtime");
+        return { XDG_CACHE_HOME: cacheRoot, LOCALAPPDATA: cacheRoot, FIXTURE_RUNTIME: cef };
+    }
+    return { XDG_CACHE_HOME: cacheRoot, LOCALAPPDATA: cacheRoot };
 }
 
 function assetBundle(
@@ -335,9 +338,8 @@ function assetBundle(
             f,
             platform,
             output,
-            { release: mode.endsWith("release"), dev: mode === "dev" },
+            { release: mode.endsWith("release"), portable: false, dev: mode === "dev" },
             {
-                FIXTURE_RUNTIME: runtimeDir(f, "selected", RUNTIME_MARKERS[platform]!),
                 ...extraEnv,
                 ICON_FIXTURE_LOG: resolve(f.root, "icons.log"),
                 MAC_ICON_LOG: resolve(f.root, "mac-icon.png"),
@@ -383,65 +385,69 @@ for (const platform of ["linux", "mac", "windows"]) {
     }
 }
 
-for (const selection of ["absent", "standard", "custom", "invalid"] as const) {
-    test(`Windows executable resource ${selection} selects compatible prebuilt or owned source input`, () => {
-        const f = fixture();
-        try {
-            const packaged = readFileSync(resolve(f.crate, "icon.ico"));
-            const custom = Buffer.concat([packaged, Buffer.from("distinct consumer ICO")]);
-            mkdirSync(resolve(f.project, "public"));
-            const path = resolve(f.project, "public/icon.ico");
-            if (selection !== "absent")
-                writeFileSync(
-                    path,
-                    selection === "custom"
-                        ? custom
-                        : selection === "invalid"
-                          ? Buffer.from("bad ICO")
-                          : packaged,
+for (const portable of [false, true]) {
+    for (const selection of ["absent", "standard", "custom", "invalid"] as const) {
+        test(`Windows ${portable ? "CEF" : "system"} executable resource ${selection} selects compatible prebuilt or owned source input`, () => {
+            const f = fixture();
+            try {
+                const packaged = readFileSync(resolve(f.crate, "icon.ico"));
+                const custom = Buffer.concat([packaged, Buffer.from("distinct consumer ICO")]);
+                mkdirSync(resolve(f.project, "public"));
+                const path = resolve(f.project, "public/icon.ico");
+                if (selection !== "absent")
+                    writeFileSync(
+                        path,
+                        selection === "custom"
+                            ? custom
+                            : selection === "invalid"
+                              ? Buffer.from("bad ICO")
+                              : packaged,
+                    );
+                const cacheEnv = seedAssetPrebuilt(f, "windows", portable);
+                const env = {
+                    ...cacheEnv,
+                    CARGO_FIXTURE_LOG: resolve(f.root, "cargo.log"),
+                    ICON_FIXTURE_LOG: resolve(f.root, "icons.log"),
+                };
+                const result = run(
+                    f,
+                    "windows",
+                    resolve(f.root, "resource-output"),
+                    { release: true, portable },
+                    env,
                 );
-            const cacheEnv = seedAssetPrebuilt(f, "windows");
-            const env = {
-                ...cacheEnv,
-                CARGO_FIXTURE_LOG: resolve(f.root, "cargo.log"),
-                ICON_FIXTURE_LOG: resolve(f.root, "icons.log"),
-            };
-            const result = run(
-                f,
-                "windows",
-                resolve(f.root, "resource-output"),
-                { release: true },
-                env,
-            );
-            if (selection === "invalid") {
-                expect(result.code).not.toBe(0);
-                expect(result.stderr).toContain("invalid Windows icon");
-            } else {
-                expect(result.code, result.stderr).toBe(0);
-                if (selection === "custom") {
-                    expect(result.stdout).toContain("public/icon.ico requires a source build");
-                    const record = JSON.parse(readFileSync(env.ICON_FIXTURE_LOG, "utf8").trim());
-                    expect(record.ico).toBe(path);
-                    expect(Buffer.from(record.icoBytes, "base64")).toEqual(custom);
-                    expect(readFileSync(path)).toEqual(custom);
-                } else expect(existsSync(env.CARGO_FIXTURE_LOG)).toBe(false);
+                if (selection === "invalid") {
+                    expect(result.code).not.toBe(0);
+                    expect(result.stderr).toContain("invalid Windows icon");
+                } else {
+                    expect(result.code, result.stderr).toBe(0);
+                    if (selection === "custom") {
+                        expect(result.stdout).toContain("public/icon.ico requires a source build");
+                        const record = JSON.parse(
+                            readFileSync(env.ICON_FIXTURE_LOG, "utf8").trim(),
+                        );
+                        expect(record.ico).toBe(path);
+                        expect(Buffer.from(record.icoBytes, "base64")).toEqual(custom);
+                        expect(readFileSync(path)).toEqual(custom);
+                    } else expect(existsSync(env.CARGO_FIXTURE_LOG)).toBe(false);
+                }
+                expect(readFileSync(resolve(f.crate, "icon.ico"))).toEqual(packaged);
+                const version = JSON.parse(
+                    readFileSync(resolve(f.pkg, "package.json"), "utf8"),
+                ).version;
+                const cached = resolve(
+                    cacheEnv.XDG_CACHE_HOME,
+                    "shallot/prebuilt",
+                    version,
+                    `x86_64-pc-windows-msvc-${portable ? "portable" : "system"}`,
+                    "shallot-native.exe",
+                );
+                expect(readFileSync(cached, "utf8")).toBe("shell");
+            } finally {
+                removeTestDirectory(f.root);
             }
-            expect(readFileSync(resolve(f.crate, "icon.ico"))).toEqual(packaged);
-            const version = JSON.parse(
-                readFileSync(resolve(f.pkg, "package.json"), "utf8"),
-            ).version;
-            const cached = resolve(
-                cacheEnv.XDG_CACHE_HOME,
-                "shallot/prebuilt",
-                version,
-                "x86_64-pc-windows-msvc-portable",
-                "shallot-native.exe",
-            );
-            expect(readFileSync(cached, "utf8")).toBe("shell");
-        } finally {
-            removeTestDirectory(f.root);
-        }
-    });
+        });
+    }
 }
 
 for (const platform of ["linux", "mac", "windows"]) {
@@ -450,7 +456,7 @@ for (const platform of ["linux", "mac", "windows"]) {
         try {
             rmSync(resolve(f.project, "dist/index.html"));
             const output = resolve(f.root, `${platform}-missing-index`);
-            const result = run(f, platform, output, {});
+            const result = run(f, platform, output, { portable: false });
             expect(result.code).not.toBe(0);
             expect(result.stderr).toContain("vite build produced no dist/index.html");
             expect(existsSync(output)).toBe(false);
@@ -465,7 +471,7 @@ test("native source release refuses without dist/index.html", () => {
     try {
         rmSync(resolve(f.project, "dist/index.html"));
         const output = resolve(f.root, "linux-source-release-missing-index");
-        const result = run(f, "linux", output, { release: true });
+        const result = run(f, "linux", output, { release: true, portable: false });
         expect(result.code).not.toBe(0);
         expect(result.stderr).toContain("vite build produced no dist/index.html");
         expect(existsSync(output)).toBe(false);
@@ -479,7 +485,7 @@ test("native standalone build keeps the absent-directory refusal", () => {
     try {
         rmSync(resolve(f.project, "dist"), { recursive: true, force: true });
         const output = resolve(f.root, "linux-missing-dist");
-        const result = run(f, "linux", output, {});
+        const result = run(f, "linux", output, { portable: false });
         expect(result.code).not.toBe(0);
         expect(result.stderr).toContain("vite build produced no dist/ directory");
         expect(result.stderr).not.toContain("vite build produced no dist/index.html");
@@ -498,7 +504,8 @@ test("native dev builds preserve the standalone bundle and preview launches the 
                 : process.platform === "darwin"
                   ? "mac"
                   : "linux";
-        const runtime = runtimeDir(f, "dev-sequence", RUNTIME_MARKERS[platform]!);
+        const portable = platform === "linux";
+        const runtime = portable ? runtimeDir(f, "dev-sequence", "libcef.so") : undefined;
         const reportPath = resolve(f.root, "dev-sequence.json");
         const launchPath = resolve(f.root, "launch.jsonl");
         const output = resolve(f.root, "unused-output");
@@ -559,7 +566,7 @@ function staleLinuxBundle(includeRelease: boolean) {
         mkdirSync(staleBuild, { recursive: true });
         cpSync(resolve(old, "libcef.so"), resolve(staleBuild, "libcef.so"));
         const output = resolve(f.root, "linux-output");
-        const result = run(f, "linux", output, {}, { FIXTURE_RUNTIME: selected });
+        const result = run(f, "linux", output, { portable: true }, { FIXTURE_RUNTIME: selected });
         return {
             code: result.code,
             stderr: result.stderr,
@@ -589,13 +596,19 @@ test("Windows and Mac source bundle consumers copy their selected native markers
     try {
         const windowsRuntime = runtimeDir(f, "windows", "libcef.dll");
         const windowsOut = resolve(f.root, "windows-output");
-        const windows = run(f, "windows", windowsOut, {}, { FIXTURE_RUNTIME: windowsRuntime });
+        const windows = run(
+            f,
+            "windows",
+            windowsOut,
+            { portable: true },
+            { FIXTURE_RUNTIME: windowsRuntime },
+        );
         expect(windows.code, windows.stderr).toBe(0);
         expect(readFileSync(resolve(windowsOut, "libcef.dll"), "utf8")).toBe("windows");
 
         const macRuntime = runtimeDir(f, "mac", "Chromium Embedded Framework.framework");
         const macOut = resolve(f.root, "mac-output");
-        const mac = run(f, "mac", macOut, {}, { FIXTURE_RUNTIME: macRuntime });
+        const mac = run(f, "mac", macOut, { portable: true }, { FIXTURE_RUNTIME: macRuntime });
         expect(mac.code, mac.stderr).toBe(0);
         expect(
             readFileSync(
@@ -611,17 +624,34 @@ test("Windows and Mac source bundle consumers copy their selected native markers
     }
 });
 
-test("explicit CEF_PATH is a Cargo build input; missing provenance refuses output", () => {
+test("explicit CEF_PATH is a Cargo build input; system mode needs no CEF; missing provenance refuses output", () => {
     const f = fixture();
     try {
         const configured = runtimeDir(f, "configured", "libcef.so");
         const output = resolve(f.root, "explicit-output");
-        const explicit = run(f, "linux", output, {}, { CEF_PATH: configured });
+        const explicit = run(f, "linux", output, { portable: true }, { CEF_PATH: configured });
         expect(explicit.code, explicit.stderr).toBe(0);
         expect(readFileSync(resolve(output, "cef/libcef.so"), "utf8")).toBe("configured");
 
+        const systemOut = resolve(f.root, "system-output");
+        const system = run(
+            f,
+            "linux",
+            systemOut,
+            { portable: false },
+            { OMIT_CEF_PROVENANCE: "1" },
+        );
+        expect(system.code, system.stderr).toBe(0);
+        expect(existsSync(resolve(systemOut, "cef"))).toBe(false);
+
         const missingOut = resolve(f.root, "missing-output");
-        const missing = run(f, "missing", missingOut, {}, { OMIT_CEF_PROVENANCE: "1" });
+        const missing = run(
+            f,
+            "missing",
+            missingOut,
+            { portable: true },
+            { OMIT_CEF_PROVENANCE: "1" },
+        );
         expect(missing.code, missing.stderr).toBe(0);
         expect(existsSync(missingOut)).toBe(false);
     } finally {
@@ -772,7 +802,7 @@ test("WSL Windows bundler translates Cargo's runtime path before copying", () =>
             f,
             "windows",
             output,
-            {},
+            { portable: true },
             {
                 WSL_INTEROP: "fixture",
                 FIXTURE_TARGET_DIR: resolve(f.root, "win-target"),
@@ -842,6 +872,7 @@ test("release archive assembly writes the selected Mac framework at the required
                     STAGE: bashPath(resolve(f.root, "stage")),
                     CARGO_MESSAGES: normalizePath(cargoJson),
                     TARGET: target,
+                    MODE: "portable",
                     BINARY: "shallot-native",
                     ARCHIVE: bashPath(output),
                 },
@@ -919,6 +950,7 @@ test("release archive assembly writes the selected Mac framework at the required
                         STAGE: bashPath(resolve(f.root, `stage-${item.target}`)),
                         CARGO_MESSAGES: normalizePath(cargoJson),
                         TARGET: item.target,
+                        MODE: "portable",
                         BINARY: item.binary,
                         ARCHIVE: bashPath(platformArchive),
                     },
@@ -949,6 +981,7 @@ test("release archive assembly writes the selected Mac framework at the required
                     STAGE: bashPath(resolve(f.root, "stage")),
                     CARGO_MESSAGES: normalizePath(cargoJson),
                     TARGET: target,
+                    MODE: "portable",
                     BINARY: "shallot-native",
                     ARCHIVE: bashPath(output),
                 },

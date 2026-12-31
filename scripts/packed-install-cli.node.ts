@@ -128,7 +128,7 @@ test("packing rebuilds the installed bin for a hand-written Node project and Bun
                 : process.platform === "win32"
                   ? "windows"
                   : "linux";
-        expect(run("node", ["preview", "--target", host, "--portable"], false)).toContain(
+        expect(run("node", ["preview", "--target", host], false)).toContain(
             `no ${host} build found at`,
         );
         expect(existsSync(join(scratch, "node-created/package.json"))).toBe(true);

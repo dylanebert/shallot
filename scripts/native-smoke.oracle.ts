@@ -12,12 +12,13 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { TIMEOUT } from "@dylanebert/shallot/testing";
-import { resolveCargoInvocation } from "../src/native";
+import { cargoBuildEnvironment, resolveCargoInvocation } from "../src/native";
 import {
     assertCanvasImage,
     assertNoSmokeProcesses,
     assertStandaloneOrigin,
     assertStartup,
+    assertSystemOrigin,
     macApp,
     macOwnedPids,
     macSmokePids,
@@ -57,17 +58,20 @@ test("the final inventory refuses leftover smoke processes", async () => {
     expect(macOwnedPids(owner)).toEqual([]);
 });
 
-test("Mac bundle paths distinguish profile and dev assets", () => {
-    expect(macApp("/scratch/game", true)).toBe(
+test("Mac bundle paths distinguish backend, profile and dev assets", () => {
+    expect(macApp("/scratch/game", false, false)).toBe(
+        resolve("/scratch/game/build/mac/debug-system/game.app"),
+    );
+    expect(macApp("/scratch/game", true, true)).toBe(
         resolve("/scratch/game/build/mac/release-portable/game.app"),
     );
-    expect(macApp("/scratch/game", false, true)).toBe(
+    expect(macApp("/scratch/game", true, false, true)).toBe(
         resolve("/scratch/game/build/mac/debug-portable-dev/game.app"),
     );
 });
 
 test("a missing-asset diagnosis checks the launched bundle on each host", () => {
-    const app = macApp("/scratch/game", false);
+    const app = macApp("/scratch/game", true, false);
     expect(
         standaloneIndex("/scratch/game", "debug-preview", {
             executable: `${app}/Contents/MacOS/game`,
@@ -77,6 +81,12 @@ test("a missing-asset diagnosis checks the launched bundle on each host", () => 
         resolve("/scratch/game/build/linux/debug-portable/dist/index.html"),
     );
     expect(standaloneIndex("/scratch/game", "release-preview")).toBeNull();
+});
+
+test("system previews require the shell custom protocol, not Vite or a file", () => {
+    expect(() => assertSystemOrigin("shallot://localhost/")).not.toThrow();
+    for (const href of ["http://localhost:5173/", "file:///tmp/index.html", "shallot://other/"])
+        expect(() => assertSystemOrigin(href)).toThrow(/not shallot/);
 });
 
 test("Linux smoke refuses a missing system prerequisite with the setup command", () => {
@@ -277,22 +287,47 @@ while True: time.sleep(1)
     });
 }
 
-test("only Windows and WSL hosts compile the Windows shell", () => {
+test("native Windows overrides the cross linker even when LLVM is not installed", () => {
     const target = "x86_64-pc-windows-msvc";
-    expect(resolveCargoInvocation(target, false, false, "win32").kind).toBe("native");
-    expect(resolveCargoInvocation(target, false, true, "linux").kind).toBe("devshell");
-    for (const host of ["linux", "darwin"] as const)
-        expect(() => resolveCargoInvocation(target, false, false, host)).toThrow(
-            "needs a Windows host with Visual Studio",
-        );
+    const key = "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER";
+    const config = Bun.TOML.parse(
+        readFileSync(resolve(import.meta.dir, "../crates/native/.cargo/config.toml"), "utf8"),
+    ) as { target: Record<string, { linker: string }> };
+    for (const portable of [false, true]) {
+        const invocation = resolveCargoInvocation(target, false, portable, false, "win32");
+        const env = cargoBuildEnvironment(target, invocation, { [key]: "lld-link" });
+        expect(env[key] ?? config.target[target].linker).toBe("link.exe");
+    }
+    for (const wsl of [false, true]) {
+        const invocation = resolveCargoInvocation(target, false, false, wsl, "linux");
+        const env = cargoBuildEnvironment(target, invocation, {});
+        expect(env[key] ?? config.target[target].linker).toBe("lld-link");
+    }
+    const linux = resolveCargoInvocation("x86_64-unknown-linux-gnu", false, true, false, "linux");
+    expect(
+        cargoBuildEnvironment("x86_64-unknown-linux-gnu", linux, {})
+            .CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER,
+    ).toBeUndefined();
 });
 
-test("Windows output paths distinguish profile and dev", () => {
-    expect(windowsOutput("/scratch/game", false, true)).toBe(
+test("Windows builds use native MSVC rather than cargo-xwin", () => {
+    expect(
+        resolveCargoInvocation("x86_64-pc-windows-msvc", false, false, false, "win32").kind,
+    ).toBe("native");
+    expect(resolveCargoInvocation("x86_64-pc-windows-msvc", false, true, false, "win32").kind).toBe(
+        "native",
+    );
+    expect(
+        resolveCargoInvocation("x86_64-pc-windows-msvc", false, false, false, "linux").kind,
+    ).toBe("xwin");
+});
+
+test("Windows output paths distinguish backend, profile and dev", () => {
+    expect(windowsOutput("/scratch/game", true, false, true)).toBe(
         resolve("/scratch/game/build/windows/debug-portable-dev"),
     );
-    expect(windowsOutput("/scratch/game", true)).toBe(
-        resolve("/scratch/game/build/windows/release-portable"),
+    expect(windowsOutput("/scratch/game", false, true)).toBe(
+        resolve("/scratch/game/build/windows/release-system"),
     );
 });
 
@@ -427,7 +462,7 @@ test("each preview of the same artifact needs a fresh page-run marker", async ()
                 nonce: "artifact",
                 run,
                 mode: "release-preview",
-                href: "http://127.0.0.1:20000/",
+                href: "shallot://localhost/",
             }),
         });
     try {

@@ -489,7 +489,8 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/native-runtime-pair/consumer" "$RUNNER_TEMP/native-runtime-pair/logs"
           echo 'Mac native smoke: hardware adapter required; no software GPU override.'
-          /usr/bin/time -p bun scripts/native-smoke.ts --consumer "$RUNNER_TEMP/native-runtime-pair/consumer" --logs "$RUNNER_TEMP/native-runtime-pair/logs" 2>&1 | tee "$RUNNER_TEMP/native-runtime-pair/logs/driver.log"
+          echo 'WKWebView is not gated here: this VM exposes navigator.gpu without an adapter.'
+          /usr/bin/time -p bun scripts/native-smoke.ts --portable-only --consumer "$RUNNER_TEMP/native-runtime-pair/consumer" --logs "$RUNNER_TEMP/native-runtime-pair/logs" 2>&1 | tee "$RUNNER_TEMP/native-runtime-pair/logs/driver.log"
       - name: retain Mac native smoke logs
         if: failure()
         uses: actions/upload-artifact@v7
@@ -524,9 +525,11 @@ jobs:
           $root = Join-Path $env:RUNNER_TEMP 'native-runtime-pair'
           New-Item -ItemType Directory -Force -Path "$root/logs" | Out-Null
           Write-Output 'Windows native smoke permits WARP; each page marker records its adapter and runtime.'
+          Get-ChildItem 'C:/Program Files (x86)/Microsoft/EdgeWebView/Application' -Directory | Select-Object Name
+          Write-Output 'WebView2 is not gated: run 39460262333 observed CPU startup but no WebGPU adapter with software explicitly allowed. This job gates CEF only.'
           # CEF's CMake/MSVC scratch paths must fit the compiler's path limit.
           $consumer = Join-Path $env:SystemDrive 'sn'
-          bun scripts/native-smoke.ts --consumer "$consumer" --logs "$root/logs" 2>&1 | Tee-Object "$root/logs/driver.log"
+          bun scripts/native-smoke.ts --portable-only --consumer "$consumer" --logs "$root/logs" 2>&1 | Tee-Object "$root/logs/driver.log"
           exit $LASTEXITCODE
       - name: retain Windows native smoke logs
         if: always()

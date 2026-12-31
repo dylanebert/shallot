@@ -5,6 +5,8 @@ import { homedir } from "node:os";
 import { isAbsolute, relative, resolve } from "node:path";
 import { normalizePath } from "../project";
 
+export type PrebuiltMode = "system" | "portable";
+
 export type PrebuiltFetchResult =
     | "ok"
     | "not-found"
@@ -50,23 +52,23 @@ export function resolvePrebuiltDecision(
     }
 }
 
-// Each version tag publishes one archive per target and a SHA256SUMS asset.
+// Each version tag publishes target/mode archives and a SHA256SUMS asset.
 const GITHUB_RELEASES = "https://github.com/dylanebert/shallot/releases/download";
 
-export function prebuiltArchiveName(target: string): string {
-    return `shallot-native-${target}-portable.tar.gz`;
+export function prebuiltArchiveName(target: string, mode: PrebuiltMode): string {
+    return `shallot-native-${target}-${mode}.tar.gz`;
 }
 
-export function prebuiltUrl(version: string, target: string): string {
-    return `${GITHUB_RELEASES}/v${version}/${prebuiltArchiveName(target)}`;
+export function prebuiltUrl(version: string, target: string, mode: PrebuiltMode): string {
+    return `${GITHUB_RELEASES}/v${version}/${prebuiltArchiveName(target, mode)}`;
 }
 
 export function prebuiltSha256SumsUrl(version: string): string {
     return `${GITHUB_RELEASES}/v${version}/SHA256SUMS`;
 }
 
-// Cache: ~/.cache/shallot/prebuilt/<version>/<target>-portable/ (XDG_CACHE_HOME-aware; LOCALAPPDATA
-// on Windows). Read per call so a test that sets env vars mid-process is honored.
+// Cache: ~/.cache/shallot/prebuilt/<version>/<target>-<mode>/ (XDG_CACHE_HOME-aware; LOCALAPPDATA on
+// Windows). Read per call so a test that sets env vars mid-process is honored.
 function cacheBaseDir(): string {
     if (process.platform === "win32") {
         return process.env.LOCALAPPDATA ?? resolve(homedir(), "AppData", "Local");
@@ -74,8 +76,8 @@ function cacheBaseDir(): string {
     return process.env.XDG_CACHE_HOME ?? resolve(homedir(), ".cache");
 }
 
-export function prebuiltCacheDir(version: string, target: string): string {
-    return resolve(cacheBaseDir(), "shallot", "prebuilt", version, `${target}-portable`);
+export function prebuiltCacheDir(version: string, target: string, mode: PrebuiltMode): string {
+    return resolve(cacheBaseDir(), "shallot", "prebuilt", version, `${target}-${mode}`);
 }
 
 export function sha256Hex(buf: Buffer): string {
@@ -147,20 +149,33 @@ function getPackageVersion(): string | null {
 
 export interface PrebuiltResult {
     binaryPath: string;
-    cefDir: string;
+    cefDir?: string;
     helperPath?: string;
 }
 
-function buildPrebuiltResult(cacheDir: string, binaryPath: string, target: string): PrebuiltResult {
-    // The Mac archive holds the CEF framework at its top level, the others a cef/ directory.
-    return target.includes("darwin")
-        ? { binaryPath, cefDir: cacheDir, helperPath: resolve(cacheDir, "shallot-helper") }
-        : { binaryPath, cefDir: resolve(cacheDir, "cef") };
+function buildPrebuiltResult(
+    cacheDir: string,
+    binaryPath: string,
+    target: string,
+    portable: boolean,
+): PrebuiltResult {
+    const result: PrebuiltResult = { binaryPath };
+    if (portable) {
+        // Mac portable: the CEF framework sits at the cache dir top level (per the archive contract).
+        // Linux/Windows portable: the CEF runtime is in a cef/ subdir.
+        if (target.includes("darwin")) {
+            result.cefDir = cacheDir;
+            result.helperPath = resolve(cacheDir, "shallot-helper");
+        } else {
+            result.cefDir = resolve(cacheDir, "cef");
+        }
+    }
+    return result;
 }
 
 /**
- * Try to resolve a prebuilt shell for (target, release). Returns the binary path and CEF dir
- * on a hit, null on any miss — the caller falls back to cargoBuild. Debug stays
+ * Try to resolve a prebuilt shell for (target, release, portable). Returns the binary path (and CEF
+ * dir for portable) on a hit, null on any miss — the caller falls back to cargoBuild. Debug stays
  * lazy (returns null immediately). Every failure class prints a one-line note before returning null.
  * The optional `version` parameter defaults to the detected package version; tests pass it
  * explicitly to bypass the node_modules check.
@@ -168,9 +183,12 @@ function buildPrebuiltResult(cacheDir: string, binaryPath: string, target: strin
 export async function tryPrebuilt(
     target: string,
     release: boolean,
+    portable: boolean,
     version: string | null = getPackageVersion(),
 ): Promise<PrebuiltResult | null> {
     if (!release) return null;
+
+    const mode: PrebuiltMode = portable ? "portable" : "system";
 
     if (version === null) {
         const d = resolvePrebuiltDecision(null, false, null);
@@ -178,7 +196,7 @@ export async function tryPrebuilt(
         return null;
     }
 
-    const cacheDir = prebuiltCacheDir(version, target);
+    const cacheDir = prebuiltCacheDir(version, target, mode);
     const binaryName = target.includes("windows") ? "shallot-native.exe" : "shallot-native";
     const binaryPath = resolve(cacheDir, binaryName);
     // Binary existence alone does not prove extraction completed; require the completion marker.
@@ -187,11 +205,11 @@ export async function tryPrebuilt(
     if (existsSync(completeMarker)) {
         const d = resolvePrebuiltDecision(version, true, null);
         console.log(`  prebuilt: ${d.reason}`);
-        return buildPrebuiltResult(cacheDir, binaryPath, target);
+        return buildPrebuiltResult(cacheDir, binaryPath, target, portable);
     }
 
-    const archiveName = prebuiltArchiveName(target);
-    const archiveUrl = prebuiltUrl(version, target);
+    const archiveName = prebuiltArchiveName(target, mode);
+    const archiveUrl = prebuiltUrl(version, target, mode);
     const sumsUrl = prebuiltSha256SumsUrl(version);
 
     let fetchResult: PrebuiltFetchResult;
@@ -239,7 +257,7 @@ export async function tryPrebuilt(
     console.log(`  prebuilt: ${d.reason}`);
 
     if (d.decision === "prebuilt") {
-        return buildPrebuiltResult(cacheDir, binaryPath, target);
+        return buildPrebuiltResult(cacheDir, binaryPath, target, portable);
     }
     return null;
 }
