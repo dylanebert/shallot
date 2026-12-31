@@ -4,7 +4,7 @@ import { compileGpuFile, createTestGpuApp, disposeGpuApps } from "../../../scrip
 import { precompile, type World } from "../../engine";
 import { createRegather, prepareRegather, SHADOW_ARG_STRIDE } from "./regather";
 
-setDefaultTimeout(TIMEOUT.node);
+setDefaultTimeout(TIMEOUT.gpu);
 let reference: GPURenderPipeline;
 function referencePipeline(world: World) {
     const device = world.gpu.device;
@@ -193,6 +193,8 @@ test("one view-independent mesh duplicates its direct payload across every combo
     try {
         device.queue.writeBuffer(sourceArgs, 0, new Uint32Array([3, 2, 0, 0, 0]));
         device.queue.writeBuffer(packed, 0, new Uint32Array([1, 2, 3, 99, 4, 5, 6, 99]));
+        // The list grows with the views that share it, not only with their instances.
+        gather.ensure(1, 2);
         gather.ensure(4, 2);
         gather.reserve(1);
         const encoder = device.createCommandEncoder();

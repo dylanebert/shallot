@@ -43,8 +43,9 @@ import {
     StandardRenderer,
     StandardRenderingPlugin,
 } from "./index";
+import { prepassTextures } from "./prepass-textures";
 
-setDefaultTimeout(TIMEOUT.node);
+setDefaultTimeout(TIMEOUT.gpu);
 
 // Undo presentation's sRGB encoding so captured bytes encode the measured quantity, not lighting.
 const linearChannel = tgpu.fn(
@@ -360,6 +361,45 @@ test("prepass requests disappear with the declaring type's last draw and return 
     nearBytes(await pixel(0), [51, 51, 51]);
     expect(world.resource(Views).get(camera)!.depth).not.toBeNull();
     expect(world.resource(Views).get(camera)!.normal).not.toBeNull();
+});
+
+test("a 4x camera's resolved textures go with the last draw that reads them, its antialiasing or the camera", async () => {
+    const {
+        world,
+        scene: { camera, front, material },
+    } = subject();
+    const { cameras } = world.resource(prepassTextures);
+    const { antialias } = world.storage(Camera);
+    const held = () => {
+        world.step(0);
+        return cameras.has(camera);
+    };
+    const other = world.create();
+    const before = antialias.get(camera);
+    try {
+        antialias.set(camera, 1);
+        world.add(camera, DepthPrepass);
+        expect(held()).toBe(true);
+        world.remove(front, MeshMaterial);
+        expect(held()).toBe(false);
+        world.add(front, MeshMaterial, material);
+        expect(held()).toBe(true);
+        antialias.set(camera, 0);
+        expect(held()).toBe(false);
+
+        world.add(other, Transform, { translation: [0, 0, 5, 0] });
+        world.add(other, Camera, { antialias: 1 });
+        world.add(other, StandardRenderer);
+        attachTexture(world, other, { width: 4, height: 4 });
+        world.step(0);
+        expect(cameras.has(other)).toBe(true);
+    } finally {
+        world.destroy(other);
+        world.remove(camera, DepthPrepass);
+        antialias.set(camera, before);
+    }
+    world.step(0);
+    expect(cameras.has(other)).toBe(false);
 });
 
 test("a DepthPrepass camera's clipped depth path reads zero depth and zero normal stubs", async () => {

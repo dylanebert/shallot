@@ -4,7 +4,6 @@ import type { Plugin } from "../../engine";
 import { MeshMaterial } from "./material";
 import {
     initializeMeshPreprocess,
-    initMeshPreprocess,
     MeshPairingSystem,
     MeshPreprocessSystem,
     warmMeshPreprocess,
@@ -19,7 +18,6 @@ export const MeshRenderPlugin: Plugin = {
     dependencies: [RenderingPlugin, MeshPlugin],
     initialize(world) {
         initializeMeshPreprocess(world);
-        initMeshPreprocess(world);
     },
     warm: warmMeshPreprocess,
 };

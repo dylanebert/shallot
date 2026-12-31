@@ -26,7 +26,7 @@ import {
 } from "./index";
 import { MeshRenderPlugin } from "./mesh-render";
 
-setDefaultTimeout(TIMEOUT.node);
+setDefaultTimeout(TIMEOUT.gpu);
 
 const parameters = d.struct({ unused: d.u32 });
 const varyings = { tint: d.vec4f };
@@ -185,6 +185,19 @@ test("reusing a rejected mesh slot warns only for a genuinely mismatched instanc
     expectWarning(/mesh:material:StreamAttributeMaterial:mismatched:\d+.*attribute "tint"/);
     world.storage(MeshInstance).mesh.set(eid, missing);
     world.step(0);
+    world.step(0);
+
+    // The same record added again is another mesh: rejected anew before anything draws it, it still warns.
+    const record = { ...meshes.get(missing)!, name: "again" };
+    meshes.remove(meshes.add(record));
+    world.step(0);
+    const first = meshes.add(record);
+    world.step(0);
+    meshes.remove(first);
+    const again = meshes.add(record);
+    world.step(0);
+    expectWarning(/mesh:material:StreamAttributeMaterial:again:\d+.*attribute "tint"/);
+    world.storage(MeshInstance).mesh.set(eid, again);
     world.step(0);
 });
 

@@ -17,7 +17,7 @@ import {
 } from "./index";
 import { MeshDrawBuffers, MeshPreprocessSystem } from "./preprocess";
 
-setDefaultTimeout(TIMEOUT.node);
+setDefaultTimeout(TIMEOUT.gpu);
 const scenes = new WeakMap<World, ReturnType<typeof initialize>>();
 const subjects = gpuApps(import.meta.path, [config(false), config(true)]);
 function config(transparent: boolean): AppConfig {

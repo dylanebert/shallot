@@ -22,7 +22,7 @@ import {
 } from "./index";
 import { Draws } from "./registry";
 
-setDefaultTimeout(TIMEOUT.node);
+setDefaultTimeout(TIMEOUT.gpu);
 const surface = materialLayout(d.struct({ color: d.vec4f }), {
     positions: { type: "storage", element: d.vec4f },
 });

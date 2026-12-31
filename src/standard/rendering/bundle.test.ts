@@ -116,3 +116,20 @@ test("bind-group, indirect buffer and offset changes never execute a stale bundl
     ]);
     expect(log.at(-1)).toEqual(["bundle", step.indirect, 20]);
 });
+
+test("a draw that cannot be recorded throws its own error, with a material or without", () => {
+    for (const material of ["Named", null]) {
+        const { step, run } = fixture(true);
+        const error = new Error("no such draw");
+        step.material = material;
+        step.pipeline = {
+            with() {
+                return this;
+            },
+            drawIndexedIndirect() {
+                throw error;
+            },
+        } as unknown as typeof step.pipeline;
+        expect(() => run(1)).toThrow(error);
+    }
+});

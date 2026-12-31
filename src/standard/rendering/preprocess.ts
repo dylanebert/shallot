@@ -32,7 +32,7 @@ import {
     setComputePipeline,
 } from "../../engine/runtime";
 import { uploadInstanceData } from "./instance-data";
-import { MaterialTypes } from "./material";
+import { type MaterialHandle, MaterialTypes } from "./material";
 import { MaterialBatches, materialBatch, syncMaterialBatches } from "./material-batch";
 import { EntityMeshInstanceInput, MeshMaterial } from "./material-data";
 import {
@@ -121,8 +121,6 @@ interface MeshPreprocessState {
     tileScanPipe: TgpuComputePipeline | null;
     scatterBound: { pipeline: GPUComputePipeline; groups: GPUBindGroup[] } | null;
     batchCount: number;
-    /** each material type's pipelineKeys when draws were last registered */
-    pipelineKeys: Int32Array;
     /** keys per material batch in pair indices; see {@link pipelineKeyCount} */
     keyCount: number;
     invalidPairs: Map<number, Map<number, { handle: MeshHandle; name: string; cause: string }>>;
@@ -144,9 +142,7 @@ interface MeshPreprocessState {
     countsRaw: GPUBuffer | null;
     paramsTarget: (TgpuBuffer<typeof CullParams> & UniformFlag) | null;
     paramsViewCount: number;
-    paramsPairCount: number;
     paramsInstanceCount: number;
-    paramsInstanceCapacity: number;
     rowCapacity: number;
     inputGeneration: Int32Array;
 }
@@ -206,30 +202,41 @@ function queueMeshPair(world: World, pair: MeshPair): void {
     state.pending[state.pendingCount++] = pair;
 }
 
-function sourcePairs(world: World, type: number): SourcePairs {
-    const state = world.resource(meshPairsKey);
-    let entry = state.sources[type];
-    if (entry) return entry;
-    const source = world.resource(MaterialTypes).sources[type]!;
-    entry = { source, consumers: [], absent: [] };
-    state.sources[type] = entry;
-    const rows = entry;
-    world.onDispose(
-        source.table.observeRows((row, present) => {
-            rows.absent[row] = !present;
-            const consumers = rows.consumers[row];
-            if (consumers)
-                for (let i = 0; i < consumers.length; i++) queueMeshPair(world, consumers[i]!);
-        }),
-    );
-    return entry;
+/** Follow every source's rows from the start: one removed before its first use is absent too. */
+function observeSources(world: World): void {
+    const { sources } = world.resource(meshPairsKey);
+    const known = world.resource(MaterialTypes).sources;
+    for (let type = 0; type < known.length; type++) {
+        const source = known[type];
+        if (!source || sources[type]) continue;
+        const entry: SourcePairs = { source, consumers: [], absent: [] };
+        sources[type] = entry;
+        world.onDispose(
+            source.table.observeRows((row, present) => {
+                entry.absent[row] = !present;
+                const consumers = entry.consumers[row];
+                if (consumers)
+                    for (let i = 0; i < consumers.length; i++) queueMeshPair(world, consumers[i]!);
+            }),
+        );
+    }
+}
+
+const fieldOffset = (field: "mesh" | "alphaMode" | "cullMode") =>
+    d.memoryLayoutOf(EntityMeshInstanceInput, (row) => row[field]).offset;
+const MESH = fieldOffset("mesh");
+const ALPHA_MODE = fieldOffset("alphaMode");
+const CULL_MODE = fieldOffset("cullMode");
+
+/** A field as last uploaded, which the GPU pairs by whatever its component has been set to since. */
+function uploaded(world: World, eid: number, offset: number): number {
+    const table = meshInstanceTable(world);
+    return table.view.getUint32(table.rowIndex(eid) * table.rowBytes + offset, true);
 }
 
 function setMeshPair(world: World, pair: MeshPair, owner: number): void {
     const state = world.resource(meshPairsKey);
-    const index = world
-        .resource(meshResourcesKey)
-        .meshes.index(world.storage(MeshInstance).mesh.get(pair.eid));
+    const index = world.resource(meshResourcesKey).meshes.index(uploaded(world, pair.eid, MESH));
     if (index !== undefined && pair.owner === owner && pair.mesh === index) return;
     removeMeshPair(world, pair.eid);
     if (index === undefined) return;
@@ -268,18 +275,19 @@ function settleSourcePairs(world: World): void {
         }
         const source = entry.source;
         const external = world.resource(MaterialTypes).types[pair.source]?.source;
-        const material = world.storage(MeshMaterial);
         setMeshPair(
             world,
             pair,
             materialBatch(world, pair.source, pair.row) * PIPELINE_KEY_LIMIT +
                 pipelineKey(
                     alphaPipelineKey(
-                        external ? source.alphaMode(pair.row) : material.alphaMode.get(pair.eid),
+                        external
+                            ? source.alphaMode(pair.row)
+                            : uploaded(world, pair.eid, ALPHA_MODE),
                     ),
                     external
                         ? (source.cullMode?.(pair.row) ?? CullModeCode.Back)
-                        : material.cullMode.get(pair.eid),
+                        : uploaded(world, pair.eid, CULL_MODE),
                 ),
         );
     }
@@ -297,6 +305,7 @@ function removeMeshPair(world: World, eid: number): void {
 
 function prepareMeshPairs(world: World): void {
     copyMeshAlpha(world);
+    observeSources(world);
     const state = world.resource(meshPairsKey);
     const material = world.storage(MeshMaterial);
     const meshes = world.fieldStorage(MeshInstance, "mesh").dirty;
@@ -333,7 +342,7 @@ function prepareMeshPairs(world: World): void {
                 const row = material.material.get(eid);
                 if (pair.source !== type || pair.row !== row) {
                     detachSource(world, pair);
-                    const entry = sourcePairs(world, type);
+                    const entry = state.sources[type]!;
                     let consumers = entry.consumers[row];
                     if (!consumers) entry.consumers[row] = consumers = [];
                     pair.source = type;
@@ -343,16 +352,9 @@ function prepareMeshPairs(world: World): void {
                 }
                 queueMeshPair(world, pair);
             } else {
+                // Only a registered type has a source, and no other draws.
                 detachSource(world, pair);
-                setMeshPair(
-                    world,
-                    pair,
-                    materialBatch(world, type, material.material.get(eid)) * PIPELINE_KEY_LIMIT +
-                        pipelineKey(
-                            alphaPipelineKey(material.alphaMode.get(eid)),
-                            material.cullMode.get(eid),
-                        ),
-                );
+                removeMeshPair(world, eid);
             }
         }
     }
@@ -386,7 +388,6 @@ function createMeshPreprocessState(): MeshPreprocessState {
         tileScanPipe: null,
         scatterBound: null,
         batchCount: 0,
-        pipelineKeys: new Int32Array(0),
         keyCount: ALPHA_PIPELINE_KEY_COUNT,
         invalidPairs: new Map(),
         pairingMeshes: [],
@@ -407,9 +408,7 @@ function createMeshPreprocessState(): MeshPreprocessState {
         countsRaw: null,
         paramsTarget: null,
         paramsViewCount: -1,
-        paramsPairCount: -1,
         paramsInstanceCount: -1,
-        paramsInstanceCapacity: -1,
         rowCapacity: 0,
         inputGeneration: new Int32Array(4).fill(-1),
     };
@@ -475,9 +474,7 @@ export const MeshPreprocessSystem: System = {
         if (
             _meshPreprocess.paramsTarget !== _meshPreprocess.cullParams ||
             _meshPreprocess.paramsViewCount !== _render.viewCount ||
-            _meshPreprocess.paramsPairCount !== _meshPreprocess.pairCount ||
-            _meshPreprocess.paramsInstanceCount !== instanceCount ||
-            _meshPreprocess.paramsInstanceCapacity !== _meshPreprocess.rowCapacity
+            _meshPreprocess.paramsInstanceCount !== instanceCount
         ) {
             _meshPreprocess.cullParams!.write({
                 viewCount: _render.viewCount,
@@ -489,9 +486,7 @@ export const MeshPreprocessSystem: System = {
             });
             _meshPreprocess.paramsTarget = _meshPreprocess.cullParams;
             _meshPreprocess.paramsViewCount = _render.viewCount;
-            _meshPreprocess.paramsPairCount = _meshPreprocess.pairCount;
             _meshPreprocess.paramsInstanceCount = instanceCount;
-            _meshPreprocess.paramsInstanceCapacity = _meshPreprocess.rowCapacity;
         }
 
         if (_meshPreprocess.countsUnwrapped !== _meshPreprocess.counts) {
@@ -678,16 +673,14 @@ function syncBuffers(world: World): void {
     const batchCount = world.resource(MaterialBatches).types.length;
     const changedBatches = batchCount !== _meshPreprocess.batchCount;
     _meshPreprocess.batchCount = batchCount;
-    if (batchCount === 0) return;
     const meshes = world.resource(meshResourcesKey).meshes;
     const meshCount = meshes.capacity;
     const changedMeshes = meshes.version !== _meshPreprocess.meshVersion;
     if (changedMeshes) {
         const entities = world.resource(meshPairsKey).entities;
-        const column = world.storage(MeshInstance).mesh;
         for (let eid = 0; eid < entities.length; eid++) {
             const pair = entities[eid];
-            if (pair && pair.owner >= 0 && meshes.index(column.get(eid)) === undefined)
+            if (pair && pair.owner >= 0 && meshes.index(uploaded(world, eid, MESH)) === undefined)
                 removeMeshPair(world, eid);
         }
     }
@@ -699,14 +692,14 @@ function syncBuffers(world: World): void {
     const growView = viewCount > _meshPreprocess.viewDim;
     const growRows = rowCapacity > _meshPreprocess.rowCapacity;
     const pairs = world.resource(meshPairsKey);
-    const changedPairs = pairs.changed;
-    const growKeys = pipelineKeysChanged(world);
+    const staleDraws = pairs.changed || producerKeysChanged(world);
+    world.resource(TransparentMeshes).growSources();
     const keyCount = Math.max(
         _meshPreprocess.keyCount,
         pipelineKeyCount(world.resource(MaterialTypes).sources),
     );
     const growStride = keyCount > _meshPreprocess.keyCount;
-    if (changedMeshes || growMesh || growView || growKeys || growProducers || changedBatches) {
+    if (changedMeshes || growView || growStride || growProducers || changedBatches) {
         const meshDim = Math.max(_meshPreprocess.meshCount, meshCount);
         const viewDim = growView
             ? Math.min(MAX_SLOTS, Math.max(viewCount, _meshPreprocess.viewDim * 2))
@@ -728,7 +721,7 @@ function syncBuffers(world: World): void {
         !growStride &&
         _meshDraws.drawArgs
     ) {
-        if (growKeys || changedPairs) registerDraws(world);
+        if (staleDraws) registerDraws(world);
         return;
     }
 
@@ -745,6 +738,9 @@ function syncBuffers(world: World): void {
     _meshPreprocess.keyCount = keyCount;
     _meshPreprocess.pairCount =
         (1 + producers) * _meshPreprocess.batchCount * keyCount * _meshPreprocess.meshCount;
+    // One dimension can grow as another shrinks and leave pairCount as it was.
+    if (growMesh || growRows || growStride || growProducers || changedBatches)
+        _meshPreprocess.paramsTarget = null;
     const records = _meshPreprocess.viewDim * _meshPreprocess.pairCount;
 
     let staleArgs: DrawBuffer | null = null;
@@ -808,7 +804,7 @@ function syncBuffers(world: World): void {
     if (changedMeshes || staleBounds) writeMeshBounds(world, device);
 
     if (replaceArgs || growView || growRows || staleBounds) unbind(world);
-    if (changedMeshes || replaceArgs || growKeys || changedPairs) registerDraws(world);
+    if (changedMeshes || replaceArgs || staleDraws) registerDraws(world);
     _meshPreprocess.meshVersion = meshes.version;
 
     // Replaced bindings cannot be used by this frame; submitted work retains its backing storage.
@@ -835,14 +831,19 @@ function prepareProducerPack(world: World): void {
     );
 }
 
-function pipelineKeysChanged(world: World): boolean {
-    world.resource(TransparentMeshes).growSources();
-    const known = world.resource(meshPreprocessKey).pipelineKeys;
-    const sources = world.resource(MaterialTypes).sources;
-    for (let type = 0; type < known.length; type++)
-        if ((sources[type]?.pipelineKeys ?? 0) !== known[type]) return true;
+/** Whether a declared material's alpha or cull mode has changed since producer draws were published. */
+function producerKeysChanged(world: World): boolean {
+    const { tables } = world.resource(producerTables);
+    for (let table = 0; table < tables.length; table++) {
+        const { materials, keys } = tables[table]!;
+        for (let i = 0; i < materials.length; i++)
+            if (materialKey(materials[i]!) !== keys[i]) return true;
+    }
     return false;
 }
+
+const materialKey = (material: MaterialHandle) =>
+    pipelineKey(alphaPipelineKey(material.alphaMode), material.cullMode);
 
 /** Keys per material batch in this World's pair indices, as last sized for draw publication. @internal */
 export function meshKeyCount(world: World): number {
@@ -981,11 +982,7 @@ function publishDraw(
  * variants, not draws.
  * Reuses one CPU record per pair and publishes the current slot image. @internal
  */
-export function publishMeshInstanceDraws(
-    world: World,
-    drawArgs: DrawBuffer,
-    pairCount: number,
-): void {
+export function publishMeshInstanceDraws(world: World, drawArgs: DrawBuffer): void {
     const { types: materialTypes } = world.resource(MaterialTypes);
     const meshes = world.resource(meshResourcesKey).meshes;
     const state = world.resource(meshPreprocessKey);
@@ -1027,10 +1024,7 @@ export function publishMeshInstanceDraws(
                 const m = handle === undefined ? undefined : meshes.get(handle);
                 if (!m || !occupied[index]) continue;
                 if (rejected?.has(index)) continue;
-                const pair =
-                    (batch * state.keyCount + key) *
-                        (pairCount / (batches.length * state.keyCount)) +
-                    index;
+                const pair = (batch * state.keyCount + key) * state.meshCount + index;
                 publishDraw(world, 0, batch, alpha, cull, handle!, pair, drawArgs);
             }
         }
@@ -1044,7 +1038,8 @@ function publishProducerDraws(world: World, basePairs: number): void {
     const meshes = world.resource(meshResourcesKey).meshes;
     for (let tableIndex = 0; tableIndex < producers.tables.length; tableIndex++) {
         const entry = producers.tables[tableIndex]!;
-        for (const material of entry.materials) {
+        for (const [i, material] of entry.materials.entries()) {
+            entry.keys[i] = materialKey(material);
             const definition = types[material.type];
             if (!definition) continue;
             const batch = materialBatch(world, material.type, material.material);
@@ -1075,15 +1070,12 @@ function publishProducerDraws(world: World, basePairs: number): void {
 
 function warnInvalidInstance(world: World, eid: number): void {
     if (!world.has(eid, MeshInstance)) return;
-    const { invalidPairs, pairingMeshes, warnedPairs } = world.resource(meshPreprocessKey);
+    const { invalidPairs, warnedPairs } = world.resource(meshPreprocessKey);
     const type = world.storage(MeshMaterial).type.get(eid);
     const handle = world.storage(MeshInstance).mesh.get(eid);
-    const meshes = world.resource(meshResourcesKey).meshes;
-    const index = meshes.index(handle);
-    if (index === undefined) return;
+    const index = world.resource(meshResourcesKey).meshes.index(handle) ?? -1;
     const rejected = invalidPairs.get(type)?.get(index);
     if (rejected?.handle !== handle) return;
-    if (pairingMeshes[type]?.[index] !== meshes.get(rejected.handle)) return;
     if (warnedPairs.has(rejected.name)) return;
     warnedPairs.add(rejected.name);
     console.warn(`standard: draw "${rejected.name}" skipped — ${rejected.cause}`);
@@ -1127,7 +1119,7 @@ function registerDraws(world: World): void {
     const basePairs =
         _meshPreprocess.batchCount * _meshPreprocess.keyCount * _meshPreprocess.meshCount;
     _meshPreprocess.recheckInstances = false;
-    publishMeshInstanceDraws(world, _meshDraws.drawArgs, basePairs);
+    publishMeshInstanceDraws(world, _meshDraws.drawArgs);
     publishProducerDraws(world, basePairs);
     for (let i = 0; i < _meshPreprocess.drawSlots.length; i++) {
         const entry = _meshPreprocess.drawSlots[i]!;
@@ -1144,49 +1136,19 @@ function registerDraws(world: World): void {
     const target = world.gpu.root.unwrap(_meshDraws.drawArgs);
     for (let view = 0; view < _meshPreprocess.viewDim; view++)
         world.gpu.device.queue.writeBuffer(target, view * viewStride, slot, 0, viewStride / 4);
-    const sources = world.resource(MaterialTypes).sources;
-    for (let type = 0; type < _meshPreprocess.pipelineKeys.length; type++)
-        _meshPreprocess.pipelineKeys[type] = sources[type]?.pipelineKeys ?? 0;
     world.resource(meshPairsKey).changed = false;
-}
-
-export function initMeshPreprocess(world: World): void {
-    unbind(world);
 }
 
 // Warm runs after material registration. Mesh/view dimensions remain dynamic in cullParams.
 export function warmMeshPreprocess(world: World): void {
     const _meshPreprocess = world.resource(meshPreprocessKey);
-    const _meshDraws = world.resource(MeshDrawBuffers);
-
-    if (!world.gpu.device) return;
     const root = world.gpu.root;
+    observeSources(world);
     syncMaterialBatches(world);
-    _meshPreprocess.batchCount = world.resource(MaterialBatches).types.length;
-    _meshPreprocess.pipelineKeys = new Int32Array(world.resource(MaterialTypes).types.length);
-    _meshPreprocess.keyCount = ALPHA_PIPELINE_KEY_COUNT;
-    _meshPreprocess.meshCount = 0;
-    _meshPreprocess.pairCount = 0;
-    _meshPreprocess.viewDim = 1;
-    _meshDraws.drawArgs = null;
-    _meshDraws.packedEids = null;
-    _meshDraws.transparentEids = null;
-    _meshDraws.transparentArgs = null;
-    _meshPreprocess.counts = null;
-    _meshPreprocess.meshBounds = null;
-    _meshPreprocess.rowCapacity = 0;
-    _meshPreprocess.inputGeneration.fill(-1);
-    _meshPreprocess.paramsViewCount = -1;
-    _meshPreprocess.paramsPairCount = -1;
-    _meshPreprocess.paramsInstanceCount = -1;
-    _meshPreprocess.paramsInstanceCapacity = -1;
-    unbind(world);
-
     _meshPreprocess.cullParams = root
         .createBuffer(CullParams)
         .$usage("uniform")
         .$name("shallot-mesh-preprocess-cull-params");
-    if (_meshPreprocess.batchCount === 0) return;
 
     _meshPreprocess.countPipe = root
         .createComputePipeline({ compute: countKernel() })

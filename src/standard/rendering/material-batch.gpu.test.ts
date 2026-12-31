@@ -12,7 +12,7 @@ import {
 } from "./material-batch";
 import { MaterialAssets, materialLayout, materialType } from "./material-type";
 
-setDefaultTimeout(TIMEOUT.node);
+setDefaultTimeout(TIMEOUT.gpu);
 const layout = tgpu.bindGroupLayout({
     materialBatches: { storage: d.arrayOf(d.u32), access: "readonly" },
     result: { storage: d.arrayOf(d.u32), access: "mutable" },

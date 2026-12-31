@@ -173,8 +173,7 @@ function recordBundle(
                 pipeline.draw(step.offset);
             }
         } catch (error) {
-            if (step.material) rethrowMaterialError(step.material, error);
-            throw error;
+            rethrowMaterialError(step.material ?? "backdrop", error);
         }
         const kept = bundleDraw(pass.program, i);
         kept.pipeline = step.pipeline;

@@ -15,7 +15,7 @@ import {
     StandardRenderingPlugin,
 } from "./index";
 
-setDefaultTimeout(TIMEOUT.node);
+setDefaultTimeout(TIMEOUT.gpu);
 const OtherParameters = d.struct({ color: d.vec4f });
 const OtherMaterial = materialType({
     name: "AlphaPreparationOther",

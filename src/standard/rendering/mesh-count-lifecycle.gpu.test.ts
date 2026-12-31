@@ -16,7 +16,7 @@ import {
 import { AlphaPipelineKey } from "./material-type";
 import { MeshDrawBuffers } from "./preprocess";
 
-setDefaultTimeout(TIMEOUT.node);
+setDefaultTimeout(TIMEOUT.gpu);
 const config = { defaults: false, plugins: [MeshRenderPlugin, StandardRenderingPlugin] };
 const subjects = [200, 200, 1, 1, 1, 1].map((count) =>
     gpuScene(import.meta.path, config, (world) => initialize(world, count)),

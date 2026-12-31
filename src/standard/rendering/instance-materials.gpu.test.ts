@@ -33,7 +33,7 @@ import * as d from "typegpu/data";
 import { gpuScene } from "../../../scripts/gpu.fixture";
 import { MeshDrawBuffers } from "./preprocess";
 
-setDefaultTimeout(TIMEOUT.node);
+setDefaultTimeout(TIMEOUT.gpu);
 const Tint = component("InstanceTint", { color: vec4 });
 const Dim = component("InstanceDim", {});
 const ColorFields = d.struct({ color: d.vec4f });

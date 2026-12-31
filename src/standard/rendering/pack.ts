@@ -73,7 +73,7 @@ export const scatterLayout = tgpu
     })
     .$idx(1);
 
-export const CULL_STRIDE = CULL_VOLUME_FLOATS / 4;
+const CULL_STRIDE = CULL_VOLUME_FLOATS / 4;
 
 /**
  * test the instance's world bounding sphere against this slot's frustum cull volume, dispatched on the
@@ -101,6 +101,8 @@ export function visibility(
             b.w * std.max(std.abs(xf.scale.x), std.max(std.abs(xf.scale.y), std.abs(xf.scale.z)));
         const base = slot * CULL_STRIDE;
         const header = layout.$.cullVolumes[base];
+        // A set bit 0 of flags keeps the row out of shadow views, whose header names them in y.
+        if (header.y !== 0 && (layout.$.instances[instanceRow].flags & 1) !== 0) return false;
         if ((std.bitcastF32toU32(header.z) & layers) === 0) return false;
         if (d.u32(header.x) !== CULL_FRUSTUM) return true;
         let i = d.u32(0);
@@ -147,7 +149,6 @@ function pairFactory() {
                 batch === 0xffffffff ||
                 alphaMode > AlphaModeCode.AlphaToCoverage ||
                 cullMode >= d.u32(cullLayout.$.params.keyCount / ALPHA_PIPELINE_KEY_COUNT) ||
-                mid >= cullLayout.$.params.meshCount ||
                 cullLayout.$.meshBounds[mid].handle !== instance.mesh ||
                 encodedGlobalTransform === 0
             ) {
@@ -195,11 +196,6 @@ export function countKernel() {
             if (index >= cullLayout.$.params.instanceCount) return;
             const g = pair(index);
             if (g.pair >= cullLayout.$.params.pairCount) return;
-            if (
-                (cullLayout.$.instances[g.row].flags & 1) !== 0 &&
-                cullLayout.$.cullVolumes[slot * CULL_STRIDE].y !== 0
-            )
-                return;
             if (
                 !visible(
                     g.mid,
@@ -360,11 +356,6 @@ export function scatterKernel() {
             if (index >= cullLayout.$.params.instanceCount) return;
             const g = pair(index);
             if (g.pair >= cullLayout.$.params.pairCount) return;
-            if (
-                (cullLayout.$.instances[g.row].flags & 1) !== 0 &&
-                cullLayout.$.cullVolumes[slot * CULL_STRIDE].y !== 0
-            )
-                return;
             if (
                 !visible(
                     g.mid,

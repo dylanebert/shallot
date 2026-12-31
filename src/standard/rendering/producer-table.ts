@@ -9,14 +9,7 @@ import type { MaterialHandle } from "./material";
 import { batchResolver } from "./material-batch";
 import { MeshInstanceInput } from "./material-data";
 import { ALPHA_PIPELINE_KEY_COUNT, AlphaModeCode, AlphaPipelineKey } from "./material-type";
-import {
-    CULL_STRIDE,
-    CullParams,
-    countLayout,
-    MeshBounds,
-    scatterLayout,
-    visibility,
-} from "./pack";
+import { CullParams, countLayout, MeshBounds, scatterLayout, visibility } from "./pack";
 
 /** World-owned GPU instance columns. The producer owns initialization, count reset and frame ordering. */
 export interface ProducerTable {
@@ -37,6 +30,8 @@ export interface ProducerEntry {
     table: ProducerTable;
     meshes: readonly MeshHandle[];
     materials: readonly MaterialHandle[];
+    /** Each material's pipeline key when this table's draws were last published. */
+    keys: number[];
 }
 
 /**
@@ -101,7 +96,12 @@ export function registerProducerTable(
             .$name(`${name}:meshInstances`),
         count: root.createBuffer(d.atomic(d.u32)).$usage("storage").$name(`${name}:count`),
     };
-    state.tables.push({ table, meshes: [...options.meshes], materials: [...options.materials] });
+    state.tables.push({
+        table,
+        meshes: [...options.meshes],
+        materials: [...options.materials],
+        keys: [],
+    });
     return table;
 }
 
@@ -152,7 +152,6 @@ const producerPair = tgpu.fn(
     const params = producerCullLayout.$.params;
     const batch = producerBatch(instance.materialType, instance.material);
     if (
-        mid >= params.meshCount ||
         producerCullLayout.$.meshBounds[mid].handle !== instance.mesh ||
         batch === 0xffffffff ||
         instance.cullMode >= d.u32(params.keyCount / ALPHA_PIPELINE_KEY_COUNT) ||
@@ -160,8 +159,6 @@ const producerPair = tgpu.fn(
             instance.alphaMode !== AlphaModeCode.Mask &&
             instance.alphaMode !== AlphaModeCode.AlphaToCoverage)
     )
-        return params.pairCount;
-    if ((instance.flags & 1) !== 0 && producerCullLayout.$.cullVolumes[slot * CULL_STRIDE].y !== 0)
         return params.pairCount;
     if (!producerVisible(mid, row, row, slot, 1)) return params.pairCount;
     let key: number = instance.alphaMode;
