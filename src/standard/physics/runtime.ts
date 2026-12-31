@@ -2950,6 +2950,7 @@ function syncShapes(world: World, runtime: PhysicsRuntime): void {
                     syncShapeFields(world, state, binding, eid, mask, shape, scaleChanged);
                 }
             } catch (error) {
+                removeShape(world, runtime, eid, updateBodyMass);
                 warnShape(runtime, eid, error);
                 candidates.eids[pending] = eid;
                 candidates.positions[eid] = ++pending;

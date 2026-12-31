@@ -1386,3 +1386,43 @@ test.each(["HeightField", "Compound"] as const)(
         });
     },
 );
+
+test.each(["Hull", "Mesh", "HeightField", "Compound"] as const)(
+    "a live %s edited to missing geometry detaches, and attaches again once it is valid",
+    async (kind) => {
+        await withPhysics((world) => {
+            world.resource(PhysicsMeshes).add({
+                name: "triangle",
+                vertices: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
+                indices: new Uint32Array([0, 1, 2]),
+            });
+            world.resource(HeightFields).add({
+                name: "field",
+                heights: new Float32Array(4),
+                scale: [1, 1, 1],
+                countX: 2,
+                countZ: 2,
+                globalMinimumHeight: 0,
+                globalMaximumHeight: 2,
+            });
+            world.resource(Compounds).add({
+                name: "ball",
+                spheres: [{ center: [0, 0, 0], radius: 1 }],
+            });
+            const eid = world.create();
+            world.add(eid, Body);
+            world.add(eid, Shape, { kind: ShapeKind[kind] });
+            const shapes = () => worldCounters(stateFor(world)).shapeCount;
+            world.tick();
+            expect(shapes()).toBe(1);
+            expectWarning(/Shape \d+ was not attached:.*missing/);
+            world.storage(Shape).geometry.set(eid, 99);
+            world.tick();
+            world.tick();
+            expect(shapes()).toBe(0);
+            world.storage(Shape).geometry.set(eid, 0);
+            world.tick();
+            expect(shapes()).toBe(1);
+        });
+    },
+);
