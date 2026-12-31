@@ -240,6 +240,8 @@ interface PhysicsRuntime {
     physicsWorld: WorldState | null;
     bodies: Map<number, BoundBodyId>;
     constraints: ConstraintCache;
+    /** Whether this tick's body sync ordered the joint queues, and may have appended to them since. */
+    jointsQueued: boolean;
     stale: StaleScan;
     counters: Omit<PhysicsCounters, "hullsBuilt">;
     // eids whose Body membership, or a Body's Transform, changed since the last sync, as 32-bit words
@@ -330,6 +332,7 @@ function newRuntime(): PhysicsRuntime {
         physicsWorld: null,
         bodies: new Map(),
         constraints: createConstraintCache(),
+        jointsQueued: false,
         stale: { world: null, eids: [], count: 0 },
         counters: { bodiesVisited: 0, shapesVisited: 0, bytesUploaded: 0 },
         changed: new Uint32Array(64),
@@ -2749,7 +2752,9 @@ export const SyncPhysicsConstraintsSystem: System = {
         const physicsWorld = runtime.physicsWorld;
         if (!physicsWorld) return;
         const bindings = jointBindings(world);
-        captureFieldCandidates(world, runtime.constraints.candidates, bindings);
+        if (runtime.jointsQueued)
+            captureFieldCandidates(world, runtime.constraints.candidates, bindings);
+        else queueJoints(world, runtime);
         syncJoints(runtime.constraints, physicsWorld, runtime.bodies, world, bindings);
     },
 };
@@ -2757,11 +2762,21 @@ export const SyncPhysicsConstraintsSystem: System = {
 /** Latches every field mark physics reads into its candidate queues before a clear point. */
 function collectFieldCandidates(world: World): void {
     const runtime = runtimeFor(world);
+    collectBodyCandidates(world, runtime);
+    captureFieldCandidates(world, runtime.constraints.candidates, jointBindings(world));
+}
+
+function collectBodyCandidates(world: World, runtime: PhysicsRuntime): void {
     capturePoseCandidates(world, runtime);
     captureScaleCandidates(world, runtime);
     captureFieldCandidate(world, runtime.bodyCandidates, bodyBinding(world));
     captureFieldCandidate(world, runtime.shapeCandidates, shapeBinding(world));
-    captureFieldCandidates(world, runtime.constraints.candidates, jointBindings(world));
+}
+
+function queueJoints(world: World, runtime: PhysicsRuntime): void {
+    const { candidates } = runtime.constraints;
+    captureFieldCandidates(world, candidates, jointBindings(world));
+    for (let i = 0; i < candidates.length; i++) sortFieldCandidates(candidates[i]);
 }
 
 /** Captures fixed writes before CPU-only World.tick clears field marks on return. */
@@ -3090,10 +3105,13 @@ export const SyncPhysicsSystem: System = {
         if (!physicsWorld) return;
         runtime.counters.shapesVisited = 0;
         // Latch poses before creation, so a body created from its Transform is not compared at the step.
-        collectFieldCandidates(world);
+        collectBodyCandidates(world, runtime);
         sortFieldCandidates(runtime.bodyCandidates);
         sortFieldCandidates(runtime.shapeCandidates);
-        for (const candidates of runtime.constraints.candidates) sortFieldCandidates(candidates);
+        // A changed body appends its joints in join order, behind the edits already made.
+        runtime.jointsQueued =
+            runtime.full || runtime.anyChanged || world.resource(PhysicsCreationOrder).count !== 0;
+        if (runtime.jointsQueued) queueJoints(world, runtime);
         realizeMemberships(world, runtime);
         let ended = false;
         if (runtime.full) {

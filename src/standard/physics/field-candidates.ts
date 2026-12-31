@@ -88,6 +88,12 @@ export function requeueFieldCandidate(candidates: FieldCandidates, eid: number):
     }
 }
 
+// A capture's changed fields, their marks in the word it queues, and the eids any of them marked, zeroed
+// again as it ends.
+const changed: number[] = [];
+const wordMarks: number[] = [];
+let marked = new Uint32Array(64);
+
 /** Queues each entity a field marked since the last capture, in eid order whichever field it was. */
 export function captureFieldCandidate(
     world: World,
@@ -98,29 +104,38 @@ export function captureFieldCandidate(
     const since = candidates.lastRun;
     candidates.lastRun = world.incrementChangeTick();
     const fields = binding.dirty;
-    let changed = false;
-    for (let i = 0; i < fields.length; i++) changed ||= fields[i].changeTick > since;
-    if (!changed) return;
-    for (let word = 0; word < words; word++) {
-        let bits = 0;
-        for (let i = 0; i < fields.length; i++) bits |= markedSince(fields[i], word, since);
+    let count = 0;
+    let first = words;
+    let last = -1;
+    for (let i = 0; i < fields.length; i++) {
+        const field = fields[i];
+        if (field.changeTick <= since) continue;
+        changed[count++] = i;
+        if (marked.length < words) marked = new Uint32Array(words * 2);
+        const { dirty, changeTicks } = field;
+        for (let word = 0; word < Math.min(dirty.length, words); word++) {
+            if (changeTicks[word] <= since) continue;
+            marked[word] |= dirty[word];
+            if (word < first) first = word;
+            if (word > last) last = word;
+        }
+    }
+    for (let word = first; word <= last; word++) {
+        let bits = marked[word];
+        marked[word] = 0;
+        if (bits === 0) continue;
+        for (let i = 0; i < count; i++) {
+            const field = fields[changed[i]];
+            wordMarks[i] = field.changeTicks[word] > since ? field.dirty[word] : 0;
+        }
         while (bits !== 0) {
             const low = bits & -bits;
             bits ^= low;
             const eid = (word << 5) | (31 - Math.clz32(low));
-            for (let i = 0; i < fields.length; i++)
-                if ((markedSince(fields[i], word, since) & low) !== 0)
-                    markFieldCandidate(candidates, eid, i);
+            for (let i = 0; i < count; i++)
+                if ((wordMarks[i] & low) !== 0) markFieldCandidate(candidates, eid, changed[i]);
         }
     }
-}
-
-function markedSince(
-    field: FieldCandidateBinding["dirty"][number],
-    word: number,
-    since: number,
-): number {
-    return field.changeTicks[word] > since ? field.dirty[word] : 0;
 }
 
 /** Puts the queue in eid order, dropping tombstones. A restore marks every field again, so which capture
