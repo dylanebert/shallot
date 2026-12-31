@@ -637,10 +637,13 @@ function sizeCameraViewport(world: World, eid: number, view: View): void {
     // Multiplied before divided: a fraction of the target first would round some whole pixels down by one.
     const right = _cameraRect.x + _cameraRect.width;
     const bottom = _cameraRect.y + _cameraRect.height;
-    rect.x = width > 0 ? Math.floor((_cameraRect.x * targetWidth) / width) : 0;
-    rect.y = height > 0 ? Math.floor((_cameraRect.y * targetHeight) / height) : 0;
-    rect.width = width > 0 ? Math.floor((right * targetWidth) / width) - rect.x : 0;
-    rect.height = height > 0 ? Math.floor((bottom * targetHeight) / height) - rect.y : 0;
+    // An empty target clamps the rectangle to zero, which any divisor keeps.
+    const across = width || 1;
+    const down = height || 1;
+    rect.x = Math.floor((_cameraRect.x * targetWidth) / across);
+    rect.y = Math.floor((_cameraRect.y * targetHeight) / down);
+    rect.width = Math.floor((right * targetWidth) / across) - rect.x;
+    rect.height = Math.floor((bottom * targetHeight) / down) - rect.y;
     view.width =
         _cameraRect.width > 0
             ? Math.max(1, Math.floor((view.width * _cameraRect.width) / width))

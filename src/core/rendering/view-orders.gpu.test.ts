@@ -725,15 +725,23 @@ afterAll(() => {
         else Reflect.deleteProperty(globalThis, name);
 });
 
-test("every order of attaching, sharing, sizing and dropping cameras draws each from a fresh view and keeps only its textures", async () => {
-    const paths: Record<string, number> = {};
-    for (const [seed, app] of subjects().entries()) {
-        const { device } = app.world.gpu;
-        device.pushErrorScope("validation");
-        await play(app, seed, 240, paths);
-        const error = await rawDevice(device).popErrorScope();
-        expect(error?.message ?? null, `seed: ${seed}`).toBeNull();
-    }
+const paths: Record<string, number> = {};
+// A few seeds a test, so a busy host has the tier's time for each.
+test.each([0, 4, 8, 12])(
+    "every order of attaching, sharing, sizing and dropping cameras draws each from a fresh view and keeps only its textures, from seed %d",
+    async (from) => {
+        for (let seed = from; seed < from + 4; seed++) {
+            const app = subjects()[seed]!;
+            const { device } = app.world.gpu;
+            device.pushErrorScope("validation");
+            await play(app, seed, 240, paths);
+            const error = await rawDevice(device).popErrorScope();
+            expect(error?.message ?? null, `seed: ${seed}`).toBeNull();
+        }
+    },
+);
+
+test("those orders reach the rare paths", () => {
     for (const path of ["share a texture", "drop a prepass", "capture: a frame", "scale", "sleep"])
         expect(paths[path], path).toBeGreaterThan(5);
 });

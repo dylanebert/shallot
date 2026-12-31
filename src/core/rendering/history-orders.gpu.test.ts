@@ -40,17 +40,25 @@ const started = gpuApps(import.meta.path, [
     },
 ]);
 
-test("GPU rows and CPU reads draw one pose through every order of ticks, frames, dropped draws, cuts, restores and jumps", async () => {
-    const paths: Paths = {};
-    for (const [seed, app] of subjects().entries()) {
-        const { world } = app;
-        const camera = world.create();
-        world.add(camera, Camera);
-        attachView(world, camera);
-        world.gpu.device.pushErrorScope("validation");
-        await playHistory(app, seed, 200, paths);
-        expect(await world.gpu.device.popErrorScope()).toBeNull();
-    }
+const paths: Paths = {};
+// A few seeds a test, so a busy host has the tier's time for each.
+test.each([0, 4, 8, 12, 16])(
+    "GPU rows and CPU reads draw one pose through every order of ticks, frames, dropped draws, cuts, restores and jumps, from seed %d",
+    async (from) => {
+        for (let seed = from; seed < from + 4; seed++) {
+            const app = subjects()[seed]!;
+            const { world } = app;
+            const camera = world.create();
+            world.add(camera, Camera);
+            attachView(world, camera);
+            world.gpu.device.pushErrorScope("validation");
+            await playHistory(app, seed, 200, paths);
+            expect(await world.gpu.device.popErrorScope()).toBeNull();
+        }
+    },
+);
+
+test("those orders reach the rare paths", () => {
     for (const path of ["read a blend", "abort", "restore", "late cut", "spawn a crowd"])
         expect(paths[path], path).toBeGreaterThan(20);
 });
