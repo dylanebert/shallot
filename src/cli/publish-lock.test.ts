@@ -185,8 +185,16 @@ test("a lock publish did not write is refused with its path, and kept", () => {
             fs.rmSync(lock, { recursive: true });
         }
         fs.writeFileSync(lock, "not a directory");
-        expect(() => acquireFlyPublishLock(project)).toThrow("Invalid Fly publish lock");
+        const rename = spyOn(fs, "renameSync");
+        try {
+            expect(() => acquireFlyPublishLock(project)).toThrow("Invalid Fly publish lock");
+            // Windows would replace the file, where other hosts refuse to.
+            expect(rename).not.toHaveBeenCalled();
+        } finally {
+            rename.mockRestore();
+        }
         expect(fs.readdirSync(project)).toEqual([LOCK]);
+        expect(fs.readFileSync(lock, "utf8")).toBe("not a directory");
     } finally {
         fs.rmSync(project, { recursive: true, force: true });
     }

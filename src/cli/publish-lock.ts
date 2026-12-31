@@ -37,19 +37,20 @@ export function acquireFlyPublishLock(project: string): () => void {
     try {
         writeFileSync(join(staging, holder), "");
         for (;;) {
+            // Windows renames a directory over a file, which would destroy one publish did not write.
+            // Publishes only ever put a directory here, so none can slip in behind this check.
+            if (lstatSync(lock, { throwIfNoEntry: false })?.isDirectory() === false)
+                throw new Error(`Invalid Fly publish lock. ${recovery}`);
             try {
                 // A directory rename cannot replace a nonempty directory. Pass ownership together
                 // with the lock, so neither a contender nor a stale cleanup sees an ownerless claim.
                 renameSync(staging, lock);
                 return () => removeHolder(lock, holder);
             } catch (error) {
-                if (!["EEXIST", "ENOTEMPTY", "ENOTDIR", "EPERM"].includes(code(error) ?? ""))
-                    throw error;
+                if (!["EEXIST", "ENOTEMPTY", "EPERM"].includes(code(error) ?? "")) throw error;
             }
             let entries: string[];
             try {
-                if (!lstatSync(lock).isDirectory())
-                    throw new Error(`Invalid Fly publish lock. ${recovery}`);
                 entries = readdirSync(lock);
             } catch (error) {
                 if (code(error) === "ENOENT") continue;

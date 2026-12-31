@@ -11,7 +11,7 @@ import {
     writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join, posix, resolve } from "node:path";
 import { expectError } from "../../scripts/test-console";
 import * as native from "../native";
 import { nativeOutDir } from "../native";
@@ -105,7 +105,9 @@ test("preview launches each target's own build with the terminal's stdio", async
         [windows],
         ["powershell.exe", "-Command", windowsPreviewCommand("C:\\game", basename(root))],
     ]);
-    expect(launches[1]!.options.env!.LD_LIBRARY_PATH).toStartWith(`${join(linux, "..", "cef")}:`);
+    expect(launches[1]!.options.env!.LD_LIBRARY_PATH).toStartWith(
+        `${posix.join(dirname(linux), "cef")}:`,
+    );
     expect(launches[2]!.options.cwd).toBe(join(windows, ".."));
     // Inherited, so the shell's output arrives while it runs.
     for (const { options } of launches) {
