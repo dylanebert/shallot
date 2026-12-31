@@ -388,6 +388,8 @@ An oracle is a manual measurement, `*.oracle.ts`, run by path; a browser subject
 
 Examples are the outer loop: a user's problem exposes a missing mechanism, and the owning module fixes and proves it, never the example.
 
+Lead with the problem, not the feature. Use the simplest design you would recommend for a real game with that workload. If scale justifies a different design, demonstrate that scale. Measure performance claims on the target they describe.
+
 ### What an example is
 
 - Each example lives in its promise's repository, under `examples/<name>`, in the shape of a copied user project, and its `index.html` carries one `<meta name="description">` describing it
