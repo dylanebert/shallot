@@ -40,7 +40,7 @@ export type PhysicsWorldDefinitionConfig = Omit<
     subStepCount: number;
     /** Whether contact and joint impulses are warm-started. */
     enableWarmStarting: boolean;
-    /** Whether mesh contacts may use speculative points. */
+    /** Kept from Box3D, which stores it and reads it nowhere. `Shape.enableSpeculativeContact` has the effect. */
     enableSpeculative: boolean;
     /**
      * Automatically solve once per fixed tick; defaults true. Disable to step only through `stepPhysics`.

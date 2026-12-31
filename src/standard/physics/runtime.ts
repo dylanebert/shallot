@@ -1355,7 +1355,8 @@ export function setTransform(
 /** Immediately changes a bound body's type in call order and writes Body.type to match.
  * Linear velocity publishes immediately. The next fixed sync does not reapply the change. A body added since the last fixed sync
  * spawns with this Body.type. Rejects values outside BodyType. Ignored while the solver is
- * locked or for an entity without Body. */
+ * locked or for an entity without Body, and with a warning for a body holding a height field or
+ * compound Shape, which stays static. */
 export function setBodyType(world: World, eid: number, type: number): void {
     if (!world.has(eid, Body)) return;
     if (type !== BodyType.Static && type !== BodyType.Kinematic && type !== BodyType.Dynamic)
@@ -1366,6 +1367,12 @@ export function setBodyType(world: World, eid: number, type: number): void {
     const body = boundBody(world, runtime, eid);
     if (state && body) {
         bodySetType(state, body.index1 - 1, type);
+        if (bodyGetType(state, body.index1 - 1) !== type) {
+            console.warn(
+                `[physics] Body ${eid} stays static: it holds a height field or compound Shape`,
+            );
+            return;
+        }
         publishBodyVelocity(world, eid, state, body);
     }
     world.storage(Body).type.set(eid, type);

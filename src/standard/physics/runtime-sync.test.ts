@@ -1353,3 +1353,36 @@ test("physics sync restores a pending Shape hull when its registry snapshot pred
         expect(physicsBodyIndex(world, eid) >= 0).toBe(true);
     });
 });
+
+test.each(["HeightField", "Compound"] as const)(
+    "a body holding a %s stays static, by a call or an edit, and says so",
+    async (kind) => {
+        await withPhysics((world) => {
+            world.resource(HeightFields).add({
+                name: "field",
+                heights: new Float32Array(4),
+                scale: [1, 1, 1],
+                countX: 2,
+                countZ: 2,
+                globalMinimumHeight: 0,
+                globalMaximumHeight: 2,
+            });
+            world.resource(Compounds).add({
+                name: "ball",
+                spheres: [{ center: [0, 0, 0], radius: 1 }],
+            });
+            const eid = world.create();
+            world.add(eid, Body);
+            world.add(eid, Shape, { kind: ShapeKind[kind] });
+            world.tick();
+            const type = () => bodyField(stateFor(world), bodyIndex(world, eid), BodyField.type);
+            expectWarning(/Body \d+ stays static: it holds a height field or compound Shape/);
+            setBodyType(world, eid, BodyType.Dynamic);
+            expect([world.storage(Body).type.get(eid), type()]).toEqual([0, 0]);
+            expectWarning(/Body \d+ ignored invalid type; the solver value is unchanged/);
+            world.storage(Body).type.set(eid, BodyType.Dynamic);
+            world.tick();
+            expect(type()).toBe(BodyType.Static);
+        });
+    },
+);

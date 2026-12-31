@@ -85,7 +85,11 @@ export function syncBodyFields(
                 next !== BodyType.Dynamic
             )
                 warnInvalid(warned, binding, eid, "type");
-            else if (next !== bodyGetType(state, body)) bodySetType(state, body, next);
+            else if (next !== bodyGetType(state, body)) {
+                bodySetType(state, body, next);
+                // Box3D keeps a body holding a height field or compound static.
+                if (bodyGetType(state, body) !== next) warnInvalid(warned, binding, eid, "type");
+            }
         }
         applyFloat(
             state,
