@@ -15,7 +15,6 @@ import {
     makeBoxHull,
     makeTransformedBoxHull,
 } from "../api/index";
-import { froundConfig } from "../common/config";
 import type { Capacity, ShapeDef } from "../common/types";
 import { readStateAngularVelocity } from "../kernel/bodycolumns";
 import { EventKind, eventCount, eventId } from "../kernel/eventbuffers";
@@ -195,7 +194,7 @@ function createScenarioJoint(
     bodyB: number,
     config: Record<string, unknown>,
 ): number {
-    const rounded = froundConfig(config);
+    const rounded = config;
     const base = jointBase(bodyA, bodyB, rounded as Record<string, unknown>);
     switch (op) {
         case "joint.filter":

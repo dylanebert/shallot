@@ -37,7 +37,12 @@ import {
     makeBodyId,
     setMassData,
 } from "./body";
-import { bindShapeEntity } from "./shape-entities";
+import {
+    bindShapeEntity,
+    pruneShapeEntities,
+    retireShapeEntity,
+    shapeEntityAt,
+} from "./shape-entities";
 import {
     getWorld,
     MAX_WORLDS,
@@ -283,6 +288,24 @@ test("a shape that takes other geometry releases the mesh it held", () => {
         setShapeMesh(world, shape, next, v(1, 1, 1));
         expect([...world.geometryIdentityValues.values()]).toEqual([next]);
         expect([...world.geometryIdentityValues.values()][0]).toBe(next);
+    } finally {
+        destroyTestWorld(world);
+    }
+});
+
+test("a restored world names the shapes its unread events do", () => {
+    const world = createTestWorld();
+    try {
+        const [shape, body] = [3, 4] as unknown as [EntityRef, EntityRef];
+        bindShapeEntity(world.shapeEntities, 0, 2, shape, body);
+        retireShapeEntity(world.shapeEntities, 0, 2);
+        const saved = snapshot(world);
+        pruneShapeEntities(world.shapeEntities);
+        const out = { shape: 0 as EntityRef, body: 0 as EntityRef };
+        expect(shapeEntityAt(world.shapeEntities, 0, 2, out)).toBe(false);
+        restore(world, saved);
+        expect(shapeEntityAt(world.shapeEntities, 0, 2, out)).toBe(true);
+        expect(out).toEqual({ shape, body });
     } finally {
         destroyTestWorld(world);
     }

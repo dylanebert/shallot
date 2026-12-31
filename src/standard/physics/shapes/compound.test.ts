@@ -849,3 +849,17 @@ test("materials that differ in any one field keep a slot each", () => {
         [...materials, ...materials].map((_, i) => i % materials.length),
     );
 });
+
+test("baking a compound leaves nothing in the kernel it was baked by", () => {
+    const def = {
+        spheres: Array.from({ length: 400 }, (_, i) => ({
+            sphere: { center: v(i, 0, 0), radius: 1 },
+            material: defaultSurfaceMaterial(),
+        })),
+    };
+    createCompound(def);
+    const { memory } = kernel(undefined);
+    const bytes = memory.buffer.byteLength;
+    for (let i = 0; i < 40; i++) createCompound(def);
+    expect(memory.buffer.byteLength).toBe(bytes);
+});

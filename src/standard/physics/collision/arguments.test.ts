@@ -2,6 +2,7 @@ import { afterAll, expect, test } from "bun:test";
 import { World } from "../../../engine";
 import { expectEveryArgument } from "../arguments.fixture";
 import type { Transform, Vec3 } from "../common/records";
+import { kernel } from "../kernel/kernel";
 import { makeBoxHull } from "../shapes/build-hull";
 import type { ShapeProxy } from "./distance";
 import {
@@ -396,6 +397,9 @@ test("the mover solver reads every plane and nothing an earlier solve left behin
         [0, 1].flatMap((i) => [name, "push", "clipVelocity"].map((leaf) => `1.${i}.${leaf}`));
     const stiff = [plane(v(0, 1, 0), 0.4, 10, 0.1), plane(v(0.8, 0.6, 0), 0.2, 11, 0.05)];
     expectEveryArgument(solve, [v(-0.5, -1, 0.25), stiff], { unread: unread("pushLimit") });
+    // With no plane to upload, the answer still comes from memory that has since moved.
+    kernel(undefined).memory.grow(1);
+    expect(solvePlanes(v(1, 2, 3), [], 0).delta).toEqual(v(1, 2, 3));
     // Soft planes stop at their limits, wherever they lie.
     const planes = [plane(v(0, 1, 0), 0.4, 0.3, 0.1), plane(v(0.8, 0.6, 0), 0.2, 0.25, 0.05)];
     expectEveryArgument(solve, [v(-0.5, -1, 0.25), planes], { unread: unread("plane.offset") });

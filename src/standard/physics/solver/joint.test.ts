@@ -2,7 +2,6 @@
 // kernel creation, ordering, filtering, solver response and output are exercised over state and IDs.
 import { expect, test } from "bun:test";
 import gold from "../../../../crates/physics/tests/reader_regressions.gold.json";
-import { froundConfig } from "../common/config";
 import type { Vec3 } from "../common/records";
 import { BodyType, type WorldDef } from "../common/types";
 import { readStateAngularVelocity } from "../kernel/bodycolumns";
@@ -210,11 +209,11 @@ test("prismatic speed uses f32 anchors, center offsets and rotating-axis terms",
             center: { x: 0.3, y: 0.4, z: 0.5 },
             radius: 0.5,
         });
-        const localFrameA = froundConfig({
+        const localFrameA = {
             p: { x: 0.6, y: 0.7, z: 0.8 },
             q: quaternion.fromAxisAngle({ x: 0, y: 0, z: 1 }, 0.3),
-        });
-        const localFrameB = froundConfig(frame(0.9, 1.1, 1.2));
+        };
+        const localFrameB = frame(0.9, 1.1, 1.2);
         const joint = prismatic(world, a, b, { localFrameA, localFrameB });
         const expected = new Float32Array(new Uint32Array([gold.prismaticSpeed]).buffer)[0];
         expect(prismaticJointSpeed(world, joint)).toBe(expected);

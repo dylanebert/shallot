@@ -182,6 +182,9 @@ test("body destruction preserves published joint-event user-data identity", () =
         const events = jointEvents(world);
         expect(events).toHaveLength(1);
         expect(events[0]!.userData).toBe(userData);
+        // A step without joint events lets go of the last ones' values.
+        stepTestWorld(world, 1 / 60);
+        expect(world.jointEventUserData.filter((value) => value !== null)).toEqual([]);
     } finally {
         destroyTestWorld(world);
     }

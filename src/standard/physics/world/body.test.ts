@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
 import gold from "../../../../crates/physics/tests/reader_regressions.gold.json";
-import { froundConfig } from "../common/config";
 import { BodyType } from "../common/types";
 import { readSimCenter, readStateAngularVelocity } from "../kernel/bodycolumns";
 import { quaternion, vector } from "../kernel/math";
@@ -87,7 +86,7 @@ test("impulse scratch preserves local-inertia rotation and linear-speed clamping
             center: { x: 0, y: 0, z: 0 },
             radius: 0.5,
         });
-        const impulse = froundConfig({ x: 1234.5, y: 2345.6, z: 3456.7 });
+        const impulse = { x: 1234.5, y: 2345.6, z: 3456.7 };
         const expectedAngular = nativeVector(gold.impulseAngular);
         bodyApplyAngularImpulse(world, body, impulse, false);
         expect(angularVelocity(world, body)).toEqual(expectedAngular);

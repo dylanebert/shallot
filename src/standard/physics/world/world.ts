@@ -20,7 +20,6 @@ import type {
 import { clamp } from "../../../engine/utils";
 import { contactCount } from "../collision/contact";
 import { createManifoldStore, type ManifoldStore } from "../collision/manifoldstore";
-import { froundConfig } from "../common/config";
 import { CONTACT_RECYCLE_DISTANCE } from "../common/constants";
 import type { Vec3 } from "../common/records";
 
@@ -143,9 +142,6 @@ function makeWorldState(
     worldId: number,
     generation: number,
 ): WorldState {
-    // Round every user float to f32 once at ingress; the C def is f32, so an f64 scalar would feed the
-    // solver an extra bit and break bit-exact parity. Callbacks/capacity/bigints pass through.
-    def = froundConfig(def);
     kernel(world).graphCreate(
         (def.capacity?.staticBodyCount ?? 0) + (def.capacity?.dynamicBodyCount ?? 0),
     );

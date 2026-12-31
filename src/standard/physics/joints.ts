@@ -4,7 +4,6 @@ import { makeJointId } from "./api/config";
 import type { JointBinding, JointDef } from "./authoring";
 import { fieldMarked, JOINT_KIND_COUNT, jointDef } from "./authoring";
 import { BodyDependencies } from "./body-dependencies";
-import { froundConfig } from "./common/config";
 import { HUGE, LINEAR_SLOP } from "./common/constants";
 import type { EntityId } from "./common/ids";
 import {
@@ -247,7 +246,7 @@ function createJoint(
         return null;
     }
     const [a, b] = pair;
-    const config = froundConfig(def.config);
+    const { config } = def;
     const base = {
         ...defaultJointDef(),
         bodyIdA: a.index1 - 1,
