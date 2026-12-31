@@ -44,6 +44,7 @@ import {
     getSensorData,
     getWorldInverseRotationalInertia,
     isAwake,
+    overlapAABB,
     overlapBodyShape,
     PhysicsWorldDefinition,
     StandardPhysicsPlugin,
@@ -135,6 +136,8 @@ test("each force, impulse and velocity call moves its body along every axis", as
                 cz: { x: 0, y: 0, z: 1 },
             };
             setMassData(world, eid, { mass: 1, center: at, inertia: unit });
+            // The calls share their scratch vector: nothing of an earlier one may remain.
+            applyForce(world, eid, none, none);
             call(eid);
             world.tick();
             const [x, y, z] = world.get(eid, GlobalTransform)!.linearVelocity as [
@@ -357,7 +360,7 @@ test("queries report every field of a hit on a mesh triangle and a compound chil
     }
 });
 
-test("a closest cast inside a callback leaves the outer cast's callback in place", async () => {
+test("a closest cast inside a callback leaves the outer query's callback in place", async () => {
     const app = await createApp({ defaults: false, plugins: [StandardPhysicsPlugin] });
     try {
         const { world } = app;
@@ -371,10 +374,14 @@ test("a closest cast inside a callback leaves the outer cast's callback in place
         const seen: number[] = [];
         const out = emptyQueryHit();
         const origin = { x: 0, y: 0, z: 0 };
-        castRay(world, origin, { x: 10, y: 0, z: 0 }, (hit) => {
-            seen.push(hit.body);
+        const bounds = {
+            lowerBound: { x: 0, y: -1, z: -1 },
+            upperBound: { x: 10, y: 1, z: 1 },
+        };
+        overlapAABB(world, bounds, (_, body) => {
+            seen.push(body);
             expect(castRayClosest(world, origin, { x: 10, y: 0, z: 0 }, out)).toBe(true);
-            return 1;
+            return true;
         });
         expect(seen.sort()).toEqual([1, 2, 3]);
         expect(out.body).toBe(1);
