@@ -17,7 +17,8 @@ function withLeaf<T>(value: T, path: Path, leaf: unknown): T {
     (at(out, path.slice(0, -1)) as Record<string, unknown>)[path.at(-1)!] = leaf;
     return out;
 }
-/** Another value for each leaf. Each number moves by its own amount, so no two leaves cancel out. */
+/** Another value for each leaf. Each number moves by its own amount, so no two leaves cancel out, and a large
+ * one, such as a color, stays whole. */
 function another<T>(value: T): T {
     let out = structuredClone(value);
     for (const [i, path] of leaves(value).entries()) {
@@ -26,7 +27,7 @@ function another<T>(value: T): T {
             out,
             path,
             typeof leaf === "number"
-                ? leaf + 0.125 * (1 + (i % 7))
+                ? leaf + (leaf >= 256 ? 1 : 0.125) * (1 + (i % 7))
                 : typeof leaf === "bigint"
                   ? leaf ^ (0x100000001n << BigInt(i % 8))
                   : !leaf,

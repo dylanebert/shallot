@@ -1,9 +1,19 @@
 import { expect, test } from "bun:test";
-import { BodyType, defaultSurfaceMaterial, ShapeType } from "../common/types";
+import { expectEveryArgument } from "../arguments.fixture";
+import type { Vec3 } from "../common/records";
+import { BodyType, defaultSurfaceMaterial, ShapeType, type SurfaceMaterial } from "../common/types";
 import { makeBoxHull } from "../shapes/build-hull";
 import { createCompound } from "../shapes/compound";
-import { createGrid } from "../shapes/heightfield";
-import { createBoxMesh, createGridMesh } from "../shapes/mesh";
+import { createGrid, createHeightField, type HeightFieldData } from "../shapes/heightfield";
+import type { HullData } from "../shapes/hull";
+import {
+    createBoxMesh,
+    createGridMesh,
+    createMesh,
+    type MeshData,
+    type MeshNode,
+} from "../shapes/mesh";
+import { readCompoundChildren } from "../shapes/readgeometry";
 import { createCompoundShape, createHeightFieldShape, createMeshShape } from "../shapes/shape";
 import { createTestBody, createTestWorld, destroyTestWorld, testShapeDef } from "../testing";
 import type { WorldState } from "../world/world";
@@ -159,4 +169,195 @@ test("compound uploads use Box3D header, tree, material and child-blob offsets",
     } finally {
         destroyTestWorld(world);
     }
+});
+
+/** The kernel's image of `create`'s shape, whose references are offsets into it. */
+function uploaded(create: (world: WorldState, body: number) => number | null): Uint8Array {
+    const world = createTestWorld();
+    try {
+        return image(world, create(world, createTestBody(world))!).slice();
+    } finally {
+        destroyTestWorld(world);
+    }
+}
+const v = (x: number, y: number, z: number): Vec3 => ({ x, y, z });
+const surface = (seed: number): SurfaceMaterial => ({
+    friction: 0.125 * seed,
+    restitution: 0.25 * seed,
+    rollingResistance: 0.5 * seed,
+    tangentVelocity: [seed, seed + 1, seed + 2],
+    userMaterialId: 0x100000002n * BigInt(seed),
+    customColor: 0x10203 * seed,
+});
+
+test("each field of a mesh, height field and compound reaches its image, and nothing else does", () => {
+    const def = testShapeDef();
+    const mesh = createMesh({
+        vertices: [v(0, 0, 0), v(1, 0, 0), v(1, 0.5, 1), v(0, 0, 1), v(2, 1, 0)],
+        indices: [0, 2, 1, 0, 3, 2, 1, 2, 4],
+        materialIndices: [0, 1, 2],
+        identifyEdges: true,
+    })!;
+    const imageOf = (data: MeshData) =>
+        uploaded((world, body) => createMeshShape(world, body, def, data, v(1, 1, 1)));
+    const { nodes: _, vertices, triangles, materialIndices, flags, ...header } = mesh;
+    expectEveryArgument((values: typeof header) => imageOf({ ...mesh, ...values }), [header], {
+        other: [
+            {
+                bounds: { lowerBound: v(-1, -2, -3), upperBound: v(7, 8, 9) },
+                surfaceArea: 50,
+                treeHeight: 6,
+                degenerateCount: 7,
+                materialCount: 8,
+            },
+        ],
+    });
+    expectEveryArgument((points: Vec3[]) => imageOf({ ...mesh, vertices: points }), [vertices]);
+    const node = (seed: number, leaf: boolean): MeshNode => ({
+        lowerBound: v(seed, seed + 1, seed + 2),
+        upperBound: v(seed + 3, seed + 4, seed + 5),
+        leaf,
+        axis: seed % 3,
+        childOffset: seed + 6,
+        triangleCount: seed + 7,
+        triangleOffset: seed + 8,
+    });
+    expectEveryArgument(
+        (nodes: MeshNode[]) => imageOf({ ...mesh, nodes }),
+        [[node(1, false), node(10, true)]],
+        {
+            other: [[node(20, true), node(30, false)]],
+            // An internal node splits its children, and a leaf holds a run of triangles.
+            unread: ["0.0.triangleCount", "0.1.axis", "0.1.childOffset"],
+        },
+    );
+    // Whole numbers, each changed to another the image can hold.
+    for (const change of [
+        ...triangles.flatMap((_, i) =>
+            (["index1", "index2", "index3"] as const).map((key) => ({
+                triangles: triangles.with(i, { ...triangles[i]!, [key]: triangles[i]![key] ^ 1 }),
+            })),
+        ),
+        ...materialIndices.map((m, i) => ({ materialIndices: materialIndices.with(i, m + 8) })),
+        ...flags.map((flag, i) => ({ flags: flags.with(i, flag ^ 1) })),
+    ])
+        expect(imageOf({ ...mesh, ...change }), JSON.stringify(change)).not.toEqual(imageOf(mesh));
+
+    const field = createHeightField({
+        heights: [0, 1, 2, 3, 2, 1],
+        materialIndices: [1, 2],
+        scale: v(1, 2, 3),
+        countX: 3,
+        countZ: 2,
+        globalMinimumHeight: -1,
+        globalMaximumHeight: 4,
+        clockwiseWinding: true,
+    });
+    const { compressedHeights, materialIndices: cells, flags: edges, ...numbers } = field;
+    const fieldOf = (data: HeightFieldData) =>
+        uploaded((world, body) => createHeightFieldShape(world, body, def, data));
+    // Counts keep their product, so the arrays still fit.
+    const { columnCount, rowCount, ...rest } = numbers;
+    expectEveryArgument((values: typeof rest) => fieldOf({ ...field, ...values }), [rest]);
+    expect(columnCount).not.toBe(rowCount);
+    for (const change of [
+        ...compressedHeights.map((h, i) => ({
+            compressedHeights: compressedHeights.with(i, h ^ 1),
+        })),
+        ...cells.map((m, i) => ({ materialIndices: cells.with(i, m + 8) })),
+        ...edges.map((flag, i) => ({ flags: edges.with(i, flag ^ 1) })),
+    ])
+        expect(fieldOf({ ...field, ...change }), JSON.stringify(change)).not.toEqual(
+            fieldOf(field),
+        );
+
+    const hull = makeBoxHull(1, 2, 3);
+    const pose = { p: v(1, 2, 3), q: { v: v(0.1, 0.2, 0.3), s: 0.9 } };
+    expectEveryArgument(
+        (
+            capsule: { center1: Vec3; center2: Vec3; radius: number },
+            sphere: { center: Vec3; radius: number },
+            hullPose: typeof pose,
+            meshPose: typeof pose,
+            scale: Vec3,
+            materials: SurfaceMaterial[],
+        ) =>
+            uploaded((world, body) =>
+                createCompoundShape(
+                    world,
+                    body,
+                    def,
+                    createCompound({
+                        capsules: [{ capsule, material: materials[0]! }],
+                        hulls: [{ hull, transform: hullPose, material: materials[1]! }],
+                        meshes: [
+                            {
+                                meshData: mesh,
+                                transform: meshPose,
+                                scale,
+                                materials: [materials[2]!, materials[0]!],
+                                materialCount: 2,
+                            },
+                        ],
+                        spheres: [{ sphere, material: materials[3]! }],
+                    })!,
+                ),
+            ),
+        [
+            { center1: v(1, 2, 3), center2: v(4, 5, 7), radius: 0.5 },
+            { center: v(1, 2, 3), radius: 0.5 },
+            pose,
+            pose,
+            v(1, 2, 3),
+            [1, 2, 3, 4].map(surface),
+        ],
+    );
+});
+
+test("compound children with equal bytes share one image, whoever built them", () => {
+    const children = (hulls: HullData[], meshes: MeshData[]) => {
+        const world = createTestWorld();
+        try {
+            const material = defaultSurfaceMaterial();
+            const at = transform.identity();
+            const compound = createCompound({
+                hulls: hulls.map((hull) => ({ hull, transform: at, material })),
+                meshes: meshes.map((meshData) => ({
+                    meshData,
+                    transform: at,
+                    scale: v(1, 1, 1),
+                    materials: [material],
+                    materialCount: 1,
+                })),
+            })!;
+            const shape = createCompoundShape(
+                world,
+                createTestBody(world),
+                testShapeDef(),
+                compound,
+            )!;
+            const bytes = image(world, shape);
+            const word = (offset: number) =>
+                new DataView(bytes.buffer, bytes.byteOffset).getUint32(offset, true);
+            return [
+                hulls.map((_, i) => word(word(64) + 36 * i + 28)),
+                meshes.map((_, i) => word(word(76) + 52 * i + 40)),
+                readCompoundChildren(world, shape).map(({ geometry }) => geometry),
+            ] as const;
+        } finally {
+            destroyTestWorld(world);
+        }
+    };
+    const boxes = [makeBoxHull(1, 2, 3), makeBoxHull(1, 2, 3), makeBoxHull(1, 2, 4)];
+    const grids = [
+        createGridMesh(2, 2, 1, 0, true),
+        createGridMesh(2, 2, 1, 0, true),
+        createGridMesh(2, 2, 2, 0, true),
+    ];
+    const [hulls, meshes, geometry] = children(boxes, grids);
+    for (const offsets of [hulls, meshes]) {
+        expect(offsets[1]).toBe(offsets[0]!);
+        expect(offsets[2]).not.toBe(offsets[0]!);
+    }
+    expect(geometry).toEqual([...boxes, ...grids.map((data) => ({ data, scale: v(1, 1, 1) }))]);
 });
