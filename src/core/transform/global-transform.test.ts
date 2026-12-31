@@ -1,10 +1,14 @@
 import { expect, spyOn, test } from "bun:test";
+import { createApp } from "../../engine";
 import { component, f32 } from "../../engine/ecs/component";
 import { World } from "../../engine/ecs/world";
 import {
     claimTransformPose,
     deriveTransforms,
     GlobalTransform,
+    GlobalTransformTickEndSystem,
+    GlobalTransformTickStartSystem,
+    PrepareGlobalTransformSystem,
     releaseTransformPose,
     Transform,
     TransformPlugin,
@@ -223,4 +227,66 @@ test("required GlobalTransform is inserted when missing and remains after its re
     world.step(0);
     expect(world.has(eid, GlobalTransform)).toBe(true);
     world.dispose();
+});
+
+test("TransformPlugin boundaries bracket exact ticks and gather after every simulation system", async () => {
+    let eid = -1;
+    let start = 0;
+    const app = await createApp({
+        defaults: false,
+        plugins: [
+            TransformPlugin,
+            {
+                name: "FirstPlacementReader",
+                systems: [
+                    {
+                        group: "fixed",
+                        first: true,
+                        update: (world) => {
+                            start = world.storage(GlobalTransform).translation.x.get(eid);
+                        },
+                    },
+                ],
+            },
+        ],
+    });
+    const world = app.world;
+    try {
+        for (const system of [
+            GlobalTransformTickStartSystem,
+            GlobalTransformTickEndSystem,
+            PrepareGlobalTransformSystem,
+        ])
+            expect(world.hasSystem(system)).toBe(true);
+        eid = world.create();
+        world.add(eid, Transform);
+        const source = world.storage(Transform).translation;
+        const global = world.storage(GlobalTransform).translation;
+        world.addSystem({
+            group: "fixed",
+            last: true,
+            update: () => source.x.set(eid, 7),
+        });
+        world.addSystem({
+            group: "fixed",
+            terminal: true,
+            update: () => source.x.set(eid, source.x.get(eid) + 2),
+        });
+        source.x.set(eid, 3);
+        world.tick();
+        expect(start).toBe(3);
+        expect(global.x.get(eid)).toBe(9);
+        world.addSystem({ group: "simulation", last: true, update: () => source.x.set(eid, 11) });
+        let drawn = 0;
+        world.addSystem({
+            group: "draw",
+            update: () => {
+                drawn = global.x.get(eid);
+            },
+        });
+        world.step(0);
+        expect(drawn).toBe(11);
+    } finally {
+        app.dispose();
+    }
 });

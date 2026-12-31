@@ -4,7 +4,7 @@ import type { PhaseRenderer } from "./phases";
 import { encodeUpscaling } from "./upscaling";
 import { INITIAL_VIEW_CAPACITY, type View, Views } from "./view";
 
-export const VIEW_KEY_FLOATS = 29;
+export const VIEW_KEY_FLOATS = 30;
 
 export const renderFrameKey = {
     create: () => ({

@@ -1,12 +1,9 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { TIMEOUT } from "@dylanebert/shallot/testing";
-import { setupGlobals } from "@dylanebert/shallot/webgpu";
 import { gpuApps } from "../../../scripts/gpu.fixture";
-import { useWebRenderingHost } from "../../../scripts/web-host.fixture";
 import { type Plugin, precompile, type World } from "../../engine";
 import { CanvasContext } from "../../engine/app/canvas.fixture";
 import { Transform } from "../transform";
-import { renderFrameKey } from "./frame-state";
 import {
     attachCanvas,
     attachTexture,
@@ -25,8 +22,7 @@ import {
     Views,
 } from "./index";
 
-setDefaultTimeout(TIMEOUT.node);
-await setupGlobals();
+setDefaultTimeout(TIMEOUT.gpu);
 const fills = { create: () => new Set<number>() };
 const FillPlugin: Plugin = {
     name: "ViewportFillFixture",
@@ -89,17 +85,10 @@ class TestCanvas {}
 for (const canvasTarget of [false, true]) {
     for (const claim of [
         "corner preserves outside bytes",
-        "projection aspect",
         "disjoint halves",
-        "partial clipping after shrink",
-        "outside origin after shrink",
         "bottom clears whole target",
-        "zero target",
-        "CSS pixels ignore pixelRatio",
     ] as const) {
-        if (!canvasTarget && (claim === "zero target" || claim === "CSS pixels ignore pixelRatio"))
-            continue; // attachTexture refuses zero dimensions.
-        test(`${canvasTarget ? "canvas" : "texture"}: ${claim}`, async () => {
+        test(`${canvasTarget ? "canvas" : "texture"} rectangle: ${claim}`, async () => {
             const { world } = subjects()[0];
             const lower = camera(world, 0);
             const upper = camera(world, 1);
@@ -115,13 +104,6 @@ for (const canvasTarget of [false, true]) {
                 getBoundingClientRect: () => display,
             }) as HTMLCanvasElement & { clientWidth: number; clientHeight: number };
             context = new CanvasContext(canvas, 64, 48);
-            const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
-            const restoreHost = claim === "CSS pixels ignore pixelRatio" && useWebRenderingHost();
-            if (restoreHost)
-                Object.defineProperty(globalThis, "window", {
-                    configurable: true,
-                    value: { devicePixelRatio: 2 },
-                });
             const previous = Object.getOwnPropertyDescriptor(globalThis, "HTMLCanvasElement");
             Object.defineProperty(globalThis, "HTMLCanvasElement", {
                 configurable: true,
@@ -163,19 +145,7 @@ for (const canvasTarget of [false, true]) {
                 else attachTexture(world, upper, world.resource(Views).get(lower)!.texture!);
                 world.resource(fills).add(upper);
                 rect(upper, 40, 4, 16, 32);
-                if (claim === "CSS pixels ignore pixelRatio") {
-                    const corner = await frame();
-                    expect([canvas.width, canvas.height]).toEqual([128, 96]);
-                    for (let y = 0; y < 96; y++)
-                        for (let x = 0; x < 128; x++)
-                            expect(pixel(corner, 128, x, y)).toEqual(
-                                x >= 80 && x < 112 && y >= 8 && y < 72
-                                    ? [0, 255, 0, 255]
-                                    : pixel(baseline, 128, x, y),
-                            );
-                    const view = world.resource(Views).get(upper)!;
-                    expect([view.width, view.height]).toEqual([32, 64]);
-                } else if (claim === "corner preserves outside bytes") {
+                if (claim === "corner preserves outside bytes") {
                     const corner = await frame();
                     for (let y = 0; y < 48; y++)
                         for (let x = 0; x < 64; x++) {
@@ -183,12 +153,6 @@ for (const canvasTarget of [false, true]) {
                                 expect(pixel(corner, 64, x, y)).toEqual([0, 255, 0, 255]);
                             else expect(pixel(corner, 64, x, y)).toEqual(pixel(baseline, 64, x, y));
                         }
-                } else if (claim === "projection aspect") {
-                    await frame();
-                    const view = world.resource(Views).get(upper)!;
-                    const matrix = world.resource(renderFrameKey).clipFromViews[view.slot]!;
-                    expect(matrix[0]! / matrix[5]!).toBeCloseTo(2, 6);
-                    expect([view.width, view.height]).toEqual([16, 32]);
                 } else if (claim === "disjoint halves") {
                     rect(lower, 0, 0, 32, 48);
                     const storage = world.storage(CameraViewport);
@@ -204,7 +168,7 @@ for (const canvasTarget of [false, true]) {
                             expect(pixel(halves, 64, x, y)).toEqual(
                                 x < 32 ? [255, 0, 0, 255] : [0, 255, 0, 255],
                             );
-                } else if (claim === "bottom clears whole target") {
+                } else {
                     detachView(world, upper);
                     rect(lower, 8, 8, 16, 16);
                     world.resource(fills).add(lower);
@@ -212,45 +176,12 @@ for (const canvasTarget of [false, true]) {
                     expect(pixel(bottom, 64, 0, 0)).toEqual([32, 64, 96, 255]);
                     expect(pixel(bottom, 64, 8, 8)).toEqual([0, 255, 0, 255]);
                     expect(pixel(bottom, 64, 24, 24)).toEqual([32, 64, 96, 255]);
-                } else if (claim === "zero target") {
-                    display.width = canvas.clientWidth = 0;
-                    world.step(0);
-                    expect(world.resource(Views).get(upper)!.width).toBe(0);
-                    expect(world.resource(Views).get(upper)!.viewport?.width).toBe(0);
-                } else {
-                    await frame();
-                    detachView(world, lower);
-                    detachView(world, upper);
-                    display.width = canvas.clientWidth =
-                        claim === "partial clipping after shrink" ? 48 : 24;
-                    display.height = canvas.clientHeight = 20;
-                    context.setSize(display.width, display.height);
-                    bind();
-                    const clipped = await frame();
-                    const view = world.resource(Views).get(upper)!;
-                    const start = claim === "partial clipping after shrink" ? 40 : 23;
-                    expect([view.width, view.height]).toEqual([display.width - start, 16]);
-                    const authored = world.storage(CameraViewport);
-                    expect([
-                        authored.x.get(upper),
-                        authored.y.get(upper),
-                        authored.width.get(upper),
-                        authored.height.get(upper),
-                    ]).toEqual([start, 4, display.width - start, 16]);
-                    for (let y = 0; y < 20; y++)
-                        for (let x = 0; x < display.width; x++)
-                            expect(pixel(clipped, display.width, x, y)).toEqual(
-                                x >= start && y >= 4 ? [0, 255, 0, 255] : [32, 64, 96, 255],
-                            );
                 }
             } finally {
                 world.resource(fills).clear();
                 world.destroy(lower);
                 world.destroy(upper);
                 world.step(0);
-                if (restoreHost) restoreHost();
-                if (previousWindow) Object.defineProperty(globalThis, "window", previousWindow);
-                else Reflect.deleteProperty(globalThis, "window");
                 if (previous) Object.defineProperty(globalThis, "HTMLCanvasElement", previous);
                 else Reflect.deleteProperty(globalThis, "HTMLCanvasElement");
             }

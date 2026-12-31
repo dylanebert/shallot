@@ -286,6 +286,8 @@ function slotInputsChanged(
     _renderFrame.viewKeyNext[28] = world.has(eid, ShadowFilteringMethod)
         ? world.storage(ShadowFilteringMethod).method.get(eid)
         : ShadowFilteringMethodMode.Gaussian;
+    // A rectangle can change shape and still round to the same render size.
+    _renderFrame.viewKeyNext[29] = view.aspect;
     const at = slot * VIEW_KEY_FLOATS;
     let changed = _renderFrame.slotViews[slot] !== view;
     for (let i = 0; i < VIEW_KEY_FLOATS; i++) {

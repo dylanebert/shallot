@@ -29,19 +29,25 @@ function labeledCaptureError(error: unknown): Error {
     return new Error(`${FRAME_CAPTURE_LABEL}: ${reason.message}`, { cause: reason });
 }
 
-function watchFrameCaptureDevice(view: View, device: GPUDevice): void {
+function watchFrameCaptureDevice(canvas: HTMLCanvasElement, view: View, device: GPUDevice): void {
     if (view.frameCaptureLossWatched) return;
     view.frameCaptureLossWatched = true;
-    const viewRef = new WeakRef(view);
+    const canvasRef = new WeakRef(canvas);
+    // Queued captures pass to another camera of the canvas when this view detaches.
+    const boundView = (): View | undefined => {
+        const live = canvasRef.deref();
+        const binding = live && canvasFrameBinding(live);
+        return binding?.device === device ? binding.view : undefined;
+    };
     void observedDeviceError(device)?.then(() => {
-        const liveView = viewRef.deref();
+        const liveView = boundView();
         if (!liveView) return;
         const error = deviceFailure(device)!;
         for (const capture of liveView.frameCaptures ?? []) capture.reject(error);
         liveView.frameCaptures = undefined;
     });
     void device.lost.then((info) => {
-        const liveView = viewRef.deref();
+        const liveView = boundView();
         if (!liveView) return;
         const error = (liveView.frameCaptureLost ??=
             deviceFailure(device) ??
@@ -180,7 +186,7 @@ export async function captureFrame(canvas: HTMLCanvasElement): Promise<Capture> 
                     resolve,
                     reject: (error) => reject(labeledCaptureError(error)),
                 });
-                watchFrameCaptureDevice(binding.view, binding.device);
+                watchFrameCaptureDevice(canvas, binding.view, binding.device);
             });
             await buffer.mapAsync(GPUMapMode.READ);
             const failure = deviceFailure(binding.device);

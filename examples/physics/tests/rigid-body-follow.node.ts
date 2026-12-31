@@ -6,6 +6,7 @@ import {
     pressButton,
     pressKey,
     qRotate,
+    readRenderGlobalTransform,
     releaseKey,
     Time,
     Transform,
@@ -37,6 +38,7 @@ test("Rigid Body keeps all six keys live and follows its character without T or 
         world.step(Time.FIXED_DT);
         expect(controlValues("rigidBody")).toEqual({});
         const start = { ...state.character.position };
+        const drawn = new Float32Array(12);
         pressButton(world, "right");
         for (const key of ["W", "A", "S", "D", "Space", "Shift"] as const) {
             const code = key === "Shift" ? "ShiftLeft" : key === "Space" ? "Space" : `Key${key}`;
@@ -48,8 +50,8 @@ test("Rigid Body keeps all six keys live and follows its character without T or 
                 const pose = world.get(camera, GlobalTransform)!;
                 const forward = qRotate(...pose.rotation, 0, 0, -1);
                 const target = pose.translation.map((value, axis) => value + 6 * forward[axis]!);
-                const actor = world.get(state.character.body, GlobalTransform)!.translation;
-                for (const [axis, value] of actor.entries())
+                readRenderGlobalTransform(world, state.character.body, drawn);
+                for (const [axis, value] of drawn.subarray(0, 3).entries())
                     expect(target[axis]).toBeCloseTo(value, 4);
             }
             releaseKey(world, code);

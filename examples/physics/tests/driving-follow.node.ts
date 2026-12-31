@@ -6,6 +6,7 @@ import {
     pressButton,
     pressKey,
     qRotate,
+    readRenderGlobalTransform,
     releaseKey,
     Time,
     Transform,
@@ -37,6 +38,7 @@ test("Driving's camera target follows its chassis while WASD is live without a G
         world.step(Time.FIXED_DT);
         const chassis = world.resource(DrivingState).chassis;
         const start = world.get(chassis, GlobalTransform)!.translation;
+        const drawn = new Float32Array(12);
         pressButton(world, "right");
         for (const key of ["W", "A", "S", "D"] as const) {
             pressKey(world, `Key${key}`);
@@ -47,8 +49,8 @@ test("Driving's camera target follows its chassis while WASD is live without a G
                 const pose = world.get(camera, GlobalTransform)!;
                 const forward = qRotate(...pose.rotation, 0, 0, -1);
                 const target = pose.translation.map((value, i) => value + 12 * forward[i]!);
-                const position = world.get(chassis, GlobalTransform)!.translation;
-                for (const [i, value] of position.entries())
+                readRenderGlobalTransform(world, chassis, drawn);
+                for (const [i, value] of drawn.subarray(0, 3).entries())
                     expect(target[i]).toBeCloseTo(value, 4);
             }
             releaseKey(world, `Key${key}`);

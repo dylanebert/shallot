@@ -24,7 +24,7 @@ import {
     methods,
 } from "./tonemapping-bevy.fixture";
 
-setDefaultTimeout(TIMEOUT.node);
+setDefaultTimeout(TIMEOUT.gpu);
 const subjects = gpuApps(import.meta.path, [
     {
         defaults: false,

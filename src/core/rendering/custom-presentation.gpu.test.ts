@@ -17,7 +17,7 @@ import {
 } from "./index";
 import { tonemappingStateKey } from "./tonemapping-state";
 
-setDefaultTimeout(TIMEOUT.node);
+setDefaultTimeout(TIMEOUT.gpu);
 
 import { setupGlobals } from "@dylanebert/shallot/webgpu";
 
@@ -59,7 +59,7 @@ function pixels(bytes: Uint8ClampedArray, color: number[]) {
 }
 
 test("a replacement presents one view while core presents another without steady bind groups", async () => {
-    const app = await createApp({ plugins: [Replacement] });
+    const app = await createApp({ defaults: false, plugins: [Replacement] });
     const { world } = app;
     const device = world.gpu.device;
     console.log("custom presentation adapter:", world.gpu.adapter);

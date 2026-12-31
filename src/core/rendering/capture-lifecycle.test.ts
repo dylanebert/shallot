@@ -1,13 +1,10 @@
-import { expect, setDefaultTimeout, test } from "bun:test";
-import { TIMEOUT } from "@dylanebert/shallot/testing";
+import { expect, jest, test } from "bun:test";
 import { expectError } from "../../../scripts/test-console";
 import { World } from "../../engine";
 import { observeDevice, type WorldGpu } from "../../engine/runtime";
 import { captureFrame } from "./capture";
 import { RenderContext } from "./render";
 import { attachCanvas, detachView } from "./view";
-
-setDefaultTimeout(TIMEOUT.node);
 
 function deferred<T>() {
     let resolve!: (value: T) => void;
@@ -157,10 +154,38 @@ test("a pending canvas frame capture rejects on GPU device loss with its label",
     }
 });
 
+test("a capture handed to another camera of its canvas still rejects on device loss", async () => {
+    const canvas = testCanvas();
+    const restore = installCanvasGlobals(canvas);
+    const fixture = testWorld();
+    try {
+        const first = bindCanvas(fixture.world, canvas);
+        bindCanvas(fixture.world, canvas);
+        const pending = captureFrame(canvas).then(
+            () => "resolved",
+            (error: Error) => error.message,
+        );
+        detachView(fixture.world, first);
+        fixture.lost.resolve({
+            message: "mock device loss",
+            reason: "unknown",
+        } as GPUDeviceLostInfo);
+        const unsettled = new Promise((resolve) => setImmediate(resolve, "still pending"));
+        expect(await Promise.race([pending, unsettled])).toBe(
+            "canvas frame capture: GPU device lost: mock device loss",
+        );
+    } finally {
+        fixture.world.dispose();
+        restore();
+    }
+});
+
 test("a pending canvas capture names the first validation error when loss follows before classification", async () => {
     const canvas = testCanvas();
     const restore = installCanvasGlobals(canvas);
     const fixture = testWorld();
+    // The device's verdict comes 250 ms after its first failure.
+    jest.useFakeTimers();
     const observed = observeDevice(fixture.device);
     try {
         bindCanvas(fixture.world, canvas);
@@ -179,6 +204,8 @@ test("a pending canvas capture names the first validation error when loss follow
         expect((failure as Error).message).toBe("canvas frame capture: FIRST validation");
         expect(fixture.buffers[0]!.destroyed).toBe(true);
     } finally {
+        jest.advanceTimersByTime(300);
+        jest.useRealTimers();
         await observed.error;
         fixture.world.dispose();
         restore();

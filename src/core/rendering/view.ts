@@ -114,7 +114,7 @@ export interface View {
     canvasTextureReused?: boolean;
     /** External captures copied by EndFrameSystem into the same submission as the presenting pass. */
     frameCaptures?: CanvasFrameCaptureRequest[];
-    /** A weak device-loss watcher serves this view's captures without retaining detached canvases. */
+    /** A weak device-loss watcher serves the canvas's captures without retaining it once detached. */
     frameCaptureLossWatched?: boolean;
     /** Device loss is permanent for this view; later capture requests fail immediately. */
     frameCaptureLost?: Error;
@@ -453,8 +453,8 @@ export function acquireCanvasTexture(world: World, view: View): GPUTexture | und
                 `Canvas surface ${view.canvas!.id || `viewport ${view.viewportIndex}`} failed after ${SURFACE_RECONFIGURES} reconfigures: ${state.error?.message ?? "backing dimensions outside device limits"}`,
             );
         const inputs = _sizeInputs.get(view);
-        canvas.width = Math.max(1, Math.min(limit, inputs?.[6] ?? view.width));
-        canvas.height = Math.max(1, Math.min(limit, inputs?.[7] ?? view.height));
+        canvas.width = Math.max(1, Math.min(limit, inputs?.[5] ?? view.width));
+        canvas.height = Math.max(1, Math.min(limit, inputs?.[6] ?? view.height));
         context.configure(context.getConfiguration()!);
         state.reconfigures++;
         state.error = null;
@@ -543,9 +543,14 @@ function sizeTarget(world: World, eid: number, view: View): void {
         dpr !== view.sampledDpr
     ) {
         const rect = canvas.getBoundingClientRect();
-        view.sampledClientWidth = clientWidth;
-        view.sampledClientHeight = clientHeight;
-        view.sampledDpr = dpr;
+        // The sample belongs to the canvas: one an inactive camera kept could match a later size
+        // that the canvas's row does not hold.
+        for (const other of world.resource(Views).values()) {
+            if (other.canvas !== canvas) continue;
+            other.sampledClientWidth = clientWidth;
+            other.sampledClientHeight = clientHeight;
+            other.sampledDpr = dpr;
+        }
         resizeViewport(world, view.viewportIndex, rect.width, rect.height, dpr);
     }
     const viewport = world.resource(Viewports).get(view.viewportIndex);
@@ -580,15 +585,16 @@ function sizeTarget(world: World, eid: number, view: View): void {
         inputs[2] === view.clientWidth &&
         inputs[3] === view.clientHeight &&
         inputs[4] === ratio &&
-        inputs[5] === (bottom ? 1 : 0)
+        // Another camera may have sized the canvas since this one was last its bottom.
+        (!bottom || (canvas.width === inputs[5] && canvas.height === inputs[6]))
     ) {
         // Integers: V8 boxes a float-typed width or height each time a per-frame call receives it.
-        view.width = inputs[6]! | 0;
-        view.height = inputs[7]! | 0;
+        view.width = inputs[5]! | 0;
+        view.height = inputs[6]! | 0;
         return;
     }
     if (!inputs) {
-        inputs = new Float64Array(8);
+        inputs = new Float64Array(7);
         _sizeInputs.set(view, inputs);
     }
     inputs[0] = resW;
@@ -596,11 +602,10 @@ function sizeTarget(world: World, eid: number, view: View): void {
     inputs[2] = view.clientWidth;
     inputs[3] = view.clientHeight;
     inputs[4] = ratio;
-    inputs[5] = bottom ? 1 : 0;
     const { w, h, pixelated } = backingSize(resW, resH, view.clientWidth, view.clientHeight, ratio);
-    inputs[6] = w;
+    inputs[5] = w;
     view.width = w | 0;
-    inputs[7] = h;
+    inputs[6] = h;
     view.height = h | 0;
     if (!bottom) return;
     const ir = pixelated ? "pixelated" : "auto";
@@ -629,16 +634,21 @@ function sizeCameraViewport(world: World, eid: number, view: View): void {
     const rect = (view.viewport ??= { x: 0, y: 0, width: 0, height: 0 });
     const targetWidth = view.texture?.width ?? view.canvas!.width;
     const targetHeight = view.texture?.height ?? view.canvas!.height;
-    const x = width > 0 ? _cameraRect.x / width : 0;
-    const y = height > 0 ? _cameraRect.y / height : 0;
-    const w = width > 0 ? _cameraRect.width / width : 0;
-    const h = height > 0 ? _cameraRect.height / height : 0;
-    rect.x = Math.floor(x * targetWidth);
-    rect.y = Math.floor(y * targetHeight);
-    rect.width = Math.floor((x + w) * targetWidth) - rect.x;
-    rect.height = Math.floor((y + h) * targetHeight) - rect.y;
-    view.width = w > 0 ? Math.max(1, Math.floor(view.width * w)) : 0;
-    view.height = h > 0 ? Math.max(1, Math.floor(view.height * h)) : 0;
+    // Multiplied before divided: a fraction of the target first would round some whole pixels down by one.
+    const right = _cameraRect.x + _cameraRect.width;
+    const bottom = _cameraRect.y + _cameraRect.height;
+    rect.x = width > 0 ? Math.floor((_cameraRect.x * targetWidth) / width) : 0;
+    rect.y = height > 0 ? Math.floor((_cameraRect.y * targetHeight) / height) : 0;
+    rect.width = width > 0 ? Math.floor((right * targetWidth) / width) - rect.x : 0;
+    rect.height = height > 0 ? Math.floor((bottom * targetHeight) / height) - rect.y : 0;
+    view.width =
+        _cameraRect.width > 0
+            ? Math.max(1, Math.floor((view.width * _cameraRect.width) / width))
+            : 0;
+    view.height =
+        _cameraRect.height > 0
+            ? Math.max(1, Math.floor((view.height * _cameraRect.height) / height))
+            : 0;
     view.aspect = _cameraRect.height > 0 ? _cameraRect.width / _cameraRect.height : 1;
 }
 

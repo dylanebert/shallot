@@ -228,8 +228,10 @@ export const GlobalTransformHistoryStartSystem: System = {
         const runtime = world.resource(GlobalTransformHistory);
         discardJumpedHistory(world, runtime);
         captureCpuHistory(world, runtime, true);
+        world.resource(TransformRuntime).discontinuities.fill(0);
         if (!runtime.enabled) return;
-        if (runtime.tickCount && runtime.ranges[3])
+        // A dropped draw leaves its frame's rows here, with or without a tick.
+        if (runtime.ranges[3])
             runtime.current!.markRange(
                 runtime.ranges[2] / runtime.current!.rowBytes,
                 runtime.ranges[3] / runtime.current!.rowBytes,
@@ -239,7 +241,6 @@ export const GlobalTransformHistoryStartSystem: System = {
         runtime.ranges[2] = runtime.ranges[3] = 0;
         if (runtime.historyDiscarded) runtime.historyNeedsPromotion = true;
         runtime.historyDiscarded = false;
-        world.resource(TransformRuntime).discontinuities.fill(0);
         runtime.historyDiscontinuitiesOnSubmit.fill(0);
     },
 };

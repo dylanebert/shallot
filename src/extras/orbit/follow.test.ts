@@ -225,8 +225,11 @@ test("a fixed target advances its follow camera 0.05 every 120 Hz frame, not alt
             expect(positions[i]! - positions[i - 1]!).toBeCloseTo(0.05, 6);
         w.storage(Transform).translation.x.set(target, 20);
         resetInterpolation(w, target);
+        // The cut ends with the next tick, whose motion is drawn as any other's.
         w.step(Time.FIXED_DT);
-        expect(w.get(camera, Transform)!.translation[0]).toBeCloseTo(20.1, 5);
+        expect(w.get(camera, Transform)!.translation[0]).toBeCloseTo(20, 5);
+        w.step(Time.FIXED_DT / 2);
+        expect(w.get(camera, Transform)!.translation[0]).toBeCloseTo(20.05, 5);
     } finally {
         app.dispose();
     }

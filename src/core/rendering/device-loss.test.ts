@@ -1,11 +1,8 @@
-import { expect, setDefaultTimeout, test } from "bun:test";
-import { TIMEOUT } from "@dylanebert/shallot/testing";
+import { afterEach, beforeEach, expect, jest, test } from "bun:test";
 import { expectError } from "../../../scripts/test-console";
 import type { World } from "../../engine";
 import { deviceRejected, retire } from "../../engine/runtime";
 import { acquireCanvasTexture, type View } from "./view";
-
-setDefaultTimeout(TIMEOUT.node);
 
 const dropped = () => new DOMException("Instance dropped in popErrorScope", "OperationError");
 
@@ -36,35 +33,45 @@ function acquire(device: GPUDevice): void {
     expect(acquireCanvasTexture(world, view as unknown as View)).toBe(texture);
 }
 
-// Bun fails a test on an unhandled rejection, so each waits past the 250 ms a loss may trail.
-for (const order of ["before", "after"] as const) {
-    test(`a canvas acquisition rejected ${order} its device's loss is not unhandled`, async () => {
-        expectError(/GpuDeviceLostError.*driver hung/);
-        const { device, lose } = rejectingDevice();
-        if (order === "after") lose();
-        acquire(device);
-        if (order === "before") setTimeout(lose, 5);
-        await Bun.sleep(300);
-    });
+beforeEach(() => {
+    jest.useFakeTimers();
+});
+afterEach(() => {
+    jest.useRealTimers();
+});
 
-    test(`a buffer retirement rejected ${order} its device's loss is not unhandled`, async () => {
-        expectError(/GpuDeviceLostError.*driver hung/);
-        const { device, lose } = rejectingDevice();
-        if (order === "after") lose();
-        retire(device, { destroy() {} });
-        if (order === "before") setTimeout(lose, 5);
-        await Bun.sleep(300);
-    });
+/** Passes the 250 ms a loss may trail. Bun fails a test on a rejection left unhandled at a turn's end. */
+async function settle(): Promise<void> {
+    for (let i = 0; i < 2; i++) {
+        await new Promise((resolve) => setImmediate(resolve));
+        jest.advanceTimersByTime(300);
+    }
+    await new Promise((resolve) => setImmediate(resolve));
 }
+
+for (const order of ["before", "after"] as const)
+    for (const [name, owe] of [
+        ["canvas acquisition", acquire],
+        ["buffer retirement", (device: GPUDevice) => retire(device, { destroy() {} })],
+    ] as const)
+        test(`a ${name} rejected ${order} its device's loss is not unhandled`, async () => {
+            expectError(/GpuDeviceLostError.*driver hung/);
+            const { device, lose } = rejectingDevice();
+            if (order === "after") lose();
+            owe(device);
+            if (order === "before") setTimeout(lose, 5);
+            await settle();
+        });
 
 test("a rejection on a device that is not lost keeps its reason", async () => {
     const { device } = rejectingDevice();
     const reason = dropped();
-    const surfaced = await deviceRejected(device)(reason).then(
+    const surfaced = deviceRejected(device)(reason).then(
         () => undefined,
         (error: unknown) => error,
     );
-    expect(surfaced).toBe(reason);
+    await settle();
+    expect(await surfaced).toBe(reason);
 });
 
 test("a retired buffer is destroyed once submitted work completes", async () => {
