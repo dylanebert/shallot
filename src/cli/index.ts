@@ -202,8 +202,8 @@ ${desktopStatus}
     (https://rustup.rs) and, per target:
       mac       macOS host with Xcode command line tools
       linux     Linux host; --portable only (WebKitGTK does not enable WebGPU by default), with libx11-dev
-      windows   cargo-xwin to cross-compile; --portable needs a Windows host with Visual Studio,
-                its C++ workload and ATL
+      windows   Windows host with Visual Studio and its C++ workload, plus ATL for --portable;
+                without --portable, another host cross-compiles with cargo-xwin and mingw-w64's windres
     Portable builds download CEF on first build, or use CEF_PATH when set.
 `,
     preview: `
