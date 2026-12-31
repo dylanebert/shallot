@@ -72,6 +72,7 @@ import {
     type FieldCandidates,
     markFieldCandidate,
     requeueFieldCandidate,
+    sortFieldCandidates,
 } from "./field-candidates";
 import {
     captureGeometryBuilds,
@@ -603,8 +604,11 @@ function seedGlobalTransform(world: World, eid: number, state: WorldState, body:
 }
 
 function forget(world: World, runtime: PhysicsRuntime, eid: number): void {
-    releaseTransformPose(world, eid);
-    if (world.has(eid, Sleeping)) world.remove(eid, Sleeping);
+    // A shape attached elsewhere keeps the placement and marker of the body it is attached to.
+    if (!runtime.attachedShapes.has(eid)) {
+        releaseTransformPose(world, eid);
+        publishSleepMarker(world, eid, false);
+    }
     const dependencies = runtime.shapeDependencies;
     for (
         let shapeEid = dependencies.first(eid);
@@ -637,9 +641,9 @@ function forget(world: World, runtime: PhysicsRuntime, eid: number): void {
 }
 
 function clearBodies(world: World, runtime: PhysicsRuntime): void {
-    for (const eid of runtime.attachedShapes.keys()) releaseAttachedShape(world, runtime, eid);
     for (const eid of runtime.bodies.keys()) releaseTransformPose(world, eid);
     runtime.bodies.clear();
+    for (const eid of runtime.attachedShapes.keys()) releaseAttachedShape(world, runtime, eid);
     runtime.shapes.clear();
     runtime.shapeBodies.clear();
     if (runtime.physicsWorld) clearShapeEntities(runtime.physicsWorld.shapeEntities);
@@ -2000,7 +2004,13 @@ function restoreBindings(
     order.entries = b.creationOrder.slice();
     order.count = order.entries.length;
     const state = physicsWorld;
-    for (const eid of runtime.attachedShapes.keys()) releaseAttachedShape(world, runtime, eid);
+    // The restored ECS already holds the image's markers, and these eids may name other entities in it.
+    for (const eid of runtime.attachedShapes.keys()) {
+        releaseTransformPose(world, eid);
+        resetInterpolation(world, eid);
+    }
+    runtime.attachedShapes.clear();
+    runtime.sleepingAttachments.clear();
     for (const eid of runtime.bodies.keys()) releaseTransformPose(world, eid);
     runtime.bodies.clear();
     runtime.shapes.clear();
@@ -2027,10 +2037,20 @@ function restoreBindings(
             generation: b.shapes[i + 2],
         };
         runtime.shapes.set(eid, shape);
-        runtime.shapeBodies.set(eid, b.shapes[i + 3]);
-        if (eid !== b.shapes[i + 3]) bindAttachedShape(world, runtime, eid, b.shapes[i + 3]);
-        runtime.shapeStamps.set(eid, b.shapes[i + 4] as EntityRef);
-        rememberShapeEntity(world, runtime, shape, eid, b.shapes[i + 3]);
+        const body = b.shapes[i + 3];
+        runtime.shapeBodies.set(eid, body);
+        const stamp = b.shapes[i + 4] as EntityRef;
+        // The image may hold a shape whose entity, or its body's, was destroyed or reused before the next sync.
+        if (eid !== body && world.resolve(stamp) === eid)
+            recordAttachedShape(world, runtime, eid, body);
+        runtime.shapeStamps.set(eid, stamp);
+        bindShapeEntity(
+            state.shapeEntities,
+            shape.index1 - 1,
+            shape.generation,
+            stamp,
+            runtime.bodies.get(body)!.stamp,
+        );
     }
     runtime.shapeRemovalMass.clear();
     for (const [eid, updateMass] of b.shapeRemovalMass)
@@ -2170,9 +2190,7 @@ function syncWorldDefinition(state: WorldState, definition: PhysicsWorldDefiniti
 
 function capturePhysics(world: World): PhysicsSnapshot {
     const runtime = runtimeFor(world);
-    captureFieldCandidate(world, runtime.bodyCandidates, bodyBinding(world));
-    captureFieldCandidate(world, runtime.shapeCandidates, shapeBinding(world));
-    captureFieldCandidates(world, runtime.constraints.candidates, jointBindings(world));
+    collectFieldCandidates(world);
     return snapshotWorld(warmWorld(runtime), captureBindings(world, runtime));
 }
 function recoverPhysics(world: World, saved: PhysicsSnapshot): void {
@@ -2504,6 +2522,7 @@ function capturePoseCandidates(world: World, runtime: PhysicsRuntime): void {
 function applyTransformPoses(world: World, runtime: PhysicsRuntime): void {
     capturePoseCandidates(world, runtime);
     const candidates = runtime.poseCandidates;
+    sortFieldCandidates(candidates);
     const state = runtime.physicsWorld;
     if (state) {
         const positions = world.fieldStorage(Transform, "translation").dirty;
@@ -2605,15 +2624,19 @@ function solvePhysics(world: World, timeStep: number, subStepCount: number): voi
     publishAttachedShapes(world);
 }
 
-function publishBodySleeping(world: World, runtime: PhysicsRuntime, eid: number): void {
+function bodySleeping(world: World, runtime: PhysicsRuntime, eid: number): boolean {
     const body = boundBody(world, runtime, eid);
     const state = runtime.physicsWorld;
-    if (!body || !state) return;
-    const sleeping = bodyField(state, body.index1 - 1, BodyField.setIndex) >= SetType.FirstSleeping;
-    if (sleeping === world.has(eid, Sleeping)) return;
-    publishSleepMarker(world, eid, sleeping);
-    for (const shape of runtime.sleepingAttachments.get(eid) ?? [])
-        publishSleepMarker(world, shape, sleeping);
+    if (!body || !state) return false;
+    return bodyField(state, body.index1 - 1, BodyField.setIndex) >= SetType.FirstSleeping;
+}
+
+function publishBodySleeping(world: World, runtime: PhysicsRuntime, eid: number): void {
+    const sleeping = bodySleeping(world, runtime, eid);
+    // A shape attached elsewhere shows the body it is attached to, not its own.
+    if (!runtime.attachedShapes.has(eid)) publishSleepMarker(world, eid, sleeping);
+    const shapes = runtime.sleepingAttachments.get(eid);
+    if (shapes) for (const shape of shapes) publishSleepMarker(world, shape, sleeping);
 }
 
 function publishSleeping(world: World, runtime: PhysicsRuntime): void {
@@ -2636,12 +2659,22 @@ function publishSleepMarker(world: World, eid: number, sleeping: boolean): void 
 function bindAttachedShape(world: World, runtime: PhysicsRuntime, eid: number, body: number): void {
     if (runtime.attachedShapes.get(eid) === body) return;
     releaseAttachedShape(world, runtime, eid);
+    publishSleepMarker(world, eid, bodySleeping(world, runtime, body));
+    if (!world.has(eid, GlobalTransform)) world.add(eid, GlobalTransform);
+    recordAttachedShape(world, runtime, eid, body);
+}
+
+/** Records an attachment whose published components are already in place. */
+function recordAttachedShape(
+    world: World,
+    runtime: PhysicsRuntime,
+    eid: number,
+    body: number,
+): void {
     runtime.attachedShapes.set(eid, body);
     let shapes = runtime.sleepingAttachments.get(body);
     if (!shapes) runtime.sleepingAttachments.set(body, (shapes = new Set()));
     shapes.add(eid);
-    publishSleepMarker(world, eid, world.has(body, Sleeping));
-    if (!world.has(eid, GlobalTransform)) world.add(eid, GlobalTransform);
     claimTransformPose(world, eid, { scale: true });
     resetInterpolation(world, eid);
 }
@@ -2653,9 +2686,13 @@ function releaseAttachedShape(world: World, runtime: PhysicsRuntime, eid: number
     const shapes = runtime.sleepingAttachments.get(body)!;
     shapes.delete(eid);
     if (!shapes.size) runtime.sleepingAttachments.delete(body);
-    if (world.exists(eid)) publishSleepMarker(world, eid, false);
+    if (world.exists(eid)) publishSleepMarker(world, eid, bodySleeping(world, runtime, eid));
     releaseTransformPose(world, eid);
-    if (runtime.bodies.has(eid)) claimTransformPose(world, eid);
+    const own = boundBody(world, runtime, eid);
+    if (own && runtime.physicsWorld) {
+        claimTransformPose(world, eid);
+        seedGlobalTransform(world, eid, runtime.physicsWorld, own);
+    }
     resetInterpolation(world, eid);
 }
 
@@ -2669,8 +2706,8 @@ function copyAttachedField(
     field: ComponentStorage<typeof GlobalTransform>["translation"],
     eid: number,
     body: number,
+    column = field.column,
 ): void {
-    const column = field.column;
     const source = body * 4;
     field.set(eid, column[source], column[source + 1], column[source + 2], column[source + 3]);
 }
@@ -2679,7 +2716,8 @@ function publishAttachedShape(this: World, body: number, eid: number): void {
     const global = this.storage(GlobalTransform);
     copyAttachedField(global.translation, eid, body);
     copyAttachedField(global.rotation, eid, body);
-    copyAttachedField(global.scale, eid, body);
+    // A body bound this tick may not have its own scale derived yet.
+    copyAttachedField(global.scale, eid, body, this.storage(Transform).scale.column);
     copyAttachedField(global.linearVelocity, eid, body);
     const discontinuities = this.resource(TransformRuntime).discontinuities;
     if (discontinuities[body >>> 5] & (1 << (body & 31))) resetInterpolation(this, eid);
@@ -2860,12 +2898,11 @@ function captureScaleCandidates(world: World, runtime: PhysicsRuntime): void {
     }
 }
 
-function syncShapes(world: World, runtime: PhysicsRuntime, checkScale = true): void {
+function syncShapes(world: World, runtime: PhysicsRuntime): void {
     const state = runtime.physicsWorld;
     if (!state) return;
     const candidates = runtime.shapeCandidates;
     const binding = shapeBinding(world);
-    if (checkScale) captureScaleCandidates(world, runtime);
     const count = candidates.count;
     let pending = 0;
     for (let i = 0; i < count; i++) {
@@ -2966,6 +3003,8 @@ function syncShapes(world: World, runtime: PhysicsRuntime, checkScale = true): v
                 runtime.shapeStamps.set(eid, runtime.shapeStamps.get(eid) || world.ref(eid));
                 runtime.warnedShapes.delete(eid);
             } catch (error) {
+                // A refused replacement leaves nothing attached to inherit from.
+                releaseAttachedShape(world, runtime, eid);
                 warnShape(runtime, eid, error);
                 candidates.eids[pending] = eid;
                 candidates.positions[eid] = ++pending;
@@ -3020,7 +3059,7 @@ function realizeMemberships(world: World, runtime: PhysicsRuntime): void {
             markFieldCandidate(candidates, eid);
             runtime.shapeCandidates = scratch;
             markFieldCandidate(scratch, eid);
-            syncShapes(world, runtime, false);
+            syncShapes(world, runtime);
             // A pending shape stays queued to retry; an attached one was created from every current field.
             const pending = scratch.count !== 0;
             clearFieldCandidates(scratch);
@@ -3050,10 +3089,11 @@ export const SyncPhysicsSystem: System = {
         const physicsWorld = runtime.physicsWorld;
         if (!physicsWorld) return;
         runtime.counters.shapesVisited = 0;
-        captureFieldCandidate(world, runtime.bodyCandidates, bodyBinding(world));
-        captureFieldCandidate(world, runtime.shapeCandidates, shapeBinding(world));
         // Latch poses before creation, so a body created from its Transform is not compared at the step.
-        capturePoseCandidates(world, runtime);
+        collectFieldCandidates(world);
+        sortFieldCandidates(runtime.bodyCandidates);
+        sortFieldCandidates(runtime.shapeCandidates);
+        for (const candidates of runtime.constraints.candidates) sortFieldCandidates(candidates);
         realizeMemberships(world, runtime);
         let ended = false;
         if (runtime.full) {
@@ -3162,12 +3202,16 @@ export const StandardPhysicsPlugin: Plugin = {
             runtime.observing = true;
             world.onDispose(
                 world.observeMembership(Body, (eid, present) => {
-                    if (!present) releaseTransformPose(world, eid);
+                    if (!present && !runtime.attachedShapes.has(eid))
+                        releaseTransformPose(world, eid);
                     markChanged(runtime, eid);
                 }),
             );
             world.onDispose(
                 world.observeMembership(ShapeComponent, (eid, present) => {
+                    // Before the next sync: a reused eid is placed by its own Transform at once.
+                    if (!present && runtime.attachedShapes.has(eid))
+                        releaseTransformPose(world, eid);
                     if (!present && runtime.shapes.has(eid))
                         runtime.shapeRemovalMass.set(
                             eid,

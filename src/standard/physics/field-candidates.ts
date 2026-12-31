@@ -88,6 +88,7 @@ export function requeueFieldCandidate(candidates: FieldCandidates, eid: number):
     }
 }
 
+/** Queues each entity a field marked since the last capture, in eid order whichever field it was. */
 export function captureFieldCandidate(
     world: World,
     candidates: FieldCandidates,
@@ -96,21 +97,50 @@ export function captureFieldCandidate(
     const words = (world.entityHighWater + 31) >>> 5;
     const since = candidates.lastRun;
     candidates.lastRun = world.incrementChangeTick();
-    for (let fieldIndex = 0; fieldIndex < binding.dirty.length; fieldIndex++) {
-        const field = binding.dirty[fieldIndex];
-        if (field.changeTick <= since) continue;
-        const dirty = field.dirty;
-        const ticks = field.changeTicks;
-        for (let word = 0; word < Math.min(dirty.length, words); word++) {
-            if (ticks[word] <= since) continue;
-            let bits = dirty[word];
-            while (bits !== 0) {
-                const low = bits & -bits;
-                bits ^= low;
-                const eid = (word << 5) | (31 - Math.clz32(low));
-                markFieldCandidate(candidates, eid, fieldIndex);
-            }
+    const fields = binding.dirty;
+    let changed = false;
+    for (let i = 0; i < fields.length; i++) changed ||= fields[i].changeTick > since;
+    if (!changed) return;
+    for (let word = 0; word < words; word++) {
+        let bits = 0;
+        for (let i = 0; i < fields.length; i++) bits |= markedSince(fields[i], word, since);
+        while (bits !== 0) {
+            const low = bits & -bits;
+            bits ^= low;
+            const eid = (word << 5) | (31 - Math.clz32(low));
+            for (let i = 0; i < fields.length; i++)
+                if ((markedSince(fields[i], word, since) & low) !== 0)
+                    markFieldCandidate(candidates, eid, i);
         }
+    }
+}
+
+function markedSince(
+    field: FieldCandidateBinding["dirty"][number],
+    word: number,
+    since: number,
+): number {
+    return field.changeTicks[word] > since ? field.dirty[word] : 0;
+}
+
+/** Puts the queue in eid order, dropping tombstones. A restore marks every field again, so which capture
+ * queued an entity differs between a World and its replay; its eid does not. */
+export function sortFieldCandidates(candidates: FieldCandidates): void {
+    let last = 0;
+    for (let i = 0; i < candidates.count; i++) {
+        if (candidates.eids[i] > last) {
+            last = candidates.eids[i];
+            continue;
+        }
+        const live = candidates.eids.slice(0, candidates.count).filter((eid) => eid !== 0);
+        live.sort((a, b) => a - b);
+        for (let at = 0; at < live.length; at++) {
+            candidates.eids[at] = live[at];
+            candidates.positions[live[at]] = at + 1;
+        }
+        candidates.count = live.length;
+        candidates.tombstones = 0;
+        return;
     }
 }
 

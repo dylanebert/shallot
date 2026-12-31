@@ -168,6 +168,9 @@ function invalidJointField(state: WorldState, def: JointDef): string | null {
     const c = def.config;
     if (!validFrame(state, c.localFrameA)) return "localFrameA";
     if (!validFrame(state, c.localFrameB)) return "localFrameB";
+    if (def.a === def.b) return "b";
+    for (const name of ["forceThreshold", "torqueThreshold"] as const)
+        if (!Number.isFinite(c[name]) || !(c[name]! >= 0)) return name;
     switch (def.kind) {
         case "Mover":
             if (!validVector(c.linearVelocity!)) return "linearVelocity";
@@ -781,8 +784,10 @@ function applyLocalFrame(
         !differs(qy, readJointFloat(state, id, offset + 4)) &&
         !differs(qz, readJointFloat(state, id, offset + 5)) &&
         !differs(qw, readJointFloat(state, id, offset + 6))
-    )
+    ) {
+        clearFieldWarning(warned, binding, key, localFrameName);
         return;
+    }
     frame.p.x = x;
     frame.p.y = y;
     frame.p.z = z;
@@ -815,15 +820,18 @@ function applyJointFields(
             const lowerForce = jointValue(binding, eid, "lowerSpringForce");
             const upperForce = jointValue(binding, eid, "upperSpringForce");
             if (
-                (fieldMarked(binding, mask, "lowerSpringForce") ||
-                    fieldMarked(binding, mask, "upperSpringForce")) &&
-                (differs(lowerForce, readJointFloat(state, id, DJ_LOWER_SPRING_FORCE)) ||
-                    differs(upperForce, readJointFloat(state, id, DJ_UPPER_SPRING_FORCE)))
+                fieldMarked(binding, mask, "lowerSpringForce") ||
+                fieldMarked(binding, mask, "upperSpringForce")
             ) {
                 if (lowerForce <= upperForce) {
                     clearFieldWarning(warned, binding, key, "lowerSpringForce/upperSpringForce");
-                    writeJointFloat(state, id, DJ_LOWER_SPRING_FORCE, lowerForce);
-                    writeJointFloat(state, id, DJ_UPPER_SPRING_FORCE, upperForce);
+                    if (
+                        differs(lowerForce, readJointFloat(state, id, DJ_LOWER_SPRING_FORCE)) ||
+                        differs(upperForce, readJointFloat(state, id, DJ_UPPER_SPRING_FORCE))
+                    ) {
+                        writeJointFloat(state, id, DJ_LOWER_SPRING_FORCE, lowerForce);
+                        writeJointFloat(state, id, DJ_UPPER_SPRING_FORCE, upperForce);
+                    }
                 } else {
                     rejectFieldEdit(warned, key, binding, eid, "lowerSpringForce/upperSpringForce");
                 }

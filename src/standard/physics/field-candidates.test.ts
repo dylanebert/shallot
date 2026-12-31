@@ -1,11 +1,14 @@
 import { expect, test } from "bun:test";
-import { World } from "../../engine";
+import { component, f32, World } from "../../engine";
 import { fieldMarked, shapeBinding } from "./authoring";
 import {
+    captureFieldCandidate,
     clearFieldCandidates,
     createFieldCandidates,
+    dropFieldCandidate,
     markFieldCandidate,
     requeueFieldCandidate,
+    sortFieldCandidates,
 } from "./field-candidates";
 
 test("requeue appends in consumption order without losing marks or duplicating live candidates", () => {
@@ -83,4 +86,50 @@ test("marks above one word compare every field without aliasing a low field", ()
     for (const field of binding.fields)
         expect(fieldMarked(binding, candidates.fieldMarks[1]!, field.name)).toBe(true);
     world.dispose();
+});
+
+test("a capture queues each entity marked since the last one, in eid order, with the fields marked", () => {
+    const world = new World();
+    world.incrementChangeTick();
+    const Pair = component("candidate-pair", { a: f32, b: f32 });
+    const eids = Array.from({ length: 70 }, () => {
+        const eid = world.create();
+        world.add(eid, Pair, { a: 1 });
+        return eid;
+    });
+    const [low, high] = [eids[3]!, eids[66]!];
+    const { a, b } = world.storage(Pair);
+    const binding = { index: 0, dirty: ["a", "b"].map((name) => world.fieldStorage(Pair, name)) };
+    const candidates = createFieldCandidates();
+    const capture = () => {
+        clearFieldCandidates(candidates);
+        captureFieldCandidate(world, candidates, binding);
+        const queued = candidates.eids.slice(0, candidates.count);
+        return queued.map((eid) => [eid, candidates.fieldMarks[eid]]);
+    };
+    expect(capture()).toHaveLength(70);
+    expect(capture()).toEqual([]);
+    world.clearChanges();
+    b.set(low, 1);
+    a.set(high, 1);
+    b.set(high, 1);
+    a.set(low + 1, 1);
+    expect(capture()).toEqual([
+        [low, 2],
+        [low + 1, 1],
+        [high, 3],
+    ]);
+    a.set(high, 2);
+    expect(capture()).toEqual([[high, 1]]);
+});
+
+test("sorting orders the queue by eid, keeps its marks and drops what was dropped", () => {
+    const candidates = createFieldCandidates();
+    for (const eid of [9, 4, 30, 7]) markFieldCandidate(candidates, eid, eid % 4);
+    dropFieldCandidate(candidates, 4);
+    sortFieldCandidates(candidates);
+    expect(candidates.eids.slice(0, candidates.count)).toEqual([7, 9, 30]);
+    expect(candidates.tombstones).toBe(0);
+    expect([7, 9, 30, 4].map((eid) => candidates.positions[eid])).toEqual([1, 2, 3, 0]);
+    expect([7, 9, 30, 4].map((eid) => candidates.fieldMarks[eid])).toEqual([8, 2, 4, 0]);
 });

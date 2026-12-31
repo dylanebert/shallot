@@ -347,12 +347,14 @@ export function syncShapeFields(
         hasMeshMaterials && (materialSetChanged || baseMaterialChanged)
             ? materialSet(world, binding, eid)
             : undefined;
+    // A compound's materials are its children's.
+    const hasBaseMaterial = kind !== ShapeKind.Compound && !liveMaterials?.length;
     if (fieldMarked(binding, mask, "density")) {
         const next = scalar(binding, eid, "density");
         if (Number.isFinite(next) && next >= 0 && next !== getShapeDensity(state, shape))
             setShapeDensity(state, shape, next, scalar(binding, eid, "updateBodyMass") !== 0);
     }
-    if (fieldMarked(binding, mask, "friction") && !liveMaterials?.length) {
+    if (fieldMarked(binding, mask, "friction") && hasBaseMaterial) {
         const next = scalar(binding, eid, "friction");
         if (
             Number.isFinite(next) &&
@@ -361,7 +363,7 @@ export function syncShapeFields(
         )
             setShapeFriction(state, shape, next);
     }
-    if (fieldMarked(binding, mask, "restitution") && !liveMaterials?.length) {
+    if (fieldMarked(binding, mask, "restitution") && hasBaseMaterial) {
         const next = scalar(binding, eid, "restitution");
         if (
             Number.isFinite(next) &&
@@ -370,7 +372,7 @@ export function syncShapeFields(
         )
             setShapeRestitution(state, shape, next);
     }
-    if (anyChanged(binding, mask, MATERIAL_FIELDS) && !liveMaterials?.length) {
+    if (anyChanged(binding, mask, MATERIAL_FIELDS) && hasBaseMaterial) {
         const next = authoredShapeMaterial(world, eid);
         if (!equalMaterial(next, getShapeMaterial(state, shape, shapeMaterialScratch)))
             setShapeSurfaceMaterial(state, shape, next);

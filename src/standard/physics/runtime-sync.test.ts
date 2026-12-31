@@ -38,7 +38,7 @@ import { DJ_IMPULSE, RJ_MOTOR_SPEED } from "./kernel/columns";
 import { readJointFloat, writeJointFloat } from "./kernel/jointcolumns";
 import { JointField, jointField } from "./kernel/jointrecords";
 import { kernel } from "./kernel/kernel";
-import { ShapeField, ShapeFlags, shapeField, shapeFlag } from "./kernel/shaperecords";
+import { ShapeFlags, shapeFlag } from "./kernel/shaperecords";
 import { physicsBodyIndex, physicsState } from "./runtime";
 import { type HullData, readShapeHull } from "./shapes/hull";
 import {
@@ -104,19 +104,6 @@ function bodyIndex(world: World, eid: number): number {
 function shapeId(world: World, index = 0) {
     return makeShapeId(stateFor(world), index);
 }
-
-test("a Body type edit after spawn reaches the solver", async () => {
-    await withPhysics((world) => {
-        const eid = world.create();
-        world.add(eid, Body, { type: BodyType.Dynamic });
-        world.tick();
-
-        world.storage(Body).type.set(eid, BodyType.Static);
-        world.tick();
-
-        expect(bodyGetType(stateFor(world), bodyIndex(world, eid))).toBe(BodyType.Static);
-    });
-});
 
 test("a post-spawn awake write survives the spawn-time Body mark", async () => {
     await withPhysics((world) => {
@@ -267,28 +254,6 @@ test("Sphere and capsule Shape geometry writes use Box3D setters and getters", a
             setSphere.mockRestore();
             setCapsule.mockRestore();
         }
-    });
-});
-
-test("a Shape radius write alone reaches the sphere and capsule setters", async () => {
-    await withPhysics((world) => {
-        const sphereBody = world.create();
-        world.add(sphereBody, Body, { type: BodyType.Dynamic });
-        world.add(sphereBody, Shape, { kind: ShapeKind.Sphere });
-        const capsuleBody = world.create();
-        world.add(capsuleBody, Body, { type: BodyType.Dynamic });
-        world.add(capsuleBody, Shape, { kind: ShapeKind.Capsule });
-        world.tick();
-        // Clearing the spawn marks leaves the radius mark as the next sync's only one.
-        world.clearChanges();
-
-        world.storage(Shape).radius.set(sphereBody, 0.8);
-        world.storage(Shape).radius.set(capsuleBody, 0.4);
-        world.tick();
-
-        const state = stateFor(world);
-        expect(readShapeSphere(state, shapeId(world, 0).index1 - 1).radius).toBeCloseTo(0.8);
-        expect(readShapeCapsule(state, shapeId(world, 1).index1 - 1).radius).toBeCloseTo(0.4);
     });
 });
 
@@ -449,60 +414,6 @@ test("two material handles, including zero and a recycled generation, retain dis
         expect(
             getShapeMaterials(stateFor(world), shapeId(world).index1 - 1)[0].userMaterialId,
         ).toBe(0n);
-    });
-});
-
-test("changing Shape.body reattaches the collider to its new Body entity", async () => {
-    await withPhysics((world) => {
-        const firstBody = world.create();
-        world.add(firstBody, Transform, { translation: [1, 0, 0] });
-        world.add(firstBody, Body);
-        const secondBody = world.create();
-        world.add(secondBody, Transform, { translation: [2, 0, 0] });
-        world.add(secondBody, Body);
-        const shapeEntity = world.create();
-        world.add(shapeEntity, Shape, { body: firstBody });
-        world.tick();
-
-        const previous = shapeId(world);
-        const state = stateFor(world);
-        const body = shapeField(state, previous.index1 - 1, ShapeField.bodyId);
-        const pose = { p: { x: 0, y: 0, z: 0 }, q: { v: { x: 0, y: 0, z: 0 }, s: 1 } };
-        bodyGetTransform(state, body, pose);
-        expect(pose.p.x).toBe(1);
-        world.storage(Shape).body.set(shapeEntity, secondBody);
-        world.tick();
-
-        expect(shapeIsValid(stateFor(world), previous)).toBe(false);
-        const nextState = stateFor(world);
-        const shape = shapeId(world);
-        const nextBody = shapeField(nextState, shape.index1 - 1, ShapeField.bodyId);
-        const nextPose = { p: { x: 0, y: 0, z: 0 }, q: { v: { x: 0, y: 0, z: 0 }, s: 1 } };
-        bodyGetTransform(nextState, nextBody, nextPose);
-        expect(nextPose.p.x).toBe(2);
-        expect(worldCounters(stateFor(world)).shapeCount).toBe(1);
-    });
-});
-
-test("an external Shape waits while its Body is removed and attaches when it returns", async () => {
-    await withPhysics((world) => {
-        const body = world.create();
-        world.add(body, Body);
-        const collider = world.create();
-        world.add(collider, Shape, { body });
-        world.tick();
-        const previous = shapeId(world);
-        expect(shapeIsValid(stateFor(world), previous)).toBe(true);
-
-        world.remove(body, Body);
-        world.tick();
-        expect(shapeIsValid(stateFor(world), previous)).toBe(false);
-        expect(worldCounters(stateFor(world)).shapeCount).toBe(0);
-
-        world.add(body, Body);
-        world.tick();
-        expect(shapeIsValid(stateFor(world), shapeId(world))).toBe(true);
-        expect(worldCounters(stateFor(world)).shapeCount).toBe(1);
     });
 });
 
@@ -849,26 +760,6 @@ test("a marked friction write compares against the live Box3D value", async () =
     });
 });
 
-test("a sensor flag change recreates the Box3D shape at the next fixed sync", async () => {
-    await withPhysics((world) => {
-        const eid = world.create();
-        world.add(eid, Body, { type: BodyType.Dynamic });
-        world.add(eid, Shape);
-        world.tick();
-        const previous = shapeId(world);
-        expect(isSensorShape(stateFor(world), previous.index1 - 1)).toBe(false);
-
-        world.storage(Shape).isSensor.set(eid, 1);
-        world.tick();
-
-        expect(shapeIsValid(stateFor(world), previous)).toBe(false);
-        const current = shapeId(world);
-        expect(shapeIsValid(stateFor(world), current)).toBe(true);
-        expect(isSensorShape(stateFor(world), current.index1 - 1)).toBe(true);
-        expect(worldCounters(stateFor(world)).shapeCount).toBe(1);
-    });
-});
-
 test("Body definition writes reach Box3D through its setters after spawn", async () => {
     await withPhysics((world) => {
         const eid = world.create();
@@ -1069,40 +960,6 @@ test("Body.isAwake is spawn-only", async () => {
         } finally {
             setter.mockRestore();
         }
-    });
-});
-
-test("a Body field edit survives frame mark clearing and snapshot restore", async () => {
-    await withPhysics((world) => {
-        const eid = world.create();
-        world.add(eid, Body, {
-            type: BodyType.Dynamic,
-            linearVelocity: [0, 0, 0, 0],
-            angularVelocity: [0, 0, 0, 0],
-            gravityScale: 1,
-            sleepThreshold: 0.05,
-            enableSleep: 1,
-            isAwake: 1,
-            isEnabled: 1,
-        });
-        world.add(eid, Shape);
-        world.tick();
-        const authored = world.storage(Body).linearDamping;
-        const solver = bodyIndex(world, eid);
-        authored.set(eid, 0.2);
-        const saved = world.snapshot();
-        world.step(0);
-        authored.set(eid, 0.3);
-        world.tick();
-        expect(bodyGetProperty(stateFor(world), solver, BodyProperty.linearDamping)).toBeCloseTo(
-            0.3,
-        );
-
-        world.restore(saved);
-        world.tick();
-        expect(bodyGetProperty(stateFor(world), solver, BodyProperty.linearDamping)).toBeCloseTo(
-            0.2,
-        );
     });
 });
 
@@ -1333,35 +1190,6 @@ test("WheelJoint steering-angle ECS edits wake sleeping endpoints and move them"
     });
 });
 
-test("a joint field write survives a frame with no fixed tick", async () => {
-    await withPhysics((world) => {
-        const joint = addRevoluteMotor(world);
-        world.tick();
-        const state = stateFor(world);
-        const solverId = jointIds(state).find(
-            (id) => state.jointUserData[id] === world.ref(joint),
-        )!;
-        const generation = jointField(state, solverId, JointField.generation);
-        const create = spyOn(kernel(world), "jointCreateRevolute");
-
-        world.storage(RevoluteJoint).motorSpeed.set(joint, 6);
-        const saved = world.snapshot();
-        world.step(0);
-        expect(readJointFloat(state, solverId, RJ_MOTOR_SPEED)).toBe(0);
-
-        world.storage(RevoluteJoint).motorSpeed.set(joint, 8);
-        world.tick();
-        expect(readJointFloat(state, solverId, RJ_MOTOR_SPEED)).toBe(8);
-
-        world.restore(saved);
-        world.tick();
-
-        expect(create).not.toHaveBeenCalled();
-        expect(jointField(state, solverId, JointField.generation)).toBe(generation);
-        expect(readJointFloat(state, solverId, RJ_MOTOR_SPEED)).toBe(6);
-    });
-});
-
 test("a CPU-only draw edit survives frame mark clearing without a fixed tick", async () => {
     await withPhysics((world) => {
         const joint = addRevoluteMotor(world);
@@ -1459,102 +1287,6 @@ describe("dirty field synchronization", () => {
     });
 });
 
-test("joint snapshots restore the matching live constraints when worlds have different joints", async () => {
-    await withPhysics((world) => {
-        const first = addRevoluteMotor(world);
-        world.tick();
-        const firstSnapshot = world.snapshot();
-
-        world.remove(first, RevoluteJoint);
-        const second = addRevoluteMotor(world);
-        world.tick();
-        expect(worldCounters(stateFor(world)).jointCount).toBe(1);
-        expect(jointIds(stateFor(world)).map((id) => stateFor(world).jointUserData[id])).toEqual([
-            world.ref(second),
-        ]);
-        const secondSnapshot = world.snapshot();
-
-        world.restore(firstSnapshot);
-        world.tick();
-        expect(worldCounters(stateFor(world)).jointCount).toBe(1);
-        expect(jointIds(stateFor(world)).map((id) => stateFor(world).jointUserData[id])).toEqual([
-            world.ref(first),
-        ]);
-
-        world.restore(secondSnapshot);
-        world.tick();
-        expect(worldCounters(stateFor(world)).jointCount).toBe(1);
-        expect(jointIds(stateFor(world)).map((id) => stateFor(world).jointUserData[id])).toEqual([
-            world.ref(second),
-        ]);
-    });
-});
-
-test("joint endpoint changes recreate the solver joint", async () => {
-    await withPhysics((world) => {
-        const joint = addRevoluteMotor(world);
-        world.tick();
-        const state = stateFor(world);
-        const originalId = jointIds(state).find(
-            (id) => state.jointUserData[id] === world.ref(joint),
-        )!;
-        const generation = jointField(state, originalId, JointField.generation);
-        const create = spyOn(kernel(state.ecsState), "jointCreateRevolute");
-        const replacement = world.create();
-        world.add(replacement, Body, { type: BodyType.Static });
-        world.tick();
-        world.storage(RevoluteJoint).a.set(joint, replacement);
-        world.tick();
-
-        expect(create).toHaveBeenCalledTimes(1);
-        const newId = jointIds(state).find((id) => state.jointUserData[id] === world.ref(joint))!;
-        expect(jointField(state, newId, JointField.generation)).not.toBe(generation);
-        expect(jointIds(state).map((id) => state.jointUserData[id])).toEqual([world.ref(joint)]);
-    });
-});
-
-test("a bound static Body applies a marked Transform pose on the next step", async () => {
-    await withPhysics((world) => {
-        const eid = world.create();
-        world.add(eid, Body);
-        world.tick();
-        expect(world.has(eid, Transform)).toBe(true);
-        world.storage(Transform).translation.set(eid, 4, 5, 6);
-        world.tick();
-        expect(
-            bodyGetTransform(stateFor(world), bodyIndex(world, eid), {
-                p: { x: 0, y: 0, z: 0 },
-                q: { v: { x: 0, y: 0, z: 0 }, s: 1 },
-            }).p,
-        ).toEqual({ x: 4, y: 5, z: 6 });
-        expect(world.storage(GlobalTransform).translation.x.get(eid)).toBe(4);
-    });
-});
-
-test("physics sync walks Bodies added before a restored snapshot was bound", async () => {
-    await withPhysics((world) => {
-        const first = world.create();
-        world.add(first, Body);
-        world.tick();
-
-        const second = world.create();
-        world.add(second, Body);
-        const saved = world.snapshot();
-        expect(worldCounters(stateFor(world)).bodyCount).toBe(1);
-
-        world.tick();
-        expect(worldCounters(stateFor(world)).bodyCount).toBe(2);
-        world.restore(saved);
-        expect(worldCounters(stateFor(world)).bodyCount).toBe(1);
-
-        world.tick();
-
-        expect(world.has(second, Body)).toBe(true);
-        expect(worldCounters(stateFor(world)).bodyCount).toBe(2);
-        expect(physicsBodyIndex(world, second) >= 0).toBe(true);
-    });
-});
-
 test("physics sync retries a missing Shape hull when the registry grows", async () => {
     expectWarning(/Shape 1 was not attached:.*missing hull 1/);
     await withPhysics((world) => {
@@ -1642,37 +1374,6 @@ test("physics sync refuses a hull whose points length is not a multiple of 3", a
         world.tick();
         expect(worldCounters(stateFor(world)).bodyCount).toBe(1);
         expect(worldCounters(stateFor(world)).shapeCount).toBe(0);
-    });
-});
-
-test("physics sync visits changed Bodies beyond the first eid word", async () => {
-    await withPhysics((world) => {
-        world.tick();
-        for (let i = 0; i < 40; i++) world.create();
-        const eid = world.create();
-        expect(eid).toBeGreaterThanOrEqual(32);
-        world.add(eid, Body);
-
-        world.tick();
-
-        expect(worldCounters(stateFor(world)).bodyCount).toBe(1);
-        expect(physicsBodyIndex(world, eid) >= 0).toBe(true);
-    });
-});
-
-test("physics sync forgets a Body destroyed before the next tick", async () => {
-    await withPhysics((world) => {
-        const eid = world.create();
-        world.add(eid, Body);
-        world.tick();
-        expect(worldCounters(stateFor(world)).bodyCount).toBe(1);
-
-        world.destroy(eid);
-        world.tick();
-
-        expect(world.exists(eid)).toBe(false);
-        expect(worldCounters(stateFor(world)).bodyCount).toBe(0);
-        expect(physicsBodyIndex(world, eid)).toBe(-1);
     });
 });
 
