@@ -10,7 +10,6 @@ export function step(world: WorldState, timeStep: number, subStepCount: number):
     if (world.locked) return;
     world.locked = true;
     try {
-        world.bodyStore.syncCount = 0;
         const k = kernel(world.ecsState);
         k.stepBegin(
             world.worldId,

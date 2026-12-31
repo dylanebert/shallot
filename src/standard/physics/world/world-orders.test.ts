@@ -152,7 +152,7 @@ function play(seed: number, steps: number, seen: Record<string, number>): void {
         model: { bodies: new Map(), shapes: new Map(), joints: new Map() },
     });
     const subjects = [fresh(), fresh()];
-    const saves: { image: PhysicsSnapshot; model: Model; next: bigint[]; moved: number }[] = [];
+    const saves: { image: PhysicsSnapshot; model: Model; next: bigint[] }[] = [];
     const dead: EntityId[][] = [[], [], []];
     const dropShape = (model: Model, slot: number) => {
         dead[1]!.push(model.shapes.get(slot)!.id);
@@ -290,21 +290,19 @@ function play(seed: number, steps: number, seen: Record<string, number>): void {
         save({ world, model }) {
             const image = snapshot(world);
             const kept = copy(model);
-            const moved = world.bodyStore.syncCount;
             // The run goes on from the restored image, which must replay what follows it.
             const next = [1, 2].map(() => {
                 stepTestWorld(world, 1 / 60);
                 return hashWorldState(world);
             });
             restore(world, image);
-            saves.push({ image, model: kept, next, moved });
+            saves.push({ image, model: kept, next });
         },
         restore(subject) {
             if (!saves.length) return;
-            const { image, model, next, moved } = pick(saves);
+            const { image, model, next } = pick(saves);
             for (let i = 0; i < 2; i++) {
                 restore(subject.world, image);
-                expect(subject.world.bodyStore.movedRows().eids).toHaveLength(moved);
                 if (i === 0)
                     for (const hash of next) {
                         stepTestWorld(subject.world, 1 / 60);

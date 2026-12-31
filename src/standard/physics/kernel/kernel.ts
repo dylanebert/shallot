@@ -1059,15 +1059,21 @@ function materialImport(runtime: KernelState) {
             if (values.buffer !== memory) values = new Float32Array(memory);
             const o = pointer >>> 2;
             runtime.stepCallback = true;
-            const friction = kind === 0;
-            const ecs = friction ? world.worldFrictionCallback : world.worldRestitutionCallback;
-            const plain = friction ? world.frictionCallback : world.restitutionCallback;
-            // Only an ECS World's definition sets the first.
-            values[o + 2] = ecs
-                ? ecs(world.ecsState!, values[o], idA, values[o + 1], idB)
-                : plain
-                  ? plain(values[o], idA, values[o + 1], idB)
-                  : k.materialMixDefault(kind, values[o], values[o + 1]);
+            const owner = world.ecsState!;
+            // Each rule keeps a call site of its own, since a shared one boxes the numbers it passes.
+            if (kind === 0) {
+                values[o + 2] = world.worldFrictionCallback
+                    ? world.worldFrictionCallback(owner, values[o], idA, values[o + 1], idB)
+                    : world.frictionCallback
+                      ? world.frictionCallback(values[o], idA, values[o + 1], idB)
+                      : k.materialMixDefault(0, values[o], values[o + 1]);
+            } else {
+                values[o + 2] = world.worldRestitutionCallback
+                    ? world.worldRestitutionCallback(owner, values[o], idA, values[o + 1], idB)
+                    : world.restitutionCallback
+                      ? world.restitutionCallback(values[o], idA, values[o + 1], idB)
+                      : k.materialMixDefault(1, values[o], values[o + 1]);
+            }
         } catch (error) {
             runtime.queryFailed = true;
             runtime.queryError = error;

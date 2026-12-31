@@ -50,6 +50,7 @@ export class BodyStore extends KernelViews {
     simF = new Float32Array(0);
     /** The same sim bytes viewed as u32, for the integer `bodyId`/`flags` slots. */
     simU = new Uint32Array(0);
+    /** The rows the last step moved. */
     syncCount = 0;
     #syncRanges = new Map<number, MovedRows>();
     // The held layout header view the column views are derived from.

@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import type { EntityRef } from "../../../engine";
 import { makeJointId, makeShapeId } from "../api/config";
 import { restore, snapshot } from "../api/snapshot";
 import { contactIsValid } from "../collision/contact";
@@ -36,6 +37,7 @@ import {
     makeBodyId,
     setMassData,
 } from "./body";
+import { bindShapeEntity } from "./shape-entities";
 import {
     getWorld,
     MAX_WORLDS,
@@ -76,6 +78,17 @@ function scene(): WorldState {
     stepTestWorld(world, 1 / 60);
     return world;
 }
+
+/** A destroyed world's own fields, without the views and the worlds it can no longer reach. */
+const snapshotFields = ({
+    bodyStore,
+    shapeStore,
+    manifoldStore,
+    queryColumns,
+    ...fields
+}: WorldState) => fields;
+const plain = (_: string, value: unknown) =>
+    typeof value === "bigint" || typeof value === "function" ? String(value) : value;
 
 const setters: Record<string, (world: WorldState) => void> = {
     gravity: (w) => worldSetGravity(w, v(1, 2, 3)),
@@ -129,15 +142,51 @@ test("a destroyed world ignores each setter, and leaves its slot's next world al
     const next = scene();
     try {
         expect(next.worldId).toBe(old.worldId);
-        const before = [snapshot(next), { ...old }];
+        const settings = () => JSON.stringify([snapshot(next), snapshotFields(old)], plain);
+        const before = settings();
         for (const [name, set] of Object.entries(setters)) {
             set(old);
-            expect([snapshot(next), { ...old }], name).toEqual(before);
+            expect(settings(), name).toBe(before);
         }
         destroyTestWorld(old);
-        expect([snapshot(next), { ...old }]).toEqual(before);
+        expect(settings()).toBe(before);
     } finally {
         destroyTestWorld(next);
+    }
+});
+
+test("clearing a world's own callback keeps the gate its ECS callback needs", () => {
+    for (const [set, ecs] of [
+        [worldSetCustomFilterCallback, "worldCustomFilterCallback"],
+        [worldSetPreSolveCallback, "worldPreSolveCallback"],
+    ] as const) {
+        const world = createTestWorld({ gravity: v(0, 0, 0) });
+        try {
+            for (const x of [0, 0.9]) {
+                const shape = createSphereShape(
+                    world,
+                    createTestBody(world, { type: BodyType.Dynamic, position: v(x, 0, 0) }),
+                    testShapeDef({ enableCustomFiltering: true, enablePreSolveEvents: true }),
+                    { center: v(0, 0, 0), radius: 0.5 },
+                )!;
+                const { generation } = makeShapeId(world, shape);
+                bindShapeEntity(
+                    world.shapeEntities,
+                    shape,
+                    generation,
+                    (shape + 1) as EntityRef,
+                    (shape + 5) as EntityRef,
+                );
+            }
+            const seen: unknown[] = [];
+            const callback = (_: unknown, a: EntityRef, b: EntityRef) => seen.push([a, b]) > 0;
+            Object.assign(world, { [ecs]: callback });
+            set(world, null);
+            stepTestWorld(world, 1 / 60);
+            expect(seen, ecs).toEqual([[1, 2]]);
+        } finally {
+            destroyTestWorld(world);
+        }
     }
 });
 

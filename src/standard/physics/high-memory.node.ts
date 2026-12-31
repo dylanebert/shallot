@@ -30,7 +30,8 @@ async function heights(floor: number) {
         const geometry = world.resource(Hulls).add({ name: "box", halfExtents: [0.5, 0.5, 0.5] });
         const mesh = world.resource(PhysicsMeshes).add({
             name: "grid",
-            grid: { xCount: 2, zCount: 2, cellWidth: 1, materialCount: 1, identifyEdges: true },
+            // Too large an image for the memory below 2 GiB to hold.
+            grid: { xCount: 200, zCount: 200, cellWidth: 1, materialCount: 1, identifyEdges: true },
         });
         const patch = world.create();
         world.add(patch, Transform, { translation: [-20, 0, 0] });

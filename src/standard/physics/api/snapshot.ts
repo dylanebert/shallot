@@ -26,7 +26,6 @@ type LiveField =
 type LogicalState = Omit<WorldState, LiveField>;
 type SnapshotState = {
     world: LogicalState;
-    syncCount: number;
     /** plain data an owner records beside the solver; {@link restore} ignores it */
     bindings?: unknown;
 };
@@ -85,7 +84,6 @@ export function snapshot(state: WorldState, bindings?: unknown): PhysicsSnapshot
     return {
         state: {
             world: copyLogical(state),
-            syncCount: state.bodyStore.syncCount,
             bindings,
         } satisfies SnapshotState,
         bytes: new Uint8Array(k.memory.buffer, pointer, length).slice(),
@@ -106,9 +104,7 @@ export function restore(state: WorldState, snapshot: PhysicsSnapshot): void {
         throw new Error("physics: cannot restore a snapshot because its target World is not live");
     if (state.locked) throw new Error("physics: cannot restore a world while it is stepping");
     assertQueryWorld(state.ecsState, state.worldId);
-    const { world, syncCount } = snapshot.state as SnapshotState;
-    Object.assign(state, copyLogical(world));
-    state.bodyStore.syncCount = syncCount;
+    Object.assign(state, copyLogical((snapshot.state as SnapshotState).world));
     const k = kernel(state.ecsState);
     const pointer = k.worldSnapshotBuffer(snapshot.bytes.byteLength) >>> 0;
     new Uint8Array(k.memory.buffer, pointer, snapshot.bytes.byteLength).set(snapshot.bytes);
