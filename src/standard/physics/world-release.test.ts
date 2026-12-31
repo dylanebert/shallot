@@ -18,7 +18,7 @@ test("nothing keeps a disposed World, its solver world or its kernel memory", as
         const refs = {
             world: new WeakRef<object>(app.world),
             state: new WeakRef<object>(state),
-            memory: new WeakRef<object>(kernel(app.world).memory),
+            memory: new WeakRef<object>(kernel(app.world).memory.buffer),
         };
         await app.dispose();
         return refs;

@@ -1,21 +1,15 @@
 import type { Plane, Vec3 } from "../common/records";
 import { kernel } from "../kernel/kernel";
 
-let buffer: ArrayBufferLike | undefined;
-let capacity = 0;
 let values = new Float32Array(0);
 let result = new Float32Array(0);
 
 function upload(planes: CollisionPlane[], count: number) {
     const k = kernel(undefined);
     const ptr = k.moverPlanesPtr(count) >>> 0;
-    if (buffer !== k.memory.buffer || capacity < count) {
-        buffer = k.memory.buffer;
-        capacity = count;
-        values = new Float32Array(buffer, ptr, count * 7);
-        result = new Float32Array(buffer, k.moverOutputPtr() >>> 0, 4);
-    } else if (values.byteOffset !== ptr) {
-        values = new Float32Array(buffer, ptr, capacity * 7);
+    if (values.buffer !== k.memory.buffer || values.length < count * 7) {
+        values = new Float32Array(k.memory.buffer, ptr, count * 7);
+        result = new Float32Array(k.memory.buffer, k.moverOutputPtr() >>> 0, 4);
     }
     for (let i = 0; i < count; ++i) {
         const p = planes[i];

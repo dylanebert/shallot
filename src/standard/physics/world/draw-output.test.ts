@@ -531,3 +531,32 @@ test("draw snapshots flags and bounds and hands out fresh callback values", () =
     expect(frames[1].p.x).toBe(1);
     destroyTestWorld(world);
 });
+
+test("a draw whose callback grows the kernel's memory still draws the rest", () => {
+    const { world, draw } = drawScene();
+    const record = (grow: boolean) => {
+        const calls: unknown[] = [];
+        for (const name of [
+            "drawSolidSphere",
+            "drawSolidCapsule",
+            "drawSolidHull",
+            "drawSegment",
+            "drawAabb",
+        ] as const)
+            draw[name] = (...args: unknown[]) => {
+                calls.push([name, structuredClone(args)]);
+                if (grow) kernel(world.ecsState).memory.grow(1);
+            };
+        worldDraw(world, draw, DEFAULT_MASK_BITS);
+        return calls;
+    };
+    try {
+        const calm = record(false);
+        expect(calm.length).toBeGreaterThan(5);
+        expect(record(true)).toEqual(calm);
+        // Every draw gives back the stream it buffered.
+        expect(kernel(world.ecsState).worldDrawLen()).toBe(0);
+    } finally {
+        destroyTestWorld(world);
+    }
+});

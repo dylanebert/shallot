@@ -1,6 +1,6 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { TIMEOUT } from "@dylanebert/shallot/testing";
-import { Body, BodyType, Hulls, Shape } from "../../core/physics";
+import { Body, BodyType, Hulls, PhysicsMeshes, Shape, ShapeKind } from "../../core/physics";
 import { Transform } from "../../core/transform";
 import { createApp } from "../../engine/app";
 import { getContactData, PhysicsWorldDefinition, StandardPhysicsPlugin } from ".";
@@ -28,6 +28,18 @@ async function heights(floor: number) {
         if (memory.buffer.byteLength < floor)
             memory.grow((floor - memory.buffer.byteLength) / 65536);
         const geometry = world.resource(Hulls).add({ name: "box", halfExtents: [0.5, 0.5, 0.5] });
+        const mesh = world.resource(PhysicsMeshes).add({
+            name: "grid",
+            grid: { xCount: 2, zCount: 2, cellWidth: 1, materialCount: 1, identifyEdges: true },
+        });
+        const patch = world.create();
+        world.add(patch, Transform, { translation: [-20, 0, 0] });
+        world.add(patch, Body);
+        world.add(patch, Shape, { kind: ShapeKind.Mesh, geometry: mesh });
+        const ball = world.create();
+        world.add(ball, Transform, { translation: [-20.25, 0.45, 0.25] });
+        world.add(ball, Body, { type: BodyType.Dynamic });
+        world.add(ball, Shape, { kind: ShapeKind.Sphere, radius: 0.5 });
         const ground = world.create();
         world.add(ground, Transform, { translation: [64, 1, 0], scale: [140, 1, 4] });
         world.add(ground, Body);
@@ -46,6 +58,7 @@ async function heights(floor: number) {
         return {
             y: bodies.map((eid) => world.get(eid, Transform)!.translation[1]),
             contact: structuredClone(getContactData(world, ground, bodies[0]!)),
+            onMesh: structuredClone(getContactData(world, patch, ball)),
             bytes: memory.buffer.byteLength,
         };
     } finally {
@@ -62,5 +75,7 @@ test("the shared kernel reads columns it allocates above 2 GiB", async () => {
     expect(high.y).toEqual(low.y);
     expect(high.y.at(-1)).toBeLessThan(2 + Math.floor(3999 / 64) * 2);
     expect(high.contact).toEqual(low.contact);
+    expect(high.onMesh).toEqual(low.onMesh);
+    expect(high.onMesh?.manifolds[0]?.points[0]?.totalNormalImpulse).toBeGreaterThan(0);
     expect(high.contact?.manifolds[0]?.points[0]?.totalNormalImpulse).toBeGreaterThan(0);
 });

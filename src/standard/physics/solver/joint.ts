@@ -2,7 +2,7 @@ import { NULL_INDEX } from "../common/array";
 import { FLT_MAX } from "../common/constants";
 import type { EntityId } from "../common/ids";
 import type { Transform, Vec3 } from "../common/records";
-import { readJointEventUserData, readJointReaction } from "../kernel/jointcolumns";
+import { readJointReaction } from "../kernel/jointcolumns";
 import { JointField, jointCapacity, jointField, jointViews } from "../kernel/jointrecords";
 import { kernel } from "../kernel/kernel";
 import type { WorldState } from "../world/world";
@@ -133,7 +133,6 @@ export function createJointRecord(world: WorldState, def: JointDef, type: JointT
         def.constraintHertz,
         def.constraintDampingRatio,
     );
-    readJointEventUserData(world);
     world.jointUserData[joint] = def.userData;
     return joint;
 }
@@ -143,7 +142,6 @@ export function finishJointCreation(
     def: JointDef,
     joint: Joint,
 ): { joint: Joint } {
-    readJointEventUserData(world);
     world.jointUserData[joint] = def.userData;
     return { joint };
 }
@@ -158,7 +156,6 @@ export function createFilterJoint(world: WorldState, def: JointDef): { joint: Jo
 export function destroyJointInternal(world: WorldState, joint: Joint, wakeBodies: boolean): void {
     const k = kernel(world.ecsState);
     k.bodySetActiveWorld(world.worldId);
-    readJointEventUserData(world);
     k.jointDestroy(joint, +wakeBodies);
     world.jointUserData[joint] = null;
 }

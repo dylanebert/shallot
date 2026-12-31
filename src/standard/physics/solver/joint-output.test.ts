@@ -13,7 +13,6 @@ import {
 import { EventKind, eventCount, eventId } from "../kernel/eventbuffers";
 import {
     collectJointEvents,
-    readJointEventUserData,
     readJointFloat,
     readJointTransform,
     writeJointFloat,
@@ -62,7 +61,6 @@ function distanceJoint(
 }
 
 function jointEvents(world: ReturnType<typeof createTestWorld>) {
-    readJointEventUserData(world);
     return Array.from({ length: eventCount(world, EventKind.Joint) }, (_, index) => ({
         id: eventId(world, EventKind.Joint, index, 0),
         userData: world.jointEventUserData[index],

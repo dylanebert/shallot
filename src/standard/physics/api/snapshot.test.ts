@@ -133,3 +133,21 @@ test("restoring one World leaves a sibling World on the same kernel unchanged", 
         destroyWorld(target);
     }
 });
+
+test("restore refuses a destroyed World whose slot a World of its next generation took", () => {
+    const first = makeWorld();
+    const saved = snapshot(first);
+    destroyWorld(first);
+    const next = makeWorld();
+    try {
+        expect(next.worldId).toBe(first.worldId);
+        makeBody(next);
+        const before = snapshot(next);
+        expect(() => restore(first, saved)).toThrow(
+            new Error("physics: cannot restore a snapshot because its target World is not live"),
+        );
+        expect(snapshot(next)).toEqual(before);
+    } finally {
+        destroyWorld(next);
+    }
+});

@@ -2,11 +2,12 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { expectEveryArgument } from "../arguments.fixture";
 import type { ShapeProxy } from "../collision/distance";
 import type { Transform, Vec3 } from "../common/records";
-import { defaultSurfaceMaterial, type QueryFilter } from "../common/types";
+import { BodyType, defaultSurfaceMaterial, type QueryFilter } from "../common/types";
+import { kernel } from "../kernel/kernel";
 import { createMesh } from "../shapes/mesh";
 import { createMeshShape, createSphereShape } from "../shapes/shape";
 import { createTestBody, createTestWorld, destroyTestWorld, testShapeDef } from "../testing";
-import { makeBodyId } from "./body";
+import { bodyGetTransform, makeBodyId } from "./body";
 import {
     bodyCastRay,
     bodyCastShape,
@@ -255,4 +256,37 @@ test("a mesh hit names its shape, caller, triangle and that triangle's material"
         shape,
         userData: "sphere",
     });
+});
+
+test("a query callback may read another world's columns but not query it, and may query its own", () => {
+    const sibling = createTestWorld();
+    try {
+        const body = createTestBody(sibling, { type: BodyType.Dynamic, position: v(5, 6, 7) });
+        const box = { lowerBound: v(-3, -3, -3), upperBound: v(3, 3, 3) };
+        const k = kernel(undefined);
+        const read = { p: v(0, 0, 0), q: { v: v(0, 0, 0), s: 0 } };
+        const hits: number[] = [];
+        worldOverlapAABB(
+            world,
+            box,
+            (hit) => {
+                hits.push(hit);
+                const active = k.activeWorld();
+                expect(active).toBe(world.worldId);
+                sibling.bodyStore.refreshViews();
+                expect(k.activeWorld()).toBe(active);
+                expect(bodyGetTransform(sibling, body, read).p).toEqual(v(5, 6, 7));
+                expect(() => worldOverlapAABB(sibling, box, () => true)).toThrow(
+                    new Error("physics: one kernel cannot interleave two worlds' queries"),
+                );
+                worldOverlapAABB(world, box, (inner) => hits.push(inner) > 0, filter);
+                return true;
+            },
+            filter,
+        );
+        expect(hits).toEqual([shape, shape]);
+        expect(worldOverlapAABB(sibling, box, () => true).leafVisits).toBe(0);
+    } finally {
+        destroyTestWorld(sibling);
+    }
 });

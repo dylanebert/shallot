@@ -92,7 +92,6 @@ import {
 import { readSimInvInertiaWorld, readSimInvMass, readSimTransform } from "./kernel/bodycolumns";
 import { BodyField, bodyField } from "./kernel/bodyrecords";
 import { EventKind, eventCount } from "./kernel/eventbuffers";
-import { readJointEventUserData } from "./kernel/jointcolumns";
 import {
     artifact,
     KernelAllocationError,
@@ -2357,7 +2356,6 @@ function fillJointRecords(
     list: PhysicsEventRecords<PhysicsJointEvent>,
 ): void {
     const count = eventCount(state, EventKind.Joint);
-    if (count !== 0) readJointEventUserData(state);
     const bindings = jointBindings(world);
     let written = 0;
     for (let i = 0; i < count; i++) {
