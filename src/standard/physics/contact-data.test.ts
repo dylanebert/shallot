@@ -102,7 +102,8 @@ for (const scene of [0, 1, 2]) {
                     expect(getContactData(world, ground, body)).toBeNull();
                     expect(getContactData(world, ground, body, 1)).toBeNull();
                 }
-                expect(getContactData(world, ground, body, 99)).toBeNull();
+                for (const child of [99, -1, 0.5, 2 ** 31, Number.NaN])
+                    expect(getContactData(world, ground, body, child)).toBeNull();
                 expect(getContactData(world, ground, 0)).toBeNull();
             }
             expect(gold[2]![1]!.contacts.map((c) => c.childIndex).sort()).toEqual([0, 1]);

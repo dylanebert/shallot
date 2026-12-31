@@ -17,6 +17,7 @@ import { BodyField, bodyField } from "./kernel/bodyrecords";
 import * as columns from "./kernel/columns";
 import { readJointFlag, readJointFloat } from "./kernel/jointcolumns";
 import { JointField, jointDrawScale, jointField } from "./kernel/jointrecords";
+import { kernel } from "./kernel/kernel";
 import { ShapeField, ShapeFlags, shapeField, shapeFlag, shapeScalar } from "./kernel/shaperecords";
 import { physicsBodyIndex, physicsState } from "./runtime";
 import {
@@ -922,6 +923,58 @@ test.each(SUBJECTS)(
         expect(missed).toEqual([]);
     },
 );
+
+test.each(SUBJECTS)(
+    "rewriting every %s field with its own value calls no setter",
+    (_, component, values) => {
+        const { world } = app;
+        const { eid, entities } = lone(world, component, values);
+        if (component === Shape) {
+            setBodyType(world, entities[0]!, BodyType.Static);
+            world.tick();
+        }
+        const k = kernel(world) as unknown as Record<string, (...args: unknown[]) => unknown>;
+        const setters = Object.keys(k).filter(
+            (name) =>
+                typeof k[name] === "function" &&
+                /Set(?!Active)|Enable|Disable|WakeBodies/.test(name),
+        );
+        const spies = setters.map((name) => spyOn(k, name as never));
+        for (const field of Object.keys(component)) {
+            const value = valuesOf(world, component, eid)[field]!;
+            write(world, component, field, eid, value);
+        }
+        world.tick();
+        const called = setters.filter((_, i) => spies[i]!.mock.calls.length > 0);
+        for (const spy of spies) spy.mockRestore();
+        expect(called).toEqual([]);
+    },
+);
+
+test("a joint's vector set to the value its other vector holds reaches the solver", () => {
+    const { world } = app;
+    const { eid, entities } = lone(world, core.MotorJoint, { linearVelocity: [1, 2, 3] });
+    write(world, core.MotorJoint, "linearVelocity", eid, [1, 2, 3]);
+    write(world, core.MotorJoint, "angularVelocity", eid, [1, 2, 3]);
+    world.tick();
+    expect(sorted(solver(world, entities).held)).toEqual(sorted(fresh(world, entities).held));
+});
+
+test("a body reusing an eid has its own first refusal named", () => {
+    const { world } = app;
+    for (let life = 0; life < 2; life++) {
+        const { eid } = life ? { eid: world.create() } : lone(world, Body);
+        if (life) world.add(eid, Body);
+        world.tick();
+        warnings = [];
+        write(world, Body, "linearDamping", eid, -1);
+        world.tick();
+        expect(warnings).toEqual([
+            `[physics] Body ${eid} ignored invalid linearDamping; the solver value is unchanged`,
+        ]);
+        world.destroy(eid);
+    }
+});
 
 /** Refused edits Box3D's create functions accept, clamping them or never reading them so. */
 const ACCEPTED_AT_SPAWN =

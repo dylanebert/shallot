@@ -86,7 +86,6 @@ import {
     createConstraintCache,
     markBodyJointCandidates,
     removeAuthoredJoint,
-    resetConstraints,
     restoreConstraints,
     syncJoints,
 } from "./joints";
@@ -641,30 +640,6 @@ function forget(world: World, runtime: PhysicsRuntime, eid: number): void {
     markBodyDependents(runtime, eid);
     for (let fieldIndex = 0; fieldIndex < 32; fieldIndex++)
         runtime.warnedBodyFields.delete(eid * 32 + fieldIndex);
-}
-
-function clearBodies(world: World, runtime: PhysicsRuntime): void {
-    for (const eid of runtime.bodies.keys()) releaseTransformPose(world, eid);
-    runtime.bodies.clear();
-    for (const eid of runtime.attachedShapes.keys()) releaseAttachedShape(world, runtime, eid);
-    runtime.shapes.clear();
-    runtime.shapeBodies.clear();
-    if (runtime.physicsWorld) clearShapeEntities(runtime.physicsWorld.shapeEntities);
-    runtime.shapeStamps.clear();
-    clearShapeRecreationStates(runtime.shapeRecreationState);
-    runtime.shapeRemovalMass.clear();
-    clearFieldCandidates(runtime.poseCandidates);
-    runtime.warnedShapes.clear();
-    clearFieldCandidates(runtime.shapeCandidates);
-    // The next captures latch every mark still set, as for a new World.
-    runtime.poseCandidates.lastRun = 0;
-    runtime.shapeCandidates.lastRun = 0;
-    runtime.scaleRun = 0;
-    runtime.shapeDependencies.clear();
-    runtime.counters = { bodiesVisited: 0, shapesVisited: 0, bytesUploaded: 0 };
-    runtime.warnedBodyFields.clear();
-    runtime.full = true;
-    resetConstraints(runtime.constraints);
 }
 
 /** Internal access to a world's Box3D state for the ECS bridge and solver-only tests. */
@@ -2008,10 +1983,7 @@ function restoreBindings(
     order.count = order.entries.length;
     const state = physicsWorld;
     // The restored ECS already holds the image's markers, and these eids may name other entities in it.
-    for (const eid of runtime.attachedShapes.keys()) {
-        releaseTransformPose(world, eid);
-        resetInterpolation(world, eid);
-    }
+    for (const eid of runtime.attachedShapes.keys()) releaseTransformPose(world, eid);
     runtime.attachedShapes.clear();
     runtime.sleepingAttachments.clear();
     for (const eid of runtime.bodies.keys()) releaseTransformPose(world, eid);
@@ -2193,7 +2165,6 @@ function syncWorldDefinition(state: WorldState, definition: PhysicsWorldDefiniti
 
 function capturePhysics(world: World): PhysicsSnapshot {
     const runtime = runtimeFor(world);
-    collectFieldCandidates(world);
     return snapshotWorld(warmWorld(runtime), captureBindings(world, runtime));
 }
 function recoverPhysics(world: World, saved: PhysicsSnapshot): void {
@@ -2689,7 +2660,7 @@ function releaseAttachedShape(world: World, runtime: PhysicsRuntime, eid: number
     const shapes = runtime.sleepingAttachments.get(body)!;
     shapes.delete(eid);
     if (!shapes.size) runtime.sleepingAttachments.delete(body);
-    if (world.exists(eid)) publishSleepMarker(world, eid, bodySleeping(world, runtime, eid));
+    publishSleepMarker(world, eid, bodySleeping(world, runtime, eid));
     releaseTransformPose(world, eid);
     const own = boundBody(world, runtime, eid);
     if (own && runtime.physicsWorld) {
@@ -2944,7 +2915,6 @@ function syncShapes(world: World, runtime: PhysicsRuntime): void {
         if (boundBody !== 0 && boundBody !== bodyEid)
             removeShape(world, runtime, eid, updateBodyMass);
         if (!bodyEid) {
-            removeShape(world, runtime, eid, updateBodyMass);
             warnShape(runtime, eid, new Error("body reference is no longer valid"));
             candidates.positions[eid] = 0;
             candidates.fieldMarks[eid] = 0;
@@ -2963,10 +2933,6 @@ function syncShapes(world: World, runtime: PhysicsRuntime): void {
         }
 
         let shape = runtime.shapes.get(eid);
-        if (shape && !shapeIsValid(state, shape)) {
-            removeShape(world, runtime, eid, updateBodyMass);
-            shape = undefined;
-        }
         if (shape) {
             try {
                 shapeBodyScale(world, eid);
@@ -3109,8 +3075,7 @@ export const SyncPhysicsSystem: System = {
         sortFieldCandidates(runtime.bodyCandidates);
         sortFieldCandidates(runtime.shapeCandidates);
         // A changed body appends its joints in join order, behind the edits already made.
-        runtime.jointsQueued =
-            runtime.full || runtime.anyChanged || world.resource(PhysicsCreationOrder).count !== 0;
+        runtime.jointsQueued = world.resource(PhysicsCreationOrder).count !== 0;
         if (runtime.jointsQueued) queueJoints(world, runtime);
         realizeMemberships(world, runtime);
         let ended = false;
@@ -3235,17 +3200,8 @@ export const StandardPhysicsPlugin: Plugin = {
                             eid,
                             world.storage(ShapeComponent).updateBodyMass.get(eid) !== 0,
                         );
-                    markFieldCandidate(runtime.shapeCandidates, eid);
                 }),
             );
-            const bindings = jointBindings(world);
-            for (const binding of bindings) {
-                world.onDispose(
-                    world.observeMembership(binding.component, (eid) =>
-                        markFieldCandidate(runtime.constraints.candidates[binding.index], eid),
-                    ),
-                );
-            }
         }
     },
 
@@ -3263,14 +3219,12 @@ export const StandardPhysicsPlugin: Plugin = {
         });
         runtime.physicsWorld = getWorld(id)!;
         syncWorldDefinition(runtime.physicsWorld, definition);
-        clearBodies(world, runtime);
         clearPhysicsEvents(world.resource(PhysicsEvents));
         reportStartup({ kind: "physics", threads: threads(world), artifact: artifact(world) });
     },
 
     dispose(world) {
         const runtime = runtimeFor(world);
-        clearBodies(world, runtime);
         clearPhysicsEvents(world.resource(PhysicsEvents));
         if (runtime.physicsWorld) destroyWorld(runtime.physicsWorld);
         runtime.physicsWorld = null;

@@ -92,6 +92,43 @@ test("world settings apply at the next fixed sync", async () => {
     }
 });
 
+test("each world setting edited alone applies at the next fixed sync", async () => {
+    const app = await createApp({ defaults: false, plugins: [StandardPhysicsPlugin] });
+    try {
+        const { world } = app;
+        world.tick();
+        const definition = world.resource(PhysicsWorldDefinition);
+        const state = physicsState(world)!;
+        for (const axis of ["x", "y", "z"] as const) {
+            definition.gravity[axis] = 4;
+            world.tick();
+            expect(state.gravity[axis]).toBe(4);
+        }
+        for (const [setting, held, value] of [
+            ["restitutionThreshold", "restitutionThreshold", 0.25],
+            ["restitutionIterations", "restitutionIterations", 5],
+            ["enableRestitutionPropagation", "enableRestitutionPropagation", true],
+            ["hitEventThreshold", "hitEventThreshold", 2],
+            ["contactHertz", "contactHertz", 20],
+            ["contactDampingRatio", "contactDampingRatio", 3],
+            ["contactSpeed", "contactSpeed", 1.5],
+            ["maximumLinearSpeed", "maxLinearSpeed", 50],
+            ["contactRecycleDistance", "contactRecycleDistance", 0.5],
+            ["enableSleep", "enableSleep", false],
+            ["enableContinuous", "enableContinuous", false],
+            ["enableWarmStarting", "enableWarmStarting", false],
+            ["enableSpeculative", "enableSpeculative", false],
+        ] as const) {
+            expect([setting, state[held]]).not.toEqual([setting, value]);
+            Object.assign(definition, { [setting]: value });
+            world.tick();
+            expect([setting, state[held]]).toEqual([setting, value]);
+        }
+    } finally {
+        app.dispose();
+    }
+});
+
 test("restitution controls default, clamp and ignore locked or destroyed worlds", async () => {
     const app = await createApp({ defaults: false, plugins: [StandardPhysicsPlugin] });
     const definition = app.world.resource(PhysicsWorldDefinition);

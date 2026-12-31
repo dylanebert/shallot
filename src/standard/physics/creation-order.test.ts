@@ -82,6 +82,18 @@ test("fixed sync preserves cross-kind authoring order in setup, after eid reuse 
         world.tick();
         expect(calls).toEqual(expected);
 
+        // An entity replaced before its first sync is created once, where its successor was authored.
+        calls.length = 0;
+        const replaced = world.create();
+        world.add(replaced, Body);
+        const between = world.create();
+        world.add(between, Body);
+        world.destroy(replaced);
+        expect(world.create()).toBe(replaced);
+        world.add(replaced, Body);
+        world.tick();
+        expect(calls).toEqual([`body ${between}`, `body ${replaced}`]);
+
         calls.length = 0;
         world.remove(first, Body);
         world.add(first, Body, { type: BodyType.Dynamic });

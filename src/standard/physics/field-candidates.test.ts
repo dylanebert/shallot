@@ -133,3 +133,18 @@ test("sorting orders the queue by eid, keeps its marks and drops what was droppe
     expect([7, 9, 30, 4].map((eid) => candidates.positions[eid])).toEqual([1, 2, 3, 0]);
     expect([7, 9, 30, 4].map((eid) => candidates.fieldMarks[eid])).toEqual([8, 2, 4, 0]);
 });
+
+test("a capture reads the marks of an eid past any it has read", () => {
+    const world = new World();
+    const Lone = component("candidate-lone", { a: f32 });
+    let eid = 0;
+    // The capture's own words are shared by every World in the process.
+    for (let i = 0; i < 9000; i++) eid = world.create();
+    world.add(eid, Lone, { a: 1 });
+    const candidates = createFieldCandidates();
+    captureFieldCandidate(world, candidates, {
+        index: 0,
+        dirty: [world.fieldStorage(Lone, "a")],
+    });
+    expect(candidates.eids.slice(0, candidates.count)).toEqual([eid]);
+});

@@ -6,9 +6,16 @@ import { createApp } from "../../engine/app";
 import { StandardPhysicsPlugin } from ".";
 import { defaultSurfaceMaterial } from "./common/types";
 import { BodyField, bodyField } from "./kernel/bodyrecords";
+import { WJ_LINEAR_HERTZ } from "./kernel/joint-layout";
 import * as joints from "./kernel/jointcolumns";
 import { KernelAllocationError } from "./kernel/kernel";
-import { physicsBodyIndex, physicsState, StepPhysicsSystem } from "./runtime";
+import {
+    physicsBodyIndex,
+    physicsState,
+    StepPhysicsSystem,
+    SyncPhysicsConstraintsSystem,
+    SyncPhysicsSystem,
+} from "./runtime";
 import * as shapes from "./shapes/shape";
 import { getShapeMaterial, readShapeSphere } from "./shapes/shape";
 import * as bodies from "./world/body";
@@ -123,6 +130,45 @@ test("after restoring an earlier image, its pending mark and a later write each 
         expect(getShapeMaterial(state, id, material).friction).toBe(0.125);
     } finally {
         app.dispose();
+    }
+});
+
+test("a joint edit after the body sync applies in the same tick as a new Body", async () => {
+    let edit = () => {};
+    const writer: System = {
+        name: "between",
+        group: "fixed",
+        after: [SyncPhysicsSystem],
+        before: [SyncPhysicsConstraintsSystem],
+        update: () => edit(),
+    };
+    const app = await createApp({
+        defaults: false,
+        plugins: [
+            StandardPhysicsPlugin,
+            { name: "Between", systems: [writer], recovery: "stateless" },
+        ],
+    });
+    try {
+        const world = app.world;
+        const spawn = () => {
+            const eid = world.create();
+            world.add(eid, Body);
+            return eid;
+        };
+        const joint = world.create();
+        world.add(joint, WeldJoint, { a: spawn(), b: spawn() });
+        world.tick();
+        const read = () => joints.readJointFloat(physicsState(world)!, 0, WJ_LINEAR_HERTZ);
+        for (const added of [false, true]) {
+            if (added) spawn();
+            const hertz = added ? 5 : 3;
+            edit = () => world.storage(WeldJoint).linearHertz.set(joint, hertz);
+            world.tick();
+            expect(read()).toBe(hertz);
+        }
+    } finally {
+        await app.dispose();
     }
 });
 

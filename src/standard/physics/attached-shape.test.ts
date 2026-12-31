@@ -3,7 +3,7 @@ import { expectWarning } from "../../../scripts/test-console";
 import { Body, BodyType, Compounds, Shape, ShapeKind, Sleeping } from "../../core/physics";
 import { GlobalTransform, Transform, TransformRuntime } from "../../core/transform";
 import { createApp } from "../../engine/app";
-import { PhysicsWorldDefinition, StandardPhysicsPlugin, setAwake } from ".";
+import { PhysicsWorldDefinition, StandardPhysicsPlugin, setAwake, setTargetTransform } from ".";
 import { setTransform } from "./runtime";
 
 for (const change of ["sensor", "geometry"] as const) {
@@ -139,6 +139,23 @@ test("an entity with a body of its own shows the body its Shape is attached to, 
         w.tick();
         w.tick();
         expect(shown()).toEqual([10, w.has(host, Sleeping)]);
+        // Returned to its own body, a target published after the tick is not derived away.
+        w.storage(Shape).body.set(own, 0);
+        w.tick();
+        const target = () => {
+            setTargetTransform(w, own, [30, 0, 0], [0, 0, 0, 1]);
+            w.storage(Transform).translation.x.set(own, 20);
+            w.step(0);
+            return w.get(own, GlobalTransform)!.translation[0];
+        };
+        expect(target()).toBe(30);
+        // Nor when a Shape on its own body goes.
+        w.remove(own, Shape);
+        expect(target()).toBe(30);
+        w.tick();
+        w.add(own, Shape, { body: host });
+        w.tick();
+        expect(shown()).toEqual([10, w.has(host, Sleeping)]);
         // Losing its own body changes neither, in a frame before the next tick or after it.
         w.remove(own, Body);
         w.step(0);
@@ -199,6 +216,23 @@ test("an entity reusing an attached Shape's eid is placed by its own Transform a
         w.restore(saved);
         w.storage(Transform).translation.x.set(shape, 6);
         expect(x()).toBe(6);
+    } finally {
+        await app.dispose();
+    }
+});
+
+test("a restored body with its own Shape derives a scale written before the next tick", async () => {
+    const app = await createApp({ defaults: false, plugins: [StandardPhysicsPlugin] });
+    try {
+        const w = app.world;
+        const eid = w.create();
+        w.add(eid, Body);
+        w.add(eid, Shape);
+        w.tick();
+        w.restore(w.snapshot());
+        w.storage(Transform).scale.set(eid, 2, 2, 2);
+        w.step(0);
+        expect(w.get(eid, GlobalTransform)!.scale).toEqual([2, 2, 2]);
     } finally {
         await app.dispose();
     }

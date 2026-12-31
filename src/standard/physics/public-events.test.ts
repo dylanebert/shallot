@@ -556,3 +556,38 @@ test("ray, shape-cast and overlap queries return the authored Shape and Body ent
         world.dispose();
     }
 });
+
+test("forty shapes hitting in one step each report their own material id", async () => {
+    const world = await physicsWorldForTest();
+    try {
+        world.resource(PhysicsWorldDefinition).hitEventThreshold = 0;
+        const floor = world.create();
+        world.add(floor, Transform, { translation: [0, -0.5, 0] });
+        world.add(floor, Body);
+        world.add(floor, Shape, { scale: [200, 1, 200] });
+        const balls = new Map<number, bigint>();
+        for (let i = 0; i < 40; i++) {
+            const eid = world.create();
+            world.add(eid, Transform, { translation: [i * 2 - 40, 0.55, 0] });
+            world.add(eid, Body, { type: BodyType.Dynamic, linearVelocity: [0, -10, 0] });
+            world.add(eid, Shape, {
+                kind: ShapeKind.Sphere,
+                enableHitEvents: 1,
+                userMaterialIdLow: i + 1,
+                userMaterialIdHigh: i,
+            });
+            balls.set(eid, BigInt(i + 1) | (BigInt(i) << 32n));
+        }
+        const { contactHit } = world.resource(PhysicsEvents);
+        for (let i = 0; i < 5 && contactHit.count === 0; i++) world.tick();
+        const hits = contactHit.records.slice(0, contactHit.count);
+        expect(hits).toHaveLength(40);
+        for (const { bodyA, bodyB, userMaterialIdA, userMaterialIdB } of hits) {
+            const ball = balls.get(world.resolve(bodyA)) ?? balls.get(world.resolve(bodyB))!;
+            expect(userMaterialIdA + userMaterialIdB).toBe(ball);
+        }
+    } finally {
+        await StandardPhysicsPlugin.dispose!(world);
+        world.dispose();
+    }
+});

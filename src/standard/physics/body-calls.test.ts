@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { expectWarning } from "../../../scripts/test-console";
 import {
     Body,
     BodyType,
@@ -437,6 +438,8 @@ test("a Character moves only a uniformly scaled kinematic capsule, and marks the
         world.add(eid, Body, { type: BodyType.Kinematic });
         world.add(eid, Shape, { kind: ShapeKind.Capsule });
         world.add(eid, Character, { velocity: [6, 0, 0] });
+        // No step publishes the pose here, so the move alone marks it.
+        world.resource(PhysicsWorldDefinition).enableAutomaticStep = false;
         const translation = world.fieldStorage(Transform, "translation");
         const x = () => world.storage(Transform).translation.x.get(eid);
         world.tick();
@@ -445,6 +448,15 @@ test("a Character moves only a uniformly scaled kinematic capsule, and marks the
         const since = world.incrementChangeTick();
         world.tick();
         expect(translation.changeTicks[eid >>> 5]).toBeGreaterThan(since);
+        // An uneven scale has no capsule: the shape is refused and the character waits.
+        const before = x();
+        world.storage(Transform).scale.set(eid, 1, 2, 1);
+        expectWarning(/requires uniform body Transform.scale/);
+        world.tick();
+        expect(x()).toBe(before);
+        world.storage(Transform).scale.set(eid, 1, 1, 1);
+        world.tick();
+        expect(x()).toBeGreaterThan(before);
         world.storage(Body).type.set(eid, BodyType.Dynamic);
         expect(() => world.tick()).toThrow(
             `Character entity ${eid} requires a kinematic capsule Body`,

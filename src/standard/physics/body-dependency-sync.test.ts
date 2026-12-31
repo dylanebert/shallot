@@ -208,3 +208,31 @@ test("adding a missing Body satisfies indexed shape and joint dependencies, incl
         await app.dispose();
     }
 });
+
+test("re-adding a Body realizes its joints of one kind in the order they joined it", async () => {
+    const app = await createApp({ defaults: false, plugins: [StandardPhysicsPlugin] });
+    const world = app.world;
+    const [a, b, c] = [0, 1, 2].map(() => {
+        const eid = world.create();
+        world.add(eid, Body);
+        return eid;
+    }) as [number, number, number];
+    const first = world.create();
+    world.add(first, RevoluteJoint, { a, b: c });
+    const second = world.create();
+    world.add(second, RevoluteJoint, { a, b });
+    world.tick();
+    // The lower eid joins last.
+    world.storage(RevoluteJoint).b.set(first, b);
+    world.tick();
+    const joint = spyOn(authoring, "jointDef");
+    try {
+        world.remove(b, Body);
+        world.add(b, Body);
+        world.tick();
+        expect(joint.mock.calls.map((call) => call[2])).toEqual([second, first]);
+    } finally {
+        joint.mockRestore();
+        await app.dispose();
+    }
+});

@@ -1205,10 +1205,3 @@ export function restoreConstraints(
     }
     cache.warnedJoints.clear();
 }
-export function resetConstraints(cache: ConstraintCache): void {
-    cache.liveJoints.clear();
-    for (const index of cache.dependenciesA) index.clear();
-    for (const index of cache.dependenciesB) index.clear();
-    for (const candidates of cache.candidates) clearFieldCandidates(candidates);
-    cache.warnedJoints.clear();
-}

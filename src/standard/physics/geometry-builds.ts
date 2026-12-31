@@ -114,8 +114,8 @@ function restore<Def extends { name: string }, Built extends object>(
     const registry = world.resource(geometry.registry);
     const builds = world.resource(geometry.builds);
     for (const [id, built, key] of captured) {
-        const def = registry.get(id);
-        if (!def) continue;
+        // The registry was restored from the same image.
+        const def = registry.get(id)!;
         if (key === undefined) builds.set(def, built);
         else {
             const scaled = world.resource(geometry.scaled);

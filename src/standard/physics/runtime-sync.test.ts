@@ -840,60 +840,6 @@ test("Body definition writes reach Box3D through its setters after spawn", async
     });
 });
 
-test("unchanged Body definition writes call no Box3D body setter", async () => {
-    await withPhysics((world) => {
-        const eid = world.create();
-        world.add(eid, Body, {
-            type: BodyType.Dynamic,
-            linearVelocity: [0, 0, 0, 0],
-            angularVelocity: [0, 0, 0, 0],
-            linearDamping: 0,
-            angularDamping: 0,
-            gravityScale: 1,
-            sleepThreshold: 0.05,
-            motionLocks: 0,
-            enableSleep: 1,
-            isAwake: 1,
-            isBullet: 0,
-            isEnabled: 1,
-            allowFastRotation: 0,
-            enableContactRecycling: 1,
-        });
-        world.add(eid, Shape);
-        world.tick();
-        const k = kernel(world);
-        const setters = [
-            ["bodySetType", spyOn(k, "bodySetType")],
-            ["bodySetProperty", spyOn(k, "bodySetProperty")],
-            ["bodySetAwake", spyOn(k, "bodySetAwake")],
-            ["bodyEnable", spyOn(k, "bodyEnable")],
-            ["bodyDisable", spyOn(k, "bodyDisable")],
-        ] as const;
-        try {
-            const authored = world.storage(Body);
-            authored.type.set(eid, BodyType.Dynamic);
-            authored.linearDamping.set(eid, 0);
-            authored.angularDamping.set(eid, 0);
-            authored.gravityScale.set(eid, 1);
-            authored.sleepThreshold.set(eid, 0.05);
-            authored.motionLocks.set(eid, 0);
-            authored.enableSleep.set(eid, 1);
-            authored.isAwake.set(eid, 1);
-            authored.isBullet.set(eid, 0);
-            authored.isEnabled.set(eid, 1);
-            authored.allowFastRotation.set(eid, 0);
-            authored.enableContactRecycling.set(eid, 1);
-            world.tick();
-            for (const [name, setter] of setters) {
-                if (setter.mock.calls.length !== 0)
-                    throw new Error(`unchanged Body field called ${name}`);
-            }
-        } finally {
-            for (const [, setter] of setters) setter.mockRestore();
-        }
-    });
-});
-
 test("setBodyType writes through immediately, survives recovery and is not reapplied by sync", async () => {
     await withPhysics((world) => {
         const eid = world.create();

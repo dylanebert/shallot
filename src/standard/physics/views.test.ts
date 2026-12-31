@@ -3,6 +3,8 @@ import { Body, Shape, ShapeKind } from "../../core/physics";
 import { Transform } from "../../core/transform";
 import { createApp, type Plugin, type System, World } from "../../engine";
 import {
+    Character,
+    CharacterPlugin,
     castShape,
     type PhysicsQueryHit,
     PhysicsWorldDefinition,
@@ -458,6 +460,44 @@ test("a teleport that grows memory leaves the pose re-check reading later bodies
         } finally {
             setter.mockRestore();
         }
+    } finally {
+        app.dispose();
+    }
+});
+
+test("a character's move that grows memory publishes the move", async () => {
+    const app = await createApp({
+        defaults: false,
+        plugins: [CharacterPlugin],
+        setup(world) {
+            world.resource(PhysicsWorldDefinition).workerCount = 0;
+        },
+    });
+    try {
+        const { world } = app;
+        const eid = world.create();
+        world.add(eid, Body, { type: BodyType.Kinematic });
+        world.add(eid, Shape, { kind: ShapeKind.Capsule });
+        world.add(eid, Transform, { translation: [0, 2, 0] });
+        world.add(eid, Character, { velocity: [6, 0, 0], pogoRest: 3 });
+        const floor = world.create();
+        world.add(floor, Transform, { translation: [0, 0, 0] });
+        world.add(floor, Body);
+        world.add(floor, Shape, { scale: [20, 1, 20] });
+        world.tick();
+        const k = kernel(world);
+        const move = k.characterMove;
+        const spy = spyOn(k, "characterMove").mockImplementation((...args) => {
+            move(...args);
+            detach(world);
+        });
+        try {
+            world.tick();
+        } finally {
+            spy.mockRestore();
+        }
+        expect(world.get(eid, Transform)!.translation[0]).toBeCloseTo(0.2);
+        expect(world.get(eid, Character)!.groundState).toBe(1);
     } finally {
         app.dispose();
     }
