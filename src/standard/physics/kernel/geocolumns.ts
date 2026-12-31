@@ -2,7 +2,7 @@ import type { SurfaceMaterial } from "../common/types";
 import type { CompoundData } from "../shapes/compound";
 import type { HeightFieldData } from "../shapes/heightfield";
 import type { HullData } from "../shapes/hull";
-import { hash64NonZero, hullByteCount, hullImage, writeHullImage } from "../shapes/hullbytes";
+import { hullByteCount, hullImage, writeHullImage } from "../shapes/hullbytes";
 import type { MeshData } from "../shapes/mesh";
 import type { WorldState } from "../world/world";
 import { kernel } from "./kernel";
@@ -142,7 +142,6 @@ function meshImage(m: MeshData): Uint8Array {
     for (let i = 0; i < m.materialIndices.length; ++i)
         v.setUint8(materialOffset + i, m.materialIndices[i]);
     for (let i = 0; i < m.flags.length; ++i) v.setUint8(flagsOffset + i, m.flags[i]);
-    v.setBigUint64(8, hash64NonZero(bytes), true);
     return bytes;
 }
 function heightImage(h: HeightFieldData): Uint8Array {
@@ -179,7 +178,6 @@ function heightImage(h: HeightFieldData): Uint8Array {
     for (let i = 0; i < h.materialIndices.length; ++i)
         v.setUint8(materialOffset + i, h.materialIndices[i]);
     for (let i = 0; i < h.flags.length; ++i) v.setUint8(flagsOffset + i, h.flags[i]);
-    v.setBigUint64(8, hash64NonZero(bytes), true);
     return bytes;
 }
 function treeImage(words: Uint32Array): Uint8Array {

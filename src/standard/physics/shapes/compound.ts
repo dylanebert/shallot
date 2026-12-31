@@ -1,6 +1,5 @@
 // Box3D compound.c (Erin Catto, MIT). Inner-tree build order determines child query order,
 // contact ids and solver order. Material indices follow first-seen order across child types.
-// sharedHullCount and sharedMeshCount are diagnostics; children retain their geometry references.
 
 import { ALL_BITS_HI, ALL_BITS_LO } from "../common/constants";
 import type { AABB, Transform, Vec3 } from "../common/records";
@@ -66,8 +65,6 @@ export type CompoundData = {
     hulls: CompoundHull[];
     meshes: CompoundMesh[];
     spheres: CompoundSphere[];
-    sharedHullCount: number;
-    sharedMeshCount: number;
 };
 
 /**
@@ -95,68 +92,6 @@ function materialsEqual(a: SurfaceMaterial, b: SurfaceMaterial): boolean {
         a.userMaterialId === b.userMaterialId &&
         a.customColor === b.customColor
     );
-}
-
-const vec3Equal = (a: Vec3, b: Vec3): boolean => a.x === b.x && a.y === b.y && a.z === b.z;
-
-// b3CompareMeshes uses serialized bytes; this representation compares fields for sharedMeshCount.
-function meshesEqual(a: MeshData, b: MeshData): boolean {
-    if (a === b) {
-        return true;
-    }
-    if (
-        a.surfaceArea !== b.surfaceArea ||
-        a.treeHeight !== b.treeHeight ||
-        a.degenerateCount !== b.degenerateCount ||
-        a.materialCount !== b.materialCount ||
-        a.nodes.length !== b.nodes.length ||
-        a.vertices.length !== b.vertices.length ||
-        a.triangles.length !== b.triangles.length ||
-        a.materialIndices.length !== b.materialIndices.length ||
-        a.flags.length !== b.flags.length ||
-        !vec3Equal(a.bounds.lowerBound, b.bounds.lowerBound) ||
-        !vec3Equal(a.bounds.upperBound, b.bounds.upperBound)
-    ) {
-        return false;
-    }
-    for (let i = 0; i < a.vertices.length; ++i) {
-        if (!vec3Equal(a.vertices[i], b.vertices[i])) {
-            return false;
-        }
-    }
-    for (let i = 0; i < a.triangles.length; ++i) {
-        const ta = a.triangles[i];
-        const tb = b.triangles[i];
-        if (ta.index1 !== tb.index1 || ta.index2 !== tb.index2 || ta.index3 !== tb.index3) {
-            return false;
-        }
-    }
-    for (let i = 0; i < a.materialIndices.length; ++i) {
-        if (a.materialIndices[i] !== b.materialIndices[i]) {
-            return false;
-        }
-    }
-    for (let i = 0; i < a.flags.length; ++i) {
-        if (a.flags[i] !== b.flags[i]) {
-            return false;
-        }
-    }
-    for (let i = 0; i < a.nodes.length; ++i) {
-        const na = a.nodes[i];
-        const nb = b.nodes[i];
-        if (
-            na.leaf !== nb.leaf ||
-            na.axis !== nb.axis ||
-            na.childOffset !== nb.childOffset ||
-            na.triangleCount !== nb.triangleCount ||
-            na.triangleOffset !== nb.triangleOffset ||
-            !vec3Equal(na.lowerBound, nb.lowerBound) ||
-            !vec3Equal(na.upperBound, nb.upperBound)
-        ) {
-            return false;
-        }
-    }
-    return true;
 }
 
 /**
@@ -256,17 +191,14 @@ export function createCompound(def: CompoundDef): CompoundData | null {
     }
 
     const hulls: CompoundHull[] = [];
-    const sharedHullHashes = new Set<bigint>();
     for (const hd of hullDefs) {
         boxes.push(computeHullAABB(hd.hull, hd.transform));
 
         const materialIndex = getOrInsertMaterial(hd.material);
         hulls.push({ hull: hd.hull, transform: hd.transform, materialIndex });
-        sharedHullHashes.add(hd.hull.hash);
     }
 
     const meshes: CompoundMesh[] = [];
-    const sharedMeshes: MeshData[] = [];
     for (const md of meshDefs) {
         boxes.push(computeMeshAABB(md.meshData, md.transform, md.scale));
 
@@ -281,9 +213,6 @@ export function createCompound(def: CompoundDef): CompoundData | null {
             scale: { x: f32(md.scale.x), y: f32(md.scale.y), z: f32(md.scale.z) },
             materialIndices,
         });
-        if (sharedMeshes.every((m) => meshesEqual(m, md.meshData) === false)) {
-            sharedMeshes.push(md.meshData);
-        }
     }
 
     const spheres: CompoundSphere[] = [];
@@ -307,7 +236,5 @@ export function createCompound(def: CompoundDef): CompoundData | null {
         hulls,
         meshes,
         spheres,
-        sharedHullCount: sharedHullHashes.size,
-        sharedMeshCount: sharedMeshes.length,
     };
 }

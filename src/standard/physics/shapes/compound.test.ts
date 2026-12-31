@@ -23,7 +23,13 @@ import { type Capsule, computeCapsuleAABB, computeSphereAABB, type Sphere } from
 import gold from "./geometry.gold.json";
 import { computeHullAABB, type HullData } from "./hull";
 import { computeMeshAABB, createBoxMesh, type MeshData } from "./mesh";
-import { computeShapeAABB, createCompoundShape, destroyShape, shapeIsValid } from "./shape";
+import {
+    computeShapeAABB,
+    createCompoundShape,
+    destroyShape,
+    getShapeGeometryReference,
+    shapeIsValid,
+} from "./shape";
 
 const dv = new DataView(new ArrayBuffer(4));
 function fromBits(hex: string): number {
@@ -104,14 +110,27 @@ type CompoundGold = {
 const cGold = (name: string) =>
     gold.compounds.find((c) => c.name === name) as unknown as CompoundGold;
 
+/** The distinct hulls and meshes a compound's kernel image stores, from its header. */
+function shared(c: CompoundData): { hulls: number; meshes: number } {
+    const world = createTestWorld();
+    try {
+        const body = createTestBody(world, { type: BodyType.Static });
+        const shape = createCompoundShape(world, body, testShapeDef(), c)!;
+        const words = world.shapeStore.materialU;
+        const image = getShapeGeometryReference(world, shape) >>> 2;
+        return { hulls: words[image + 18]!, meshes: words[image + 21]! };
+    } finally {
+        destroyTestWorld(world);
+    }
+}
+
 function assertCompound(c: CompoundData, g: CompoundGold) {
     expect(c.capsules.length).toBe(g.capsuleCount);
     expect(c.hulls.length).toBe(g.hullCount);
     expect(c.meshes.length).toBe(g.meshCount);
     expect(c.spheres.length).toBe(g.sphereCount);
     expect(c.materialCount).toBe(g.materialCount);
-    expect(c.sharedHullCount).toBe(g.sharedHullCount);
-    expect(c.sharedMeshCount).toBe(g.sharedMeshCount);
+    expect(shared(c)).toEqual({ hulls: g.sharedHullCount, meshes: g.sharedMeshCount });
 
     // Materials, bit for bit + user id + color.
     const materials = getCompoundMaterials(c);
@@ -298,8 +317,7 @@ test("createCompound sorts the children of the mixed scene and of a lone capsule
         expect(c.meshes.length).toBe(1);
         expect(c.spheres.length).toBe(2);
         expect(c.materialCount).toBe(1);
-        expect(c.sharedHullCount).toBe(1);
-        expect(c.sharedMeshCount).toBe(1);
+        expect(shared(c)).toEqual({ hulls: 1, meshes: 1 });
     });
 
     nativeCase("CompoundCreateSingleType — one child of each type in isolation", () => {
@@ -321,7 +339,7 @@ test("createCompound sorts the children of the mixed scene and of a lone capsule
             hulls: [{ hull: box, transform: transform.identity(), material: parityMat }],
         }) as CompoundData;
         expect(hull.hulls.length).toBe(1);
-        expect(hull.sharedHullCount).toBe(1);
+        expect(shared(hull).hulls).toBe(1);
         expect(hull.capsules.length).toBe(0);
 
         const md = createBoxMesh(vector.zero(), v(1, 1, 1), false);
@@ -337,7 +355,7 @@ test("createCompound sorts the children of the mixed scene and of a lone capsule
             ],
         }) as CompoundData;
         expect(mesh.meshes.length).toBe(1);
-        expect(mesh.sharedMeshCount).toBe(1);
+        expect(shared(mesh).meshes).toBe(1);
 
         const sphere = createCompound({
             spheres: [{ sphere: { center: v(0, 0, 0), radius: 1 }, material: parityMat }],
@@ -443,7 +461,7 @@ test("a compound's shared hull and shared mesh counts deduplicate identical geom
                 ],
             }) as CompoundData;
             expect(samePtr.hulls.length).toBe(2);
-            expect(samePtr.sharedHullCount).toBe(1);
+            expect(shared(samePtr).hulls).toBe(1);
 
             // Distinct pointers, identical content → still 1 (content dedup by hash).
             const box2 = makeBoxHull(0.5, 0.5, 0.5);
@@ -453,7 +471,7 @@ test("a compound's shared hull and shared mesh counts deduplicate identical geom
                     { hull: box2, transform: transform.identity(), material: parityMat },
                 ],
             }) as CompoundData;
-            expect(sameContent.sharedHullCount).toBe(1);
+            expect(shared(sameContent).hulls).toBe(1);
 
             // Genuinely different hulls → 2.
             const other = makeBoxHull(1, 0.5, 0.25);
@@ -463,7 +481,7 @@ test("a compound's shared hull and shared mesh counts deduplicate identical geom
                     { hull: other, transform: transform.identity(), material: parityMat },
                 ],
             }) as CompoundData;
-            expect(distinct.sharedHullCount).toBe(2);
+            expect(shared(distinct).hulls).toBe(2);
         },
     );
 
@@ -483,19 +501,19 @@ test("a compound's shared hull and shared mesh counts deduplicate identical geom
                 meshes: [meshDef(md, v(0, 0, 0)), meshDef(md, v(3, 0, 0))],
             }) as CompoundData;
             expect(samePtr.meshes.length).toBe(2);
-            expect(samePtr.sharedMeshCount).toBe(1);
+            expect(shared(samePtr).meshes).toBe(1);
 
             const md2 = createBoxMesh(vector.zero(), v(1, 1, 1), false);
             const sameContent = createCompound({
                 meshes: [meshDef(md, v(0, 0, 0)), meshDef(md2, v(0, 0, 0))],
             }) as CompoundData;
-            expect(sameContent.sharedMeshCount).toBe(1);
+            expect(shared(sameContent).meshes).toBe(1);
 
             const mdOther = createBoxMesh(vector.zero(), v(2, 1, 0.5), false);
             const distinct = createCompound({
                 meshes: [meshDef(md, v(0, 0, 0)), meshDef(mdOther, v(0, 0, 0))],
             }) as CompoundData;
-            expect(distinct.sharedMeshCount).toBe(2);
+            expect(shared(distinct).meshes).toBe(2);
         },
     );
 });

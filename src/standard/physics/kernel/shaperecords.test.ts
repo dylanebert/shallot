@@ -39,12 +39,7 @@ test("shape records, links, proxies, filters, inline materials, u16 generations 
     try {
         const body = createTestBody(world, { type: BodyType.Dynamic });
         const sphere = { center: { x: 0.25, y: 0.5, z: -0.25 }, radius: 0.5 };
-        const a = createSphereShape(
-            world,
-            body,
-            testShapeDef({ density: 2.5, name: "first" }),
-            sphere,
-        )!;
+        const a = createSphereShape(world, body, testShapeDef({ density: 2.5 }), sphere)!;
         const b = createSphereShape(
             world,
             body,
@@ -98,7 +93,6 @@ test("shape records, links, proxies, filters, inline materials, u16 generations 
         setShapeFilter(world, a, filter);
         const data = { mutable: 1 };
         world.shapeUserData[ai] = data;
-        world.shapeNames[ai] = "captured name";
         const saved = snapshot(world);
         world.shapeStore.refreshViews();
         const shapeWords = world.shapeStore.shapeU.slice(
@@ -120,7 +114,6 @@ test("shape records, links, proxies, filters, inline materials, u16 generations 
         restore(world, saved);
         expect(shapeIsValid(world, shapeId(world, ai))).toBe(true);
         expect(world.shapeUserData[ai]).toBe(data);
-        expect(world.shapeNames[ai]).toBe("captured name");
         expect(world.shapeStore.shapeU.slice(ai * SHAPE_STRIDE, (ai + 1) * SHAPE_STRIDE)).toEqual(
             shapeWords,
         );
@@ -149,14 +142,14 @@ test("shape records, links, proxies, filters, inline materials, u16 generations 
     }
 });
 
-test("shape names, event flags and fresh mass/bounds outputs retain captured associations through restore", () => {
+test("event flags and fresh mass/bounds outputs retain captured associations through restore", () => {
     const world = createTestWorld();
     try {
         const body = createTestBody(world, { type: BodyType.Dynamic });
         const shape = createSphereShape(
             world,
             body,
-            testShapeDef({ name: "authored", density: 2.5, enableSensorEvents: true }),
+            testShapeDef({ density: 2.5, enableSensorEvents: true }),
             {
                 center: { x: 0, y: 0, z: 0 },
                 radius: 1,
@@ -166,7 +159,6 @@ test("shape names, event flags and fresh mass/bounds outputs retain captured ass
         setShapeFlag(world, shape, ShapeFlags.enableHitEvents, true);
         const saved = snapshot(world);
         const output = {
-            name: world.shapeNames[shape] ?? "",
             type: shapeField(world, shape, ShapeField.type),
             density: shapeScalar(world, shape, ShapeField.density),
             body: bodyField(world, shapeField(world, shape, ShapeField.bodyId), BodyField.id),
@@ -180,7 +172,6 @@ test("shape names, event flags and fresh mass/bounds outputs retain captured ass
             }),
         };
         expect(output).toMatchObject({
-            name: "authored",
             type: ShapeType.Sphere,
             density: 2.5,
             body,
@@ -197,23 +188,15 @@ test("shape names, event flags and fresh mass/bounds outputs retain captured ass
                 upperBound: { x: 0, y: 0, z: 0 },
             }).lowerBound.x,
         ).not.toBe(100);
-        world.shapeNames[shape] = "later";
         setShapeFlag(world, shape, ShapeFlags.enableSensorEvents, false);
         setShapeFlag(world, shape, ShapeFlags.enableContactEvents, false);
         setShapeFlag(world, shape, ShapeFlags.enableHitEvents, false);
         restore(world, saved);
         expect([
-            world.shapeNames[shape],
             shapeFlag(world, shape, ShapeFlags.enableSensorEvents),
             shapeFlag(world, shape, ShapeFlags.enableContactEvents),
             shapeFlag(world, shape, ShapeFlags.enableHitEvents),
-        ]).toEqual(["authored", true, true, true]);
-        destroyShape(world, shape, true);
-        const fresh = createSphereShape(world, body, testShapeDef(), {
-            center: { x: 0, y: 0, z: 0 },
-            radius: 1,
-        })!;
-        expect(world.shapeNames[fresh] ?? "").toBe("");
+        ]).toEqual([true, true, true]);
     } finally {
         destroyTestWorld(world);
     }

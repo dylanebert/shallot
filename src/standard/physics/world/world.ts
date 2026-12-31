@@ -26,13 +26,7 @@ import type { Vec3 } from "../common/records";
 
 const f32 = Math.fround;
 
-import {
-    type Capacity,
-    defaultShapeDef,
-    type MixCallback,
-    type ShapeDef,
-    type WorldDef,
-} from "../common/types";
+import type { MixCallback, WorldDef } from "../common/types";
 import { type BodyStore, createBodyStore } from "../kernel/bodycolumns";
 import { hullDatabaseIndex, stageHullUpload } from "../kernel/geocolumns";
 import { islandKernel } from "../kernel/islandcolumns";
@@ -65,17 +59,14 @@ export type WorldState = {
 
     /** Public body records are the authoring/handle bridge; lifecycle lives in wasm. */
     bodyUserData: unknown[];
-    bodyNames: string[];
 
     jointUserData: unknown[];
 
     /** Caller geometry identities are opaque snapshot metadata; geometry bytes live only in-kernel. */
     geometryIdentityValues: Map<number, object>;
     shapeUserData: unknown[];
-    shapeNames: string[];
     /** ECS identity for callback arguments, queries and events, keyed by solver shape slot and generation. */
     shapeEntities: ShapeEntities;
-    shapeDefInput: ShapeDef;
 
     geometryUploadScratch?: import("../kernel/geocolumns").GeometryUploadScratch;
     manifoldStore: ManifoldStore;
@@ -113,7 +104,6 @@ export type WorldState = {
     restitutionCallback: MixCallback | null;
 
     generation: number;
-    maxCapacity: Capacity;
 
     invH: number;
     invDt: number;
@@ -145,17 +135,9 @@ export function removeHullFromDatabase(world: WorldState, data: HullData | numbe
 
 // --- world registry --------------------------------------------------------------------------
 
+/** The live worlds, and each slot's generation: a destroyed world is not retained by its slot. */
 const worlds: (WorldState | undefined)[] = [];
-function makeCapacity(c?: Capacity): Capacity {
-    return {
-        staticShapeCount: c?.staticShapeCount ?? 0,
-        dynamicShapeCount: c?.dynamicShapeCount ?? 0,
-        staticBodyCount: c?.staticBodyCount ?? 0,
-        dynamicBodyCount: c?.dynamicBodyCount ?? 0,
-        contactCount: c?.contactCount ?? 0,
-    };
-}
-
+const generations: number[] = Array(MAX_WORLDS).fill(0);
 function makeWorldState(
     world: import("../../../engine").World | undefined,
     def: WorldDef,
@@ -165,19 +147,17 @@ function makeWorldState(
     // Round every user float to f32 once at ingress; the C def is f32, so an f64 scalar would feed the
     // solver an extra bit and break bit-exact parity. Callbacks/capacity/bigints pass through.
     def = froundConfig(def);
-    const capacity = makeCapacity(def.capacity);
-    kernel(world).graphCreate(capacity.staticBodyCount + capacity.dynamicBodyCount);
+    kernel(world).graphCreate(
+        (def.capacity?.staticBodyCount ?? 0) + (def.capacity?.dynamicBodyCount ?? 0),
+    );
 
     const physicsWorld: WorldState = {
         ecsState: world,
         bodyUserData: [],
-        bodyNames: [],
         jointUserData: [],
         geometryIdentityValues: new Map(),
         shapeUserData: [],
-        shapeNames: [],
         shapeEntities: createShapeEntities(),
-        shapeDefInput: defaultShapeDef(),
         manifoldStore: createManifoldStore(world, worldId),
         bodyStore: createBodyStore(world, worldId),
         shapeStore: createShapeStore(world, worldId),
@@ -205,7 +185,6 @@ function makeWorldState(
         frictionCallback: def.frictionCallback ?? null,
         restitutionCallback: def.restitutionCallback ?? null,
         generation,
-        maxCapacity: capacity,
         invH: 0,
         invDt: 0,
         worldId,
@@ -234,8 +213,7 @@ export function createWorld(
     const owner = kernel(world);
     let worldId = -1;
     for (let i = 0; i < MAX_WORLDS; ++i) {
-        const w = worlds[i];
-        if (w === undefined || w.inUse === false) {
+        if (worlds[i] === undefined) {
             worldId = i;
             break;
         }
@@ -247,7 +225,7 @@ export function createWorld(
     owner.bodySetActiveWorld(worldId);
     owner.residentResetWorld(worldId);
 
-    const generation = worlds[worldId]?.generation ?? 0;
+    const generation = generations[worldId];
     const physicsWorld = makeWorldState(world, def, worldId, generation);
     worldSetIsotropicInertiaTolerance(physicsWorld, def.isotropicInertiaTolerance);
     worlds[worldId] = physicsWorld;
@@ -262,7 +240,7 @@ export function getWorld(id: WorldId): WorldState | undefined {
         return undefined;
     }
     const w = worlds[i];
-    if (w === undefined || w.inUse === false || w.worldId !== i || w.generation !== id.generation) {
+    if (w === undefined || w.generation !== id.generation) {
         return undefined;
     }
     return w;
@@ -274,8 +252,7 @@ export function worldIsValid(id: WorldId): boolean {
 }
 
 export function worldStateIsValid(state: WorldState): boolean {
-    const id = state.worldId;
-    return id >= 0 && id < MAX_WORLDS && worlds[id] === state && state.inUse;
+    return worlds[state.worldId] === state;
 }
 
 export function worldSetGravity(world: WorldState, gravity: Vec3): void {
@@ -391,17 +368,14 @@ export function destroyWorld(world: WorldState): void {
 
     kernel(world.ecsState).worldDestroyKernel(world.worldId);
     world.shapeUserData.fill(undefined);
-    world.shapeNames.fill("");
     world.geometryIdentityValues.clear();
     world.customFilterCallback = null;
     world.preSolveCallback = null;
 
-    // Wipe but preserve+bump generation so stale ids to this (possibly recycled) slot are detected.
-    const generation = world.generation;
     world.geometryUploadScratch = undefined;
     world.inUse = false;
-    world.worldId = 0;
-    world.generation = (generation + 1) & 0xffff;
+    worlds[world.worldId] = undefined;
+    generations[world.worldId] = (world.generation + 1) & 0xffff;
 }
 
 /** @returns entity counts for a world (b3World_GetCounters). */

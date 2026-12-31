@@ -315,7 +315,6 @@ function createShapeInternal(
 
     writeShapeFilterValue(world, shape, def.filter);
     world.shapeUserData[shape] = def.userData;
-    world.shapeNames[shape] = def.name ?? "";
     // The kernel pool advanced the generation at allocation; the public bridge only carries it.
 
     const materials =
@@ -522,7 +521,6 @@ export function destroyShape(world: WorldState, shape: Shape, updateBodyMass: bo
     kernel(world.ecsState).shapeDestroyWorld(world.worldId, shape, updateBodyMass);
     releaseGeometryIdentities(world);
     world.shapeUserData[shape] = undefined;
-    world.shapeNames[shape] = "";
     world.locked = false;
 }
 

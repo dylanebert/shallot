@@ -33,10 +33,6 @@ export const OVERFLOW_INDEX = GRAPH_COLOR_COUNT - 1;
 /// solver priority (built from the high end) to reduce push-through tunneling.
 export const DYNAMIC_COLOR_COUNT = GRAPH_COLOR_COUNT - 4;
 
-/// Body name length including the null terminator in C (B3_BODY_NAME_LENGTH). Names are plain JS
-/// strings here; kept only to truncate to the reference limit.
-export const BODY_NAME_LENGTH = 18;
-
 /// Default collision category and mask bits: all bits set (B3_DEFAULT_CATEGORY_BITS /
 /// B3_DEFAULT_MASK_BITS = UINT64_MAX). Real u64 → bigint on the public filter types.
 export const DEFAULT_CATEGORY_BITS = 0xffffffffffffffffn;

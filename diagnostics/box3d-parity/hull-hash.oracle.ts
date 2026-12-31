@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { createHull, makeBoxHull, makeOffsetBoxHull } from "../../src/standard/physics/shapes/build-hull";
-import { hash64NonZero, hullImage } from "../../src/standard/physics/shapes/hullbytes";
+import { hullImage } from "../../src/standard/physics/shapes/hullbytes";
 import { nativeBinary } from "./native";
 
 test("hull byte images and full 64-bit hashes equal direct native box construction", () => {
@@ -25,10 +25,6 @@ test("hull byte images and full 64-bit hashes equal direct native box constructi
         expect(() => expect(image).toEqual(native)).toThrow();
         image[image.length - 1] ^= 1;
         expect(() => expect(hull.hash ^ 1n).toBe(nativeHash)).toThrow();
-        image.fill(0, 8, 16);
-        expect(hash64NonZero(image)).toBe(nativeHash);
-        image[image.length - 1] ^= 1;
-        expect(hash64NonZero(image)).not.toBe(nativeHash);
         offset += byteCount;
     }
     expect(offset).toBe(bytes.length);

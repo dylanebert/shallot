@@ -3,7 +3,6 @@ import { BodyType, defaultSurfaceMaterial, ShapeType } from "../common/types";
 import { makeBoxHull } from "../shapes/build-hull";
 import { createCompound } from "../shapes/compound";
 import { createGrid } from "../shapes/heightfield";
-import { hash64NonZero } from "../shapes/hullbytes";
 import { createBoxMesh, createGridMesh } from "../shapes/mesh";
 import { createCompoundShape, createHeightFieldShape, createMeshShape } from "../shapes/shape";
 import { createTestBody, createTestWorld, destroyTestWorld, testShapeDef } from "../testing";
@@ -20,16 +19,6 @@ function image(world: WorldState, shape: number): Uint8Array {
     const sizeWord = shapeField(world, shape, ShapeField.type) === ShapeType.Compound ? 2 : 4;
     return new Uint8Array(u.buffer, record, u[record / 4 + sizeWord]);
 }
-function checkHash(bytes: Uint8Array): void {
-    const copy = bytes.slice();
-    const view = new DataView(copy.buffer);
-    const hash = view.getBigUint64(8, true);
-    view.setBigUint64(8, 0n, true);
-    expect(hash64NonZero(copy)).toBe(hash);
-    copy[copy.length - 1] ^= 1;
-    expect(hash64NonZero(copy)).not.toBe(hash);
-}
-
 test("mesh and height-field uploads have native headers, packed nodes, byte flags/materials and short heights", () => {
     const world = createTestWorld();
     try {
@@ -69,7 +58,6 @@ test("mesh and height-field uploads have native headers, packed nodes, byte flag
                 ),
             ),
         ).toEqual(mesh.flags);
-        checkHash(meshBytes);
         const fieldBytes = image(world, fieldShape);
         const h = new DataView(fieldBytes.buffer, fieldBytes.byteOffset, fieldBytes.byteLength);
         expect(h.getBigUint64(0, true)).toBe(0x8e41e5fb084848f8n);
@@ -101,7 +89,6 @@ test("mesh and height-field uploads have native headers, packed nodes, byte flag
                 ),
             ),
         ).toEqual(field.flags);
-        checkHash(fieldBytes);
     } finally {
         destroyTestWorld(world);
     }

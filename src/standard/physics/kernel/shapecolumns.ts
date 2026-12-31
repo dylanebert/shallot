@@ -1,6 +1,11 @@
 import type { World } from "../../../engine";
 import type { AABB } from "../common/records";
-import type { ShapeDef, ShapeType, SurfaceMaterial } from "../common/types";
+import {
+    defaultSurfaceMaterial,
+    type ShapeDef,
+    type ShapeType,
+    type SurfaceMaterial,
+} from "../common/types";
 import type { Shape } from "../shapes/shape";
 import type { WorldState } from "../world/world";
 import { kernel } from "./kernel";
@@ -141,17 +146,13 @@ export class ShapeStore extends KernelViews {
 
     /** Material record `id`'s user material id, built once per distinct value of its id words. */
     userMaterialId(id: number): bigint {
-        const o = id;
-        const material = this.materialU;
-        const low = material[o + 6];
-        const high = material[o + 7];
+        const low = this.materialU[id + 6];
+        const high = this.materialU[id + 7];
         let cached = this._ids.get(id);
         if (!cached || cached.low !== low || cached.high !== high) {
             cached = { low, high, value: BigInt(low) | (BigInt(high) << 32n) };
             this._ids.set(id, cached);
         }
-        if (cached.value < 0n || cached.value > 0xffffffffffffffffn)
-            cached.value = this._materialData.getBigUint64((o + 6) * 4, true);
         return cached.value;
     }
 
@@ -190,31 +191,11 @@ export function createShapeStore(world: World | undefined, worldId: number): Sha
     return new ShapeStore(world, worldId);
 }
 
-/** Read live materials from the kernel. The returned objects are bridge values;
- * simulation decisions always re-read this column rather than a Shape.materials authoring array. */
+/** Independent copies of a shape's live materials. */
 export function readShapeMaterials(world: WorldState, shape: Shape): SurfaceMaterial[] {
-    const k = kernel(world.ecsState);
-    k.shapeSetActiveWorld(world.worldId);
-    const count = k.shapeMaterialCount(world.worldId, shape) >>> 0;
-    if (count === 0) return [];
-    const ptr = k.shapeMaterialPtr(world.worldId, shape) >>> 0;
-    const buf = k.memory.buffer;
-    const u = new Uint32Array(buf, ptr, count * MATERIAL_STRIDE);
-    const f = new Float32Array(buf, ptr, count * MATERIAL_STRIDE);
-    const out: SurfaceMaterial[] = [];
-    for (let i = 0; i < count; ++i) {
-        const o = i * MATERIAL_STRIDE;
-        const bits = BigInt(u[o + 6]) | (BigInt(u[o + 7]) << 32n);
-        out.push({
-            friction: f[o],
-            restitution: f[o + 1],
-            rollingResistance: f[o + 2],
-            tangentVelocity: [f[o + 3], f[o + 4], f[o + 5]],
-            userMaterialId: BigInt.asUintN(64, bits),
-            customColor: u[o + 8],
-        });
-    }
-    return out;
+    return Array.from({ length: shapeMaterialCount(world, shape) }, (_, i) =>
+        world.shapeStore.readMaterialAt(shape, i, defaultSurfaceMaterial()),
+    );
 }
 
 /** The authoritative live material count for a shape. */

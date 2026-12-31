@@ -1,7 +1,7 @@
 // body.c bindings (Box3D, Erin Catto, MIT).
 
 import { NULL_INDEX } from "../common/array";
-import { BODY_NAME_LENGTH, SetType } from "../common/constants";
+import { SetType } from "../common/constants";
 import type { EntityId } from "../common/ids";
 import type { Mat3, Pos, Quat, Vec3, WorldTransform } from "../common/records";
 
@@ -383,7 +383,6 @@ export function createBody(world: WorldState, def: BodyDef): number {
         BodyProperty.safetyFactor,
         def.safetyFactor,
     );
-    world.bodyNames[bodyId] = def.name ? def.name.slice(0, BODY_NAME_LENGTH) : "";
     world.bodyUserData[bodyId] = def.userData;
     world.locked = false;
     return bodyId;
@@ -400,13 +399,11 @@ export function destroyBody(world: WorldState, body: number): void {
     let shape = bodyField(world, body, BodyField.headShapeId);
     while (shape !== NULL_INDEX) {
         world.shapeUserData[shape] = undefined;
-        world.shapeNames[shape] = "";
         shape = shapeField(world, shape, ShapeField.nextShapeId);
     }
     kernel(world.ecsState).bodyDestroyWorld(world.worldId, body);
     releaseGeometryIdentities(world);
     world.bodyUserData[body] = undefined;
-    world.bodyNames[body] = "";
     world.locked = false;
 }
 export function releaseGeometryIdentities(world: WorldState): void {

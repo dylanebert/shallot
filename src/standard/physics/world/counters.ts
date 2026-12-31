@@ -68,7 +68,8 @@ export class WorldCountersBuffer {
         result.treeHeight = words[8]!;
         result.satCallCount = words[9]!;
         result.satCacheHitCount = words[10]!;
-        result.byteCount = words[11]!;
+        // The kernel counts up to 4 GiB in a 32-bit word.
+        result.byteCount = words[11]! >>> 0;
         result.taskCount = words[12]!;
         for (let i = 0; i < 24; i++) result.colorCounts[i] = words[13 + i]!;
         for (let i = 0; i < 8; i++) result.manifoldCounts[i] = words[37 + i]!;

@@ -1,3 +1,4 @@
+import { jointViews } from "../kernel/jointrecords";
 import { kernel } from "../kernel/kernel";
 import type { WorldState } from "./world";
 
@@ -31,13 +32,11 @@ export type StepProfile = {
 
 export const PROFILE_FIELDS = Object.keys(createStepProfile()) as (keyof StepProfile)[];
 
-let timings = new Float32Array(0);
 /** Read the kernel's profile into the reusable API observation. */
 export function readStepProfile(world: WorldState): void {
     const k = kernel(world.ecsState);
-    const ptr = k.stepProfilePtr(world.worldId) >>> 0;
-    if (timings.buffer !== k.memory.buffer) timings = new Float32Array(k.memory.buffer);
-    const start = ptr >>> 2;
+    const start = k.stepProfilePtr(world.worldId) >>> 2;
+    const timings = jointViews(k).floats;
     const p = world.profile;
     p.step = timings[start];
     p.pairs = timings[start + 1];
