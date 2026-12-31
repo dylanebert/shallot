@@ -107,12 +107,6 @@ import {
 import { queryColumns } from "./kernel/querycolumns";
 import { readShapeAabb } from "./kernel/shapecolumns";
 import { ShapeField, shapeField } from "./kernel/shaperecords";
-import {
-    setBodyCount,
-    solverSetCount,
-    solverSetIndex,
-    wakeSolverSet,
-} from "./kernel/solversetcolumns";
 import { marshalBody } from "./marshal";
 import { marshalShape, shapeBodyScale } from "./marshal-shape";
 import {
@@ -172,6 +166,7 @@ import {
     destroyWorld,
     getWorld,
     worldEnableRestitutionPropagation,
+    worldEnableSleeping,
     worldGetIsotropicInertiaTolerance,
     worldSetContactRecycleDistance,
     worldSetContactTuning,
@@ -2124,15 +2119,7 @@ function syncWorldDefinition(state: WorldState, definition: PhysicsWorldDefiniti
     const maximumLinearSpeed = f32(definition.maximumLinearSpeed);
     if (state.maxLinearSpeed !== maximumLinearSpeed)
         worldSetMaximumLinearSpeed(state, definition.maximumLinearSpeed);
-    if (state.enableSleep !== definition.enableSleep) {
-        state.enableSleep = definition.enableSleep;
-        if (!definition.enableSleep) {
-            const count = solverSetCount(state);
-            for (let set = SetType.FirstSleeping; set < count; set++)
-                if (solverSetIndex(state, set) >= 0 && setBodyCount(state, set) > 0)
-                    wakeSolverSet(state, set);
-        }
-    }
+    worldEnableSleeping(state, definition.enableSleep);
     if (state.enableContinuous !== definition.enableContinuous)
         state.enableContinuous = definition.enableContinuous;
     if (state.enableWarmStarting !== definition.enableWarmStarting)

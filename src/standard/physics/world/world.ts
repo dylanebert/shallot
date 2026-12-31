@@ -246,11 +246,6 @@ export function getWorld(id: WorldId): WorldState | undefined {
     return w;
 }
 
-/** @returns whether a world id references a live world (b3World_IsValid). */
-export function worldIsValid(id: WorldId): boolean {
-    return getWorld(id) !== undefined;
-}
-
 export function worldStateIsValid(state: WorldState): boolean {
     return worlds[state.worldId] === state;
 }
@@ -277,17 +272,9 @@ export function worldSetRestitutionIterations(world: WorldState, iterations: num
     world.restitutionIterations = clamp(iterations | 0, 0, 63);
 }
 
-export function worldGetRestitutionIterations(world: WorldState): number {
-    return world.restitutionIterations;
-}
-
 export function worldEnableRestitutionPropagation(world: WorldState, enabled: boolean): void {
     if (!world.inUse || world.locked) return;
     world.enableRestitutionPropagation = enabled;
-}
-
-export function worldIsRestitutionPropagationEnabled(world: WorldState): boolean {
-    return world.enableRestitutionPropagation;
 }
 
 export function worldSetContactTuning(

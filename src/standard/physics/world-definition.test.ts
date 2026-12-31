@@ -5,12 +5,7 @@ import { createApp, type EntityRef, Time } from "../../engine";
 import { hashPhysics, PhysicsWorldDefinition, StandardPhysicsPlugin } from ".";
 import { threads } from "./kernel/kernel";
 import { physicsState } from "./runtime";
-import {
-    worldEnableRestitutionPropagation,
-    worldGetRestitutionIterations,
-    worldIsRestitutionPropagationEnabled,
-    worldSetRestitutionIterations,
-} from "./world/world";
+import { worldEnableRestitutionPropagation, worldSetRestitutionIterations } from "./world/world";
 
 test("workerCount selects a single-thread solver at build", async () => {
     const app = await createApp({
@@ -74,8 +69,8 @@ test("world settings apply at the next fixed sync", async () => {
         const state = physicsState(world)!;
         expect(state.gravity.y).toBe(-3);
         expect(state.restitutionThreshold).toBe(0.25);
-        expect(worldGetRestitutionIterations(state)).toBe(5);
-        expect(worldIsRestitutionPropagationEnabled(state)).toBe(true);
+        expect(state.restitutionIterations).toBe(5);
+        expect(state.enableRestitutionPropagation).toBe(true);
         expect(state.hitEventThreshold).toBe(2);
         expect(state.contactHertz).toBe(20);
         expect(state.contactDampingRatio).toBe(3);
@@ -137,21 +132,21 @@ test("restitution controls default, clamp and ignore locked or destroyed worlds"
     app.world.tick();
     const state = physicsState(app.world)!;
     try {
-        expect(worldGetRestitutionIterations(state)).toBe(2);
-        expect(worldIsRestitutionPropagationEnabled(state)).toBe(false);
+        expect(state.restitutionIterations).toBe(2);
+        expect(state.enableRestitutionPropagation).toBe(false);
         worldSetRestitutionIterations(state, -1);
-        expect(worldGetRestitutionIterations(state)).toBe(0);
+        expect(state.restitutionIterations).toBe(0);
         worldSetRestitutionIterations(state, 100);
-        expect(worldGetRestitutionIterations(state)).toBe(63);
+        expect(state.restitutionIterations).toBe(63);
         worldSetRestitutionIterations(state, 3.9);
-        expect(worldGetRestitutionIterations(state)).toBe(3);
+        expect(state.restitutionIterations).toBe(3);
         worldEnableRestitutionPropagation(state, true);
-        expect(worldIsRestitutionPropagationEnabled(state)).toBe(true);
+        expect(state.enableRestitutionPropagation).toBe(true);
         state.locked = true;
         worldSetRestitutionIterations(state, 0);
         worldEnableRestitutionPropagation(state, false);
-        expect(worldGetRestitutionIterations(state)).toBe(3);
-        expect(worldIsRestitutionPropagationEnabled(state)).toBe(true);
+        expect(state.restitutionIterations).toBe(3);
+        expect(state.enableRestitutionPropagation).toBe(true);
     } finally {
         state.locked = false;
         app.dispose();
