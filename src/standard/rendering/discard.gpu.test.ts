@@ -16,7 +16,7 @@ import {
     StandardRenderingPlugin,
 } from "./index";
 
-setDefaultTimeout(TIMEOUT.node);
+setDefaultTimeout(TIMEOUT.gpu);
 const Shaders = { create: () => new Map<string, string>() };
 const Observer = {
     name: "DiscardObservations",

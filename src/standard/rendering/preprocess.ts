@@ -222,16 +222,50 @@ function observeSources(world: World): void {
     }
 }
 
-const fieldOffset = (field: "mesh" | "alphaMode" | "cullMode") =>
-    d.memoryLayoutOf(EntityMeshInstanceInput, (row) => row[field]).offset;
+const fieldOffset = (
+    field: "mesh" | "alphaMode" | "cullMode" | "flags" | "layers" | "material" | "cullBounds",
+) => d.memoryLayoutOf(EntityMeshInstanceInput, (row) => row[field]).offset;
 const MESH = fieldOffset("mesh");
 const ALPHA_MODE = fieldOffset("alphaMode");
 const CULL_MODE = fieldOffset("cullMode");
+const MATERIAL = fieldOffset("material");
+const FLAGS = fieldOffset("flags");
+const LAYERS = fieldOffset("layers");
+const CULL_BOUNDS = fieldOffset("cullBounds");
 
 /** A field as last uploaded, which the GPU pairs by whatever its component has been set to since. */
 function uploaded(world: World, eid: number, offset: number): number {
     const table = meshInstanceTable(world);
     return table.view.getUint32(table.rowIndex(eid) * table.rowBytes + offset, true);
+}
+
+/** An instance's material row as last uploaded. @internal */
+export function instanceMaterial(world: World, eid: number): number {
+    return uploaded(world, eid, MATERIAL);
+}
+
+/** An instance's RenderLayers mask as last uploaded. @internal */
+export function instanceLayers(world: World, eid: number): number {
+    return uploaded(world, eid, FLAGS) & 2 ? uploaded(world, eid, LAYERS) : 1;
+}
+
+/** An instance's own culling sphere as last uploaded, written into `out`; false where it has none. @internal */
+export function instanceCullBounds(world: World, eid: number, out: Float32Array): boolean {
+    const table = meshInstanceTable(world);
+    const at = table.rowIndex(eid) * table.rowBytes + CULL_BOUNDS;
+    for (let lane = 0; lane < 4; lane++) out[lane] = table.view.getFloat32(at + lane * 4, true);
+    return out[3]! >= 0;
+}
+
+/** The draw pair an instance was uploaded with, by its place in this frame's pair grid, or -1 where it has none.
+ * What a component or material has been set to since shows in the next frame. @internal */
+export function instancePair(world: World, eid: number): number {
+    const pair = world.resource(meshPairsKey).entities[eid];
+    if (!pair || pair.owner < 0) return -1;
+    const { keyCount } = world.resource(meshPreprocessKey);
+    const key = pair.owner % PIPELINE_KEY_LIMIT;
+    const batch = (pair.owner - key) / PIPELINE_KEY_LIMIT;
+    return (batch * keyCount + key) * world.resource(meshResourcesKey).meshes.capacity + pair.mesh;
 }
 
 function setMeshPair(world: World, pair: MeshPair, owner: number): void {
@@ -261,8 +295,19 @@ function syncBatches(world: World): void {
     world.resource(meshPairsKey).changed = true;
 }
 
+/** Reads images and instance data as the tables do, so a later write in the frame reaches the next one. @internal */
+export const MeshUploadSystem: System = {
+    name: "mesh-upload",
+    group: "draw",
+    first: true,
+    after: [ClearChangeMarksSystem],
+    update(world) {
+        syncBatches(world);
+        uploadInstanceData(world);
+    },
+};
+
 function settleSourcePairs(world: World): void {
-    syncBatches(world);
     const state = world.resource(meshPairsKey);
     for (let i = 0; i < state.pendingCount; i++) {
         const pair = state.pending[i]!;
@@ -452,7 +497,6 @@ export const MeshPreprocessSystem: System = {
     group: "draw",
     after: [BeginFrameSystem],
     update(world) {
-        uploadInstanceData(world);
         const _render = world.resource(RenderContext);
         const _meshPreprocess = world.resource(meshPreprocessKey);
 

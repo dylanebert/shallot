@@ -31,9 +31,11 @@ import tgpu, { readFromArrayBuffer } from "typegpu";
 import * as d from "typegpu/data";
 import { gpuApps } from "../../../scripts/gpu.fixture";
 import { expectWarning } from "../../../scripts/test-console";
+import { TransparentPhases } from "../../core/rendering";
 import { GlobalTransformHistory } from "../../core/rendering/global-transform";
+import type { MaterialSource } from "./material-type";
 
-setDefaultTimeout(TIMEOUT.node);
+setDefaultTimeout(TIMEOUT.gpu);
 const Surface = component(
     "MaterialSourceProof",
     { color: vec4, alphaMode: vec2 },
@@ -71,6 +73,7 @@ const Source = {
                 world.gpu.root.unwrap(pipeline);
             },
             pipelineKeys: 1 << AlphaPipelineKey.Mask,
+            cullBounds: undefined as MaterialSource["cullBounds"],
             alphaMode(row: number) {
                 if (view?.buffer !== table.bytes.buffer) view = new DataView(table.bytes.buffer);
                 return view.getFloat32(row * table.rowBytes + 16, true);
@@ -173,12 +176,11 @@ test("a material borrows externally owned rows and alpha inputs without taking o
         } finally {
             world.removeSystem(grow);
         }
-        // Two live-alpha reads classify history ownership; two existing queue reads
-        // classify the same candidates for the view. Opaque-only sources above cost zero.
-        expect(alphaReads).toHaveBeenCalledTimes(4);
+        // One live read each decides whose placement history is kept. Opaque-only sources above cost zero.
+        expect(alphaReads).toHaveBeenCalledTimes(2);
         alphaReads.mockClear();
         world.step(0);
-        expect(alphaReads).toHaveBeenCalledTimes(4);
+        expect(alphaReads).toHaveBeenCalledTimes(2);
     } finally {
         alphaReads.mockRestore();
     }
@@ -212,6 +214,42 @@ test("a material borrows externally owned rows and alpha inputs without taking o
     world.step(0);
     expect(history.has(eid)).toBe(false);
     expect(history.has(shared)).toBe(false);
+    // Without a view to queue it, the source's mode alone decides, whatever its keys could draw.
+    world.storage(Camera).active.set(camera, 0);
+    for (const [mode, kept] of [
+        [AlphaModeCode.Mask, false],
+        [AlphaModeCode.Multiply, true],
+        [AlphaModeCode.AlphaToCoverage, false],
+    ] as const) {
+        world.storage(Surface).alphaMode.x.set(eid, mode);
+        world.step(0);
+        world.tick();
+        expect(history.has(eid), `alpha mode ${mode}`).toBe(kept);
+    }
+    world.storage(Camera).active.set(camera, 1);
+
+    // A blended instance is culled by its source's sphere, else its own, else its mesh's.
+    world.storage(Surface).alphaMode.x.set(eid, AlphaModeCode.Blend);
+    const { cullBounds } = world.storage(MeshInstance);
+    const items = () => {
+        world.step(0);
+        return world.resource(TransparentPhases).get(camera)!.metrics.items;
+    };
+    expect(items()).toBe(2);
+    cullBounds.set(eid, 1000, 0, 0, 1);
+    expect(items()).toBe(1);
+    const asked: number[] = [];
+    source.cullBounds = (row, out) => {
+        asked.push(row);
+        out.set([0, 0, 0, 1]);
+    };
+    expect(items()).toBe(2);
+    expect(asked).toEqual([row, row]);
+    source.cullBounds = (_, out) => out.set([1000, 0, 0, 1]);
+    expect(items()).toBe(0);
+    source.cullBounds = undefined;
+    cullBounds.set(eid, 0, 0, 0, -1);
+    expect(items()).toBe(2);
     world.destroy(shared);
     world.destroy(eid);
     const replacement = world.create();

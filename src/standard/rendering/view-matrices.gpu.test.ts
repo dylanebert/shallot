@@ -25,7 +25,7 @@ import {
     StandardRenderingPlugin,
 } from "./index";
 
-setDefaultTimeout(TIMEOUT.node);
+setDefaultTimeout(TIMEOUT.gpu);
 
 const ExpectedView = d.struct({ viewFromWorld: d.mat4x4f, clipFromView: d.mat4x4f });
 // Green where the bound ViewUniforms carries exactly the expected matrices, red elsewhere.

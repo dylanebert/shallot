@@ -1,13 +1,16 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { TIMEOUT } from "@dylanebert/shallot/testing";
+import * as d from "typegpu/data";
 import { gpuApps } from "../../../scripts/gpu.fixture";
 import { Meshes, MeshInstance } from "../../core/mesh";
 import {
     attachTexture,
+    BaseColorPrepass,
     Camera,
     captureTexture,
     DepthPrepass,
     DirectionalLight,
+    EntityPrepass,
     NormalPrepass,
     NotShadowCaster,
 } from "../../core/rendering";
@@ -18,13 +21,15 @@ import {
     Materials,
     MeshMaterial,
     MeshRenderPlugin,
+    materialType,
     preparePipelines,
+    prepassDepth,
     StandardMaterial,
     StandardRenderer,
     StandardRenderingPlugin,
 } from "./index";
 
-setDefaultTimeout(TIMEOUT.node);
+setDefaultTimeout(TIMEOUT.gpu);
 
 function assets(world: World) {
     const mesh = world.resource(Meshes).add({
@@ -94,14 +99,53 @@ test("awaiting preparation after warm draws new alpha, cull and stream keys exac
     expect(captures[1]).toEqual(captures[0]);
 });
 
-test("a re-warm failing before material preparation leaves public preparation inactive", async () => {
+test("preparation covers each prepass output a camera asks for", async () => {
     const world = subjects()[1]!.world;
-    await expect(StandardRenderingPlugin.warm!(world)).rejects.toThrow(
-        'duplicate precompile label "standard:prepass-resolve"',
-    );
-    const registered = assets(world);
-    await preparePipelines(world);
-    expect(world.resource(Meshes).get(registered.mesh)!.pending).toBe(true);
+    const camera = [...world.query([Camera])][0]!;
+    const { mesh } = assets(world);
+    const material = world.resource(Materials).add(StandardMaterial());
+    const eid = world.create();
+    world.add(eid, Transform);
+    world.add(eid, MeshInstance, { mesh });
+    // A pipeline created at draw warns, which fails this test.
+    for (const request of [NormalPrepass, BaseColorPrepass, EntityPrepass]) {
+        world.add(camera, request);
+        await preparePipelines(world);
+        if (!world.has(eid, MeshMaterial)) world.add(eid, MeshMaterial, material);
+        world.step(0);
+        world.step(0);
+        world.remove(camera, request);
+    }
+    world.destroy(eid);
+});
+
+test("a material that reads a prepass it does not declare is refused by name, prepared or drawn", async () => {
+    const world = subjects()[1]!.world;
+    const parameters = d.struct({ unused: d.f32 });
+    const undeclared = materialType({
+        name: "PreparationUndeclared",
+        parameters,
+        defaults: { unused: 0 },
+        fragment: (ctx) => {
+            "use gpu";
+            return d.vec4f(prepassDepth(ctx.fragCoord));
+        },
+    });
+    const materials = world.resource(undeclared);
+    const opaque = materials.add({ unused: 0 });
+    const blended = materials.add({ unused: 0 }, { alphaMode: AlphaMode.Blend });
+    const refusal =
+        'Material type "PreparationUndeclared" requires readsPrepass.depth for prepassDepth';
+    await expect(preparePipelines(world)).rejects.toThrow(refusal);
+    const eid = world.create();
+    world.add(eid, Transform);
+    world.add(eid, MeshInstance);
+    for (const material of [opaque, blended]) {
+        world.add(eid, MeshMaterial, material);
+        expect(() => world.step(0)).toThrow(refusal);
+        world.remove(eid, MeshMaterial);
+    }
+    world.destroy(eid);
 });
 
 function shadowAssets(world: World) {

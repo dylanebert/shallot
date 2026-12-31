@@ -16,13 +16,13 @@ import {
 import { Transform } from "../../core/transform";
 import { lookAtRotation } from "../../engine";
 import { probeBuffer } from "../../engine/runtime";
-import { DEFAULT_PLUGINS, MeshRenderPlugin, StandardRenderingPlugin } from "../index";
 import { StandardRenderer } from "./forward";
+import { MeshRenderPlugin, StandardRenderingPlugin } from "./index";
 import { Materials, MeshMaterial, StandardMaterial, StandardMaterialInput } from "./material";
 
-setDefaultTimeout(TIMEOUT.node);
+setDefaultTimeout(TIMEOUT.gpu);
 const subjects = gpuApps(import.meta.path, [
-    { defaults: false, plugins: [...DEFAULT_PLUGINS] },
+    { defaults: false, plugins: [StandardRenderingPlugin, MeshRenderPlugin] },
     { defaults: false, plugins: [MeshRenderPlugin, StandardRenderingPlugin] },
 ]);
 

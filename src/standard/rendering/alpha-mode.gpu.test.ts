@@ -26,7 +26,7 @@ import {
 } from "./index";
 import { AlphaModeCode, alphaModeFields, alphaPipelineKey } from "./material-type";
 
-setDefaultTimeout(TIMEOUT.node);
+setDefaultTimeout(TIMEOUT.gpu);
 const alphaWorld = {
     defaults: false,
     plugins: [StandardRenderingPlugin, MeshRenderPlugin],

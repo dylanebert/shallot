@@ -23,7 +23,7 @@ import { MeshMaterial } from "./material-data";
 import { AlphaMode, MaterialPlugin, materialType } from "./material-type";
 import { MeshRenderPlugin } from "./mesh-render";
 
-setDefaultTimeout(TIMEOUT.node);
+setDefaultTimeout(TIMEOUT.gpu);
 const CutoutParameters = d.struct({ color: d.vec4f });
 const CutoutMaterial = materialType({
     name: "MaterialShadowCutout",

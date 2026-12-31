@@ -28,7 +28,7 @@ import {
     StandardRenderingPlugin,
 } from "./index";
 
-setDefaultTimeout(TIMEOUT.node);
+setDefaultTimeout(TIMEOUT.gpu);
 
 const TintParameters = d.struct({ tint: d.vec4f });
 const TintMaterial = materialType({

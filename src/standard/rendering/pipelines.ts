@@ -4,7 +4,7 @@
 // (`record()`) — this file compiles pipelines and caches them by surface name and spec identity.
 
 import type { TgpuBindGroupLayout, TgpuRenderPipeline } from "typegpu";
-import tgpu, { warn } from "typegpu";
+import tgpu from "typegpu";
 import type { AnyData, AnyWgslData, AnyWgslStruct } from "typegpu/data";
 import * as d from "typegpu/data";
 import * as std from "typegpu/std";
@@ -44,8 +44,9 @@ import { precompile, precompileScope, type World } from "../../engine";
 import { octDecodeNormal } from "../../engine/utils";
 import { cascadeLayout, pointLayout, shadowLayout } from "./atlas";
 import { validateBindingLimits } from "./binding-limits";
+import { resolving } from "./bound";
 import { LightCull } from "./cluster";
-import type { Background, BackgroundLayout } from "./contract";
+import type { Background } from "./contract";
 import { BackgroundContext, Backgrounds } from "./contract";
 import {
     engineLayout,
@@ -73,6 +74,7 @@ import {
     ALPHA_PIPELINE_KEY_COUNT,
     AlphaModeCode,
     AlphaPipelineKey,
+    blends,
     CullModeCode,
     MaterialTypes,
     MeshVertexInput as MaterialVertexInput,
@@ -98,6 +100,12 @@ const PREMULTIPLIED_BLEND: GPUBlendState = {
 const MULTIPLY_BLEND: GPUBlendState = {
     color: { srcFactor: "dst", dstFactor: "one-minus-src-alpha", operation: "add" },
     alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha", operation: "add" },
+};
+/** The blend state of each AlphaPipelineKey that composites. */
+const BLENDS: Partial<Record<number, GPUBlendState>> = {
+    [AlphaPipelineKey.Blend]: ALPHA_BLEND,
+    [AlphaPipelineKey.Premultiplied]: PREMULTIPLIED_BLEND,
+    [AlphaPipelineKey.Multiply]: MULTIPLY_BLEND,
 };
 
 function alphaColorOutput(mayDiscard: boolean) {
@@ -185,24 +193,8 @@ export function initializePipelineState(world: World): void {
     world.resource(pipelineStateKey);
 }
 
-export function clearGroups(world: World): void {
-    pipelineState(world).materialGroups.clear();
-}
-
-export function resetPipelineCaches(world: World): void {
-    pipelineState(world).compiledMaterials.clear();
-    pipelineState(world).compiledBackgrounds.clear();
-    pipelineState(world).materialGroups.clear();
-    pipelineState(world).engineCaches = new WeakMap();
-    pipelineState(world).bgQuant?.destroy();
-    pipelineState(world).bgQuant = null;
-}
-
 export interface CompiledMaterial {
-    /** exact registry spec + layout this entry was compiled from; name alone cannot distinguish
-     * a same-name replacement after warm (or an in-place layout swap). */
     owner: AnyMaterialType;
-    layout: MaterialLayout<Record<string, MaterialBinding>, AnyWgslStruct>;
     color: TgpuRenderPipeline<{ color: d.Vec4f }> | null;
     transparent: TgpuRenderPipeline<{ color: d.Vec4f }> | null;
     // Alpha surfaces write no prepass depth. Opaque surfaces use the compact depth layout;
@@ -222,6 +214,8 @@ export interface CompiledMaterial {
         color: TgpuRenderPipeline<{ color: d.Vec4f }> | null;
         transparent: TgpuRenderPipeline<{ color: d.Vec4f }> | null;
     } | null;
+    /** The same key without mesh streams, whose depth pipelines this one shares. */
+    base: CompiledMaterial | null;
     // the fixed inputs `ensureSingle` re-compiles the 1× twin from; the entry fns are reused, so the
     // twin shares the authored vs/fs, differing only in multisample
     args: {
@@ -246,8 +240,6 @@ export interface CompiledMaterial {
  */
 export type MaterialGroupEntry = {
     producer: import("./producer-table").ProducerTable | null;
-    /** exact registry spec this group was built for — resource identity alone is insufficient when a
-     * same-name surface replacement carries a different layout with the same buffers. */
     owner: AnyMaterialType;
     layout: MaterialLayout<Record<string, MaterialBinding>, AnyWgslStruct>;
     quant: GPUBuffer;
@@ -265,30 +257,21 @@ export type MaterialGroupEntry = {
      * compare live resource identities on each draw. */
     names: string[];
     /** per compiled pipeline, that pipeline with this entry's group 2 and index buffer bound, built on the
-     * entry's first draw through it (the pass binds groups 0 and 1 per draw). */
+     * entry's first draw through it (the pass binds groups 0 and 1 per draw); a blended one stays as it is. */
     bound: Map<TgpuRenderPipeline<any>, TgpuRenderPipeline<any>>;
     /** the entry's frame-draw record, rewritten in place when a steady frame re-resolves the draw. */
     item: { draw: Draw; r: Recorded };
 };
 
-/** the cached per-draw group-2 state for a Draw name, or `undefined` on a cache miss (`record`
- * rebuilds it). Supplying the current surface also invalidates a same-name replacement: bind groups
- * are layout-object-specific even when every resolved GPU resource is unchanged. */
+/** The cached per-draw group-2 state for a Draw name, or `undefined` on a cache miss (`record` rebuilds it). A draw
+ * registered again under its name with another material type misses: bind groups belong to their layout. */
 export function getGroup(
     world: World,
     name: string,
-    materialType?: AnyMaterialType,
+    materialType: AnyMaterialType,
 ): MaterialGroupEntry | undefined {
     const entry = pipelineState(world).materialGroups.get(name);
-    if (
-        entry &&
-        materialType &&
-        (entry.owner !== materialType || entry.layout !== materialType.layout)
-    ) {
-        pipelineState(world).materialGroups.delete(name);
-        return undefined;
-    }
-    return entry;
+    return entry?.owner === materialType ? entry : undefined;
 }
 
 /** cache a draw's resolved group-2 state (`record`, on a resource-identity change). */
@@ -389,16 +372,6 @@ export function bgQuant(world: World): GPUBuffer {
  *  varyings to `Record<string, never>`, so every internal pipeline helper takes this wider alias to
  *  accept a real varyings-carrying surface (`vertex`) at the call boundary. */
 type AnyMaterialType = MaterialType<any, any, Record<string, AnyWgslData>>;
-
-const identityXform = tgpu
-    .fn(
-        [],
-        Xform,
-    )(() => {
-        "use gpu";
-        return Xform({ pos: d.vec3f(0), quat: d.vec4f(0, 0, 0, 1), scale: d.vec3f(1) });
-    })
-    .$name("identityXform");
 
 const producerRow = tgpu.fn(
     [d.vec4u],
@@ -543,10 +516,6 @@ function facingInput(cullMode: number): { frontFacing?: typeof d.builtin.frontFa
     return cullMode === CullModeCode.None ? { frontFacing: d.builtin.frontFacing } : {};
 }
 
-function isInstanced(surface: AnyMaterialType): boolean {
-    return "eids" in surface.layout.entries && "globalTransforms" in surface.layout.entries;
-}
-
 // A zero-custom-varying surface stays entirely TGSL. One fixed function computes the vertex payload;
 // four thin entry shapes select only the optional built-in fragment inputs the surface declared. The
 // payload is an ordinary function result, not an interstage struct, so carrying uv/localPos here costs no
@@ -667,7 +636,6 @@ function materialVertexFunction(surface: AnyMaterialType) {
 }
 
 function colorVertex(surface: AnyMaterialType, clip: boolean, suffix = clip ? "Clip" : "") {
-    const instanced = isInstanced(surface);
     const hasVs = !!surface.vertex;
     const vsFn = materialVertexFunction(surface);
     const layout = surface.layout;
@@ -689,29 +657,22 @@ function colorVertex(surface: AnyMaterialType, clip: boolean, suffix = clip ? "C
             const localPos = decodePos(v.x, v.y, mq);
             const localNormal = octDecodeNormal(v.z);
             const uv = decodeUv(v.w, mq);
-            let row = d.u32(0xffffffff);
-            let eid = d.u32(0);
-            let world = d.vec4f(localPos, 1);
-            let worldNormal = d.vec3f(localNormal);
+            const instance = bound.eids[iid];
+            const eid = instance.x;
+            const row = producerRow(instance);
             let material = d.u32(0);
             let alphaMode = d.u32(AlphaModeCode.Opaque);
             let alphaCutoff = d.f32(0.5);
-            let xform = identityXform();
-            if (instanced) {
-                const instance = bound.eids[iid];
-                eid = instance.x;
-                row = producerRow(instance);
-                const encodedMeshInstance = instance.z;
-                if (encodedMeshInstance !== 0) {
-                    const meshInstance = bound.meshInstances[encodedMeshInstance - 1];
-                    material = meshInstance.material;
-                    alphaMode = meshInstance.alphaMode;
-                    alphaCutoff = meshInstance.alphaCutoff;
-                }
-                xform = Xform(bound.globalTransforms[instance.y]);
-                world = d.vec4f(xformPoint(xform, world.xyz), world.w);
-                worldNormal = d.vec3f(xformNormal(xform, worldNormal));
+            const encodedMeshInstance = instance.z;
+            if (encodedMeshInstance !== 0) {
+                const meshInstance = bound.meshInstances[encodedMeshInstance - 1];
+                material = meshInstance.material;
+                alphaMode = meshInstance.alphaMode;
+                alphaCutoff = meshInstance.alphaCutoff;
             }
+            const xform = Xform(bound.globalTransforms[instance.y]);
+            let world = d.vec4f(xformPoint(xform, localPos), 1);
+            let worldNormal = d.vec3f(xformNormal(xform, localNormal));
             let pos = d.vec4f(0);
             if (hasVs) {
                 const patched = vsFn!(
@@ -847,7 +808,6 @@ function colorVs(surface: AnyMaterialType, clip = false, suffix = clip ? "Clip" 
 // Host surface objects cannot cross a TGSL helper boundary; this entry closes over its depth layout.
 // Only a material without a vertex function reaches it: the 8-byte stream carries no normal or uv.
 function prepassVs(surface: AnyMaterialType) {
-    const instanced = isInstanced(surface);
     const layout = surface.layout.depthVariant;
     const bound = layout.$ as unknown as {
         eids: any[];
@@ -861,12 +821,9 @@ function prepassVs(surface: AnyMaterialType) {
             "use gpu";
             const v = layout.$.vertices[input.vidx];
             const mq = engineLayout.$.meshQuant[meshIdOf(v.y)];
-            let world = d.vec4f(decodePos(v.x, v.y, mq), 1);
-            if (instanced) {
-                const instance = bound.eids[input.iid];
-                const xform = Xform(bound.globalTransforms[instance.y]);
-                world = d.vec4f(xformPoint(xform, world.xyz), world.w);
-            }
+            const instance = bound.eids[input.iid];
+            const xform = Xform(bound.globalTransforms[instance.y]);
+            const world = d.vec4f(xformPoint(xform, decodePos(v.x, v.y, mq)), 1);
             const clip = std.mul(engineLayout.$.view.clipFromWorld, world);
             // TypeGPU indexes layouts by group number; using only groups 0 and 2 leaves a hole
             // that Dawn rejects at pipeline creation. The returned zero keeps group 1 live;
@@ -1039,7 +996,6 @@ function varyingVs(surface: AnyMaterialType, clip = false, suffix = clip ? "Clip
     }
     const hasVs = !!vsFn;
     const fragmentFields = fragmentInterstage(surface, mask);
-    const instanced = isInstanced(surface);
     const layout = surface.layout;
     // The FS calls custom fields v0..v3, so TypeGPU cannot match them to author-named VS fields.
     // Unmatched fields auto-assign from location zero and collide with fixed fields; pin both
@@ -1077,10 +1033,8 @@ function varyingVs(surface: AnyMaterialType, clip = false, suffix = clip ? "Clip
     // reference is removed from the pipeline layout.
     if (clip) uses.shadowG = shadowG;
     uses.mirroredMaterial = mirroredMaterial;
-    if (instanced) {
-        uses.xformPoint = xformPoint;
-        uses.xformNormal = xformNormal;
-    }
+    uses.xformPoint = xformPoint;
+    uses.xformNormal = xformNormal;
     return tgpu
         .vertexFn({
             in: { vidx: d.builtin.vertexIndex, iid: d.builtin.instanceIndex },
@@ -1103,19 +1057,12 @@ function varyingVs(surface: AnyMaterialType, clip = false, suffix = clip ? "Clip
     let localPos = decodePos(v.x, v.y, mq);
     let localNormal = octDecodeNormal(v.z);
     let uv = decodeUv(v.w, mq);
-    var eid: u32 = 0u;
-    var row: u32 = 0xFFFFFFFFu;
-    var xform = Xform(vec3f(0.0), vec4f(0.0, 0.0, 0.0, 1.0), vec3f(1.0));
-    var world = vec4f(localPos, 1.0);
-    var worldNormal = vec3f(localNormal);
+    let instance = bound.eids[in.iid];
+    let eid = instance.x;
+    let row = producerRow(instance);
     var material: u32 = 0u;
     var alphaMode: u32 = 0u;
     var alphaCutoff: f32 = 0.5;
-${
-    instanced
-        ? `    let instance = bound.eids[in.iid];
-    eid = instance.x;
-    row = producerRow(instance);
     let encodedMeshInstance = instance.z;
     if (encodedMeshInstance != 0u) {
         let meshInstance = bound.meshInstances[encodedMeshInstance - 1u];
@@ -1123,12 +1070,10 @@ ${
         alphaMode = meshInstance.alphaMode;
         alphaCutoff = meshInstance.alphaCutoff;
     }
-    xform = bound.globalTransforms[instance.y];
-    world = vec4f(xformPoint(xform, world.xyz), world.w);
-    worldNormal = vec3f(xformNormal(xform, worldNormal));
-`
-        : ""
-}${
+    let xform = bound.globalTransforms[instance.y];
+    var world = vec4f(xformPoint(xform, localPos), 1.0);
+    var worldNormal = vec3f(xformNormal(xform, localNormal));
+${
     hasVs
         ? `    let patched = vs(MaterialVertexInput(localPos, localNormal, ${localTangent(surface, mask, "in.vidx")}, uv, vidx, eid, select(0xFFFFFFFFu, row, eid == 0xFFFFFFFFu), iid, xform, world, worldNormal, material, select(row, 0xFFFFFFFFu, eid == 0xFFFFFFFFu)));
     world = patched.world;
@@ -1309,11 +1254,8 @@ function materialRoot(world: World, surface: AnyMaterialType, fogged = false) {
     if (surface.readsPrepass?.normal) root = root.with(prepassNormalSlot, prepassNormalRead);
     return root;
 }
-/**
- * Compile a `MaterialType`'s opaque color pipeline or its alpha-blended transparent pipeline. Cached
- * by name and exact type/layout identity, so replacing a registry entry after warm cannot inherit the
- * previous owner's pipelines.
- */
+/** Compile a `MaterialType`'s opaque color pipeline or its alpha-blended transparent pipeline, cached by its name,
+ * which is unique in a World, and its key. */
 export function compileMaterial<
     P extends AnyWgslStruct,
     B extends Record<string, MaterialBinding>,
@@ -1321,7 +1263,6 @@ export function compileMaterial<
 >(
     world: World,
     surface: MaterialType<P, B, V>,
-    capacity: number,
     alphaPipelineKey: number,
     cullMode: number = CullModeCode.Back,
     mask = 0,
@@ -1355,17 +1296,14 @@ export function compileMaterial<
     const _render = world.resource(RenderContext);
     const cacheKey = `${surface.name}:${alphaPipelineKey}:${cullMode}${mask ? `:streams${mask}` : ""}`;
     const cached = pipelineState(world).compiledMaterials.get(cacheKey);
-    if (cached?.owner === surface && cached.layout === surface.layout) return cached;
+    if (cached) return cached;
     const hasVaryings = !!surface.varyings && Object.keys(surface.varyings).length > 0;
     const vertex =
         hasVaryings || mask || surface.vertexTangent
             ? varyingVs(surface, false, "", mask)
             : colorVs(surface);
-    const fogged =
-        !!fogSource(world) &&
-        (alphaPipelineKey === AlphaPipelineKey.Blend ||
-            alphaPipelineKey === AlphaPipelineKey.Premultiplied ||
-            alphaPipelineKey === AlphaPipelineKey.Multiply);
+    const transparent = blends(alphaPipelineKey);
+    const fogged = transparent && !!fogSource(world);
     // Bevy's MAY_DISCARD keeps early hidden-surface removal available to opaque fragments.
     const mayDiscard = alphaPipelineKey === AlphaPipelineKey.Mask;
     const fragment = colorFs(surface, false, fogged, false, cullMode, mask, mayDiscard);
@@ -1379,9 +1317,11 @@ export function compileMaterial<
         mayDiscard || alphaPipelineKey === AlphaPipelineKey.AlphaToCoverage,
     );
     const name = variantName(surface, alphaPipelineKey, cullMode) + (mask ? `-streams${mask}` : "");
-    const base = mask
-        ? compileMaterial(world, surface, capacity, alphaPipelineKey, cullMode)
-        : null;
+    // Opaque depth reads a stream only through a vertex function that takes the tangent.
+    const base =
+        mask && alphaPipelineKey === AlphaPipelineKey.Opaque && !surface.vertexTangent
+            ? compileMaterial(world, surface, alphaPipelineKey, cullMode)
+            : null;
     const primitive = materialPrimitive(cullMode);
     const args: CompiledMaterial["args"] = {
         vertex,
@@ -1393,24 +1333,13 @@ export function compileMaterial<
         name,
         mask,
     };
-    const transparent =
-        alphaPipelineKey === AlphaPipelineKey.Blend ||
-        alphaPipelineKey === AlphaPipelineKey.Premultiplied ||
-        alphaPipelineKey === AlphaPipelineKey.Multiply;
-    const blend =
-        alphaPipelineKey === AlphaPipelineKey.Blend
-            ? ALPHA_BLEND
-            : alphaPipelineKey === AlphaPipelineKey.Premultiplied
-              ? PREMULTIPLIED_BLEND
-              : alphaPipelineKey === AlphaPipelineKey.Multiply
-                ? MULTIPLY_BLEND
-                : undefined;
+    const blend = BLENDS[alphaPipelineKey];
     const depthStencil: GPUDepthStencilState = {
         format: DEPTH_FORMAT,
         depthWriteEnabled: !transparent,
         depthCompare: transparent ? "greater-equal" : "greater",
     };
-    const root = materialRoot(world, surface, fogged);
+    const root = materialRoot(world, surface, transparent);
     const pipeline = root
         .createRenderPipeline({
             vertex,
@@ -1426,13 +1355,12 @@ export function compileMaterial<
         .$name(`standard-${name}`);
     const compiled: CompiledMaterial = {
         owner: surface as AnyMaterialType,
-        layout: surface.layout as MaterialLayout<Record<string, MaterialBinding>, AnyWgslStruct>,
         color: transparent ? null : pipeline,
         transparent: transparent ? pipeline : null,
         prepass:
             surface.depthPass?.prepass === false
                 ? null
-                : base && alphaPipelineKey === AlphaPipelineKey.Opaque
+                : base
                   ? base.prepass
                   : compilePrepass(
                         world,
@@ -1450,12 +1378,10 @@ export function compileMaterial<
         single: null,
         stacked: null,
         args,
+        base,
     };
     if (surface.depthPass?.shadows !== false && !transparent) {
-        const shadows =
-            base && alphaPipelineKey === AlphaPipelineKey.Opaque
-                ? base
-                : compileShadow(world, surface, capacity, alphaPipelineKey, cullMode, mask);
+        const shadows = base ?? compileShadow(world, surface, alphaPipelineKey, cullMode, mask);
         compiled.point = shadows.point;
         compiled.cascade = shadows.cascade;
     }
@@ -1471,32 +1397,10 @@ export function compileMaterial<
  */
 export function ensureSingle(world: World, t: CompiledMaterial): void {
     const _render = world.resource(RenderContext);
-    if (t.single) {
-        if (t.prepass && !t.prepassSingle)
-            t.prepassSingle = compilePrepass(
-                world,
-                t.owner,
-                t.args.alphaPipelineKey,
-                t.args.cullMode,
-                1,
-                0,
-                t.args.mask,
-            );
-        return;
-    }
+    if (t.single) return;
     const { vertex, singleFragment, alphaPipelineKey, cullMode, primitive, name } = t.args;
-    const transparent =
-        alphaPipelineKey === AlphaPipelineKey.Blend ||
-        alphaPipelineKey === AlphaPipelineKey.Premultiplied ||
-        alphaPipelineKey === AlphaPipelineKey.Multiply;
-    const blend =
-        alphaPipelineKey === AlphaPipelineKey.Blend
-            ? ALPHA_BLEND
-            : alphaPipelineKey === AlphaPipelineKey.Premultiplied
-              ? PREMULTIPLIED_BLEND
-              : alphaPipelineKey === AlphaPipelineKey.Multiply
-                ? MULTIPLY_BLEND
-                : undefined;
+    const transparent = blends(alphaPipelineKey);
+    const blend = BLENDS[alphaPipelineKey];
     const root = materialRoot(world, t.owner, transparent);
     const pipeline = root
         .createRenderPipeline({
@@ -1514,10 +1418,9 @@ export function ensureSingle(world: World, t: CompiledMaterial): void {
         .$name(`standard-${name}-1x`);
     t.single = { color: transparent ? null : pipeline, transparent: transparent ? pipeline : null };
     if (t.prepass) {
-        if (t.args.mask && alphaPipelineKey === AlphaPipelineKey.Opaque) {
-            const base = getCompiledMaterial(world, t.owner.name, alphaPipelineKey, cullMode)!;
-            ensureSingle(world, base);
-            t.prepassSingle = base.prepassSingle;
+        if (t.base) {
+            ensureSingle(world, t.base);
+            t.prepassSingle = t.base.prepassSingle;
         } else
             t.prepassSingle = compilePrepass(
                 world,
@@ -1579,12 +1482,7 @@ function compilePrepass(
     outputs = 0,
     mask = 0,
 ): TgpuRenderPipeline<any> | null {
-    if (
-        alphaPipelineKey === AlphaPipelineKey.Blend ||
-        alphaPipelineKey === AlphaPipelineKey.Premultiplied ||
-        alphaPipelineKey === AlphaPipelineKey.Multiply
-    )
-        return null;
+    if (blends(alphaPipelineKey)) return null;
     const primitive = materialPrimitive(cullMode);
     const depthStencil: GPUDepthStencilState = {
         format: DEPTH_FORMAT,
@@ -1601,15 +1499,11 @@ function compilePrepass(
             // Depth alone reads no varyings, so a vertex function's opaque depth takes the main
             // stream without them.
             vertex:
-                clip || writes
-                    ? varying || mask || surface.vertexTangent
-                        ? varyingVs(surface, true, "Clip", mask)
-                        : colorVs(surface, true)
-                    : surface.vertexTangent
-                      ? varyingVs(surface, true, "Clip", mask)
-                      : surface.vertex
-                        ? colorVs(surface, true)
-                        : prepassVs(surface),
+                surface.vertexTangent || ((clip || writes) && (varying || mask))
+                    ? varyingVs(surface, true, "Clip", mask)
+                    : clip || writes || surface.vertex
+                      ? colorVs(surface, true)
+                      : prepassVs(surface),
             fragment: clip
                 ? (clipFs(surface, outputs, true, cullMode, mask) as never)
                 : writes
@@ -1644,7 +1538,6 @@ const shadowFs = tgpu
     })
     .$name("shadowAtlasFs");
 
-// Only instanced surfaces reach this entry: eids + globalTransforms provide the members to re-gather.
 // The eids payload carries (eid, transform row, encoded mesh-instance slot, combo index).
 // Point tile rects use casterSlot*6+face; cascade rects use the original cascade slot.
 // comboMeta.z supplies the live atlas side, so changing shadow settings needs no pipeline recompilation.
@@ -1652,7 +1545,6 @@ function shadowVs(
     surface: AnyMaterialType,
     shadowGroup: TgpuBindGroupLayout<any>,
     cascade: boolean,
-    _capacity: number,
 ) {
     const layout = surface.layout.depthVariant;
     const bound = layout.$ as unknown as {
@@ -1708,7 +1600,6 @@ function clipShadowVertex(
     surface: AnyMaterialType,
     shadowGroup: TgpuBindGroupLayout<any>,
     cascade: boolean,
-    _capacity: number,
 ) {
     const hasVs = !!surface.vertex;
     const vsFn = materialVertexFunction(surface);
@@ -1797,9 +1688,8 @@ function clipShadowVs(
     surface: AnyMaterialType,
     shadowGroup: TgpuBindGroupLayout<any>,
     cascade: boolean,
-    capacity: number,
 ) {
-    const vertex = clipShadowVertex(surface, shadowGroup, cascade, capacity);
+    const vertex = clipShadowVertex(surface, shadowGroup, cascade);
     const name = `${surface.name}${cascade ? "Cascade" : "Point"}ClipVs`;
     const input = { vidx: d.builtin.vertexIndex, iid: d.builtin.instanceIndex };
     const fixed = {
@@ -1895,7 +1785,6 @@ function varyingShadowVs(
     surface: AnyMaterialType,
     shadowGroup: TgpuBindGroupLayout<any>,
     cascade: boolean,
-    _capacity: number,
     mask = 0,
 ) {
     const varyings = surface.varyings ?? {};
@@ -2123,7 +2012,6 @@ function clipShadowFs(surface: AnyMaterialType, cullMode: number, mask = 0) {
 function compileShadow(
     world: World,
     surface: AnyMaterialType,
-    capacity: number,
     alphaPipelineKey: number,
     cullMode: number,
     mask = 0,
@@ -2131,7 +2019,6 @@ function compileShadow(
     point: TgpuRenderPipeline<any> | null;
     cascade: TgpuRenderPipeline<any> | null;
 } {
-    if (!isInstanced(surface)) return { point: null, cascade: null };
     const layout =
         surface.vertex || alphaPipelineKey !== AlphaPipelineKey.Opaque
             ? surface.layout
@@ -2155,17 +2042,15 @@ function compileShadow(
     const root = materialRoot(world, surface).with(lightingSlot, recordLit);
     const clip = alphaPipelineKey !== AlphaPipelineKey.Opaque;
     const varying = !!surface.varyings && Object.keys(surface.varyings).length > 0;
+    const vertex = (group: TgpuBindGroupLayout<any>, cascade: boolean) =>
+        surface.vertexTangent || (clip && (varying || mask))
+            ? varyingShadowVs(surface, group, cascade, mask)
+            : clip || surface.vertex
+              ? clipShadowVs(surface, group, cascade)
+              : shadowVs(surface, group, cascade);
     const point = root
         .createRenderPipeline({
-            vertex: clip
-                ? varying || mask || surface.vertexTangent
-                    ? varyingShadowVs(surface, pointLayout, false, capacity, mask)
-                    : clipShadowVs(surface, pointLayout, false, capacity)
-                : surface.vertexTangent
-                  ? varyingShadowVs(surface, pointLayout, false, capacity, mask)
-                  : surface.vertex
-                    ? clipShadowVs(surface, pointLayout, false, capacity)
-                    : shadowVs(surface, pointLayout, false, capacity),
+            vertex: vertex(pointLayout, false),
             fragment: clip ? (clipShadowFs(surface, cullMode, mask) as never) : shadowFs,
             primitive,
             depthStencil,
@@ -2176,15 +2061,7 @@ function compileShadow(
         );
     const cascade = root
         .createRenderPipeline({
-            vertex: clip
-                ? varying || mask || surface.vertexTangent
-                    ? varyingShadowVs(surface, cascadeLayout, true, capacity, mask)
-                    : clipShadowVs(surface, cascadeLayout, true, capacity)
-                : surface.vertexTangent
-                  ? varyingShadowVs(surface, cascadeLayout, true, capacity, mask)
-                  : surface.vertex
-                    ? clipShadowVs(surface, cascadeLayout, true, capacity)
-                    : shadowVs(surface, cascadeLayout, true, capacity),
+            vertex: vertex(cascadeLayout, true),
             fragment: clip ? (clipShadowFs(surface, cullMode, mask) as never) : shadowFs,
             primitive,
             depthStencil,
@@ -2194,20 +2071,6 @@ function compileShadow(
             `standard-cascade-${variantName(surface, alphaPipelineKey, cullMode)}${mask ? `-streams${mask}` : ""}`,
         );
     return { point, cascade };
-}
-
-/** the compiled pipeline(s) for a `MaterialTypes` entry, or `undefined` until
- * {@link compileMaterial} has run for it. */
-export function getCompiledMaterial(
-    world: World,
-    name: string,
-    alphaPipelineKey: number = AlphaPipelineKey.Opaque,
-    cullMode: number = CullModeCode.Back,
-    mask = 0,
-): CompiledMaterial | undefined {
-    return pipelineState(world).compiledMaterials.get(
-        `${name}:${alphaPipelineKey}:${cullMode}${mask ? `:streams${mask}` : ""}`,
-    );
 }
 
 // A background with only group 0 would drop group 1 when switching pipelines in the same pass.
@@ -2242,9 +2105,6 @@ function bgFs(bg: AnyBackground) {
 /** a compiled background: the 4× MSAA + single-sample twins (a camera binds whichever its
  *  `Camera.antialias` selects). */
 export interface CompiledBackground {
-    /** exact registry spec + layout this pipeline/group state was derived from. */
-    owner: AnyBackground;
-    layout: BackgroundLayout<Record<string, MaterialBinding>>;
     color: TgpuRenderPipeline<d.Vec4f>;
     single: TgpuRenderPipeline<d.Vec4f>;
     // the background's own group-2 bind group, built lazily on first draw (`renderColor`'s
@@ -2265,7 +2125,7 @@ export function compileBackground(world: World, bg: AnyBackground): CompiledBack
     const _render = world.resource(RenderContext);
 
     const cached = pipelineState(world).compiledBackgrounds.get(bg);
-    if (cached?.owner === bg && cached.layout === bg.layout) return cached;
+    if (cached) return cached;
     const fragment = bgFs(bg);
     const primitive: GPUPrimitiveState = { topology: "triangle-list", cullMode: "none" };
     const depthStencil: GPUDepthStencilState = {
@@ -2294,25 +2154,12 @@ export function compileBackground(world: World, bg: AnyBackground): CompiledBack
         })
         .$name(`standard-bg-${bg.name}-1x`);
     const compiled: CompiledBackground = {
-        owner: bg,
-        layout: bg.layout,
         color,
         single,
         group2: null,
         engineCache: engineCache(world, bgQuant(world)),
     };
     pipelineState(world).compiledBackgrounds.set(bg, compiled);
-    return compiled;
-}
-
-/** the compiled pipeline(s) for a `Backgrounds` entry, or `undefined` until
- * {@link compileBackground} has run for it. */
-export function getBackground(world: World, bg: AnyBackground): CompiledBackground | undefined {
-    const compiled = pipelineState(world).compiledBackgrounds.get(bg);
-    if (compiled && (compiled.owner !== bg || compiled.layout !== bg.layout)) {
-        pipelineState(world).compiledBackgrounds.delete(bg);
-        return undefined;
-    }
     return compiled;
 }
 
@@ -2340,12 +2187,11 @@ export function ensureOutputPrepass(
     )!);
 }
 
-/** Prepare registered material types and backgrounds for the instance table's `capacity`.
+/** Prepare registered material types and backgrounds.
  * `singleSample` includes no-AA variants; `stacked` includes stacked-camera AlphaToCoverage.
  * Normal-, base color- and entity-prepass variants follow current camera requests. Compilation is queued at warm and awaited after warm. */
 export async function prepareMaterialTypes(
     world: World,
-    capacity: number,
     singleSample = false,
     stacked = false,
 ): Promise<void> {
@@ -2369,11 +2215,7 @@ export async function prepareMaterialTypes(
     }
     for (const type of world.resource(MaterialTypes).types) {
         if (!type) continue;
-        const source = materialSource(world, type);
-        // A material may first acquire a draw in the draw group, after that frame's table upload.
-        // Create its parameter table here so the defaults reach the first frame's upload.
-        source.table;
-        const pipelineKeys = source.pipelineKeys;
+        const { pipelineKeys } = materialSource(world, type);
         const masks = new Set([0]);
         for (const mesh of world.resource(Meshes)) masks.add(meshStreamMask(type, mesh));
         for (const mask of masks) {
@@ -2381,14 +2223,7 @@ export async function prepareMaterialTypes(
                 if (!(pipelineKeys & (1 << key))) continue;
                 const alphaPipelineKey = key % ALPHA_PIPELINE_KEY_COUNT;
                 const cullMode = (key - alphaPipelineKey) / ALPHA_PIPELINE_KEY_COUNT;
-                const compiled = compileMaterial(
-                    world,
-                    type,
-                    capacity,
-                    alphaPipelineKey,
-                    cullMode,
-                    mask,
-                );
+                const compiled = compileMaterial(world, type, alphaPipelineKey, cullMode, mask);
                 if (singleSample) ensureSingle(world, compiled);
                 for (const variant of outputVariants) {
                     const pipeline = ensureOutputPrepass(
@@ -2428,18 +2263,7 @@ export async function prepareMaterialTypes(
         [...pipelines].map(([pipeline, name]) => ({
             async initAsync() {
                 try {
-                    let pending: Promise<unknown>;
-                    // TypeGPU #3308 counts bindings across stages, not per stage. Material layouts
-                    // enforce the floor themselves. Disable only during synchronous resolution so
-                    // game pipelines keep the warning. reset restores defaults, not prior state:
-                    // TypeGPU has no public way to restore only this kind or preserve a game's disable.
-                    warn.disable("webgpu-limits-exceeded");
-                    try {
-                        pending = pipeline.initAsync();
-                    } finally {
-                        warn.reset();
-                    }
-                    await pending;
+                    await resolving(() => pipeline.initAsync());
                 } catch (error) {
                     rethrowMaterialError(name, error);
                 }

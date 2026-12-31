@@ -1,8 +1,9 @@
-import { expect, setDefaultTimeout, spyOn, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { TIMEOUT } from "@dylanebert/shallot/testing";
 import { gpuScene } from "../../../scripts/gpu.fixture";
 import { Meshes, MeshInstance } from "../../core/mesh";
 import { attachTexture, Camera, TransparentPhases } from "../../core/rendering";
+import { GlobalTransformHistory } from "../../core/rendering/global-transform";
 import { Transform } from "../../core/transform";
 import {
     AlphaMode,
@@ -13,8 +14,9 @@ import {
     StandardRenderer,
     StandardRenderingPlugin,
 } from "./index";
+import { TransparentMeshes } from "./material-type";
 
-setDefaultTimeout(TIMEOUT.node);
+setDefaultTimeout(TIMEOUT.gpu);
 const subject = gpuScene(
     import.meta.path,
     { defaults: false, plugins: [MeshRenderPlugin, StandardRenderingPlugin] },
@@ -43,16 +45,13 @@ const subject = gpuScene(
 test("snapshot restore reconciles transparent candidates both ways and after destruction and eid reuse", () => {
     const {
         world,
-        scene: { materials, opaque, glass, mesh, eid, cameras },
+        scene: { opaque, glass, mesh, eid, cameras },
     } = subject();
     world.step(0);
-    const reads = spyOn(materials, "alphaMode");
+    const { candidates } = world.resource(TransparentMeshes);
     const frame = (transparent: boolean) => {
-        reads.mockClear();
         world.step(0);
-        expect(reads.mock.calls.map(([row]) => row)).toEqual(
-            transparent ? cameras.map(() => glass.material) : [],
-        );
+        expect([...candidates]).toEqual(transparent ? [eid] : []);
         for (const camera of cameras) {
             const phase = world.resource(TransparentPhases).get(camera)!;
             expect(phase.metrics.items).toBe(transparent ? 1 : 0);
@@ -60,35 +59,34 @@ test("snapshot restore reconciles transparent candidates both ways and after des
         }
     };
     const storage = world.storage(MeshMaterial);
-    try {
-        frame(false);
-        const opaqueSnapshot = world.snapshot();
-        storage.material.set(eid, glass.material);
-        frame(true);
-        world.restore(opaqueSnapshot);
-        frame(false);
+    frame(false);
+    const opaqueSnapshot = world.snapshot();
+    storage.material.set(eid, glass.material);
+    frame(true);
+    const { cpuHistory } = world.resource(GlobalTransformHistory);
+    expect(cpuHistory.has(eid)).toBe(true);
+    world.restore(opaqueSnapshot);
+    frame(false);
+    expect(cpuHistory.has(eid), "an opaque instance keeps no placement history").toBe(false);
 
-        storage.material.set(eid, glass.material);
-        frame(true);
-        const transparentSnapshot = world.snapshot();
-        storage.material.set(eid, opaque.material);
-        frame(false);
-        world.restore(transparentSnapshot);
-        frame(true);
+    storage.material.set(eid, glass.material);
+    frame(true);
+    const transparentSnapshot = world.snapshot();
+    storage.material.set(eid, opaque.material);
+    frame(false);
+    world.restore(transparentSnapshot);
+    frame(true);
 
-        world.destroy(eid);
-        frame(false);
-        const reused = world.create();
-        expect(reused).toBe(eid);
-        world.add(reused, Transform);
-        world.add(reused, MeshInstance, { mesh });
-        world.add(reused, MeshMaterial, opaque);
-        frame(false);
-        world.restore(transparentSnapshot);
-        expect(world.has(eid, MeshInstance)).toBe(true);
-        expect(storage.material.get(eid)).toBe(glass.material);
-        frame(true);
-    } finally {
-        reads.mockRestore();
-    }
+    world.destroy(eid);
+    frame(false);
+    const reused = world.create();
+    expect(reused).toBe(eid);
+    world.add(reused, Transform);
+    world.add(reused, MeshInstance, { mesh });
+    world.add(reused, MeshMaterial, opaque);
+    frame(false);
+    world.restore(transparentSnapshot);
+    expect(world.has(eid, MeshInstance)).toBe(true);
+    expect(storage.material.get(eid)).toBe(glass.material);
+    frame(true);
 });

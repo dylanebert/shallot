@@ -307,7 +307,7 @@ export function extensionLayout<
     const padding: Record<string, null> = {};
     while (index < 100) {
         let key = `_extensionPad${index}`;
-        while (key in bindings || key in entries || key in padding) key += "_";
+        while (key in bindings) key += "_";
         padding[key] = null;
         index++;
     }
@@ -398,7 +398,6 @@ export function extendedMaterial<
               : base.layout);
     const Context = (base.fragment as unknown as { shell: { argTypes: [StandardContextSchema] } })
         .shell.argTypes[0];
-    const resources = new WeakMap<World, Record<string, BindResource>>();
     const definition: MaterialType<ExtendedParameters<E>, StandardBindings & B> = {
         ...base,
         name: spec.name,
@@ -408,16 +407,7 @@ export function extendedMaterial<
         extension,
         vertexTangent: spec.vertexTangent,
         defaults: { ...base.defaults, ...spec.defaults } as d.InferInput<ExtendedParameters<E>>,
-        bindings: spec.bindings
-            ? (world) => {
-                  let merged = resources.get(world);
-                  if (!merged) {
-                      merged = {};
-                      resources.set(world, merged);
-                  }
-                  return Object.assign(merged, base.bindings?.(world), spec.bindings!(world));
-              }
-            : base.bindings,
+        bindings: spec.bindings,
         slots: [
             [baseColorImage, () => layout.$.baseColor],
             [baseColorSampler, () => layout.$.baseColorSampler],

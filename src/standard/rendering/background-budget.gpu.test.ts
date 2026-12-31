@@ -24,7 +24,7 @@ import tgpu from "typegpu";
 import * as d from "typegpu/data";
 import * as std from "typegpu/std";
 
-setDefaultTimeout(TIMEOUT.node);
+setDefaultTimeout(TIMEOUT.gpu);
 const Uniform = d.struct({ value: d.vec4f });
 function declaration(
     kind: "texture" | "uniform" | "sampler",

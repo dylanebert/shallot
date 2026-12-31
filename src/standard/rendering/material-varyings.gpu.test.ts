@@ -26,7 +26,7 @@ import { MeshMaterial } from "./material-data";
 import { AlphaMode, type MaterialHandle, MaterialPlugin, materialType } from "./material-type";
 import { MeshRenderPlugin } from "./mesh-render";
 
-setDefaultTimeout(TIMEOUT.node);
+setDefaultTimeout(TIMEOUT.gpu);
 const Parameters = d.struct({ color: d.vec4f });
 const defaults = { color: d.vec4f(0.8, 0.2, 0.1, 1) };
 const common = {

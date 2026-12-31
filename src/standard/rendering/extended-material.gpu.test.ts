@@ -32,7 +32,7 @@ import * as std from "typegpu/std";
 import { gpuScene } from "../../../scripts/gpu.fixture";
 import { imageTextures } from "../../core/rendering/image";
 
-setDefaultTimeout(TIMEOUT.node);
+setDefaultTimeout(TIMEOUT.gpu);
 const Composed = extendedMaterial(Materials, {
     name: "ComposedStandard",
     fragment: (ctx) => {

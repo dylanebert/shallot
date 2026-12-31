@@ -44,7 +44,6 @@ import {
     MAX_POINT_CASTERS,
     type PointShadowFrame,
     pointAtlasSize,
-    pointCasters,
     pointComboEids,
     pointComboMeta,
     pointFaceVP,
@@ -254,12 +253,6 @@ export function sunShadowParams(world: World): GPUBuffer | null {
     const _atlasState = world.resource(atlasStateKey);
 
     return _atlasState.sunCasting ? _atlasState.sunParams : _atlasState.fallbackParams;
-}
-
-/** whether `warmShadowAtlas` has run (gates a lazy pipeline compile that references the shadow/point
- * group-1 layouts before they exist). */
-export function shadowReady(world: World): boolean {
-    return world.resource(atlasStateKey).shadowReady;
 }
 
 // Per-vertex litPbr statically reaches the point receiver even when pointScale is zero at runtime,
@@ -617,7 +610,6 @@ export function renderPointShadows(
     world: World,
     frameDraws: { draw: Draw; r: Recorded }[],
     frameCount: number,
-    capacity: number,
 ): void {
     const _atlasState = world.resource(atlasStateKey);
     const _pointRegather = world.resource(pointRegather);
@@ -628,8 +620,6 @@ export function renderPointShadows(
         publishNoPointShadows(world);
         return;
     }
-    ensurePointAtlas(world);
-    _pointRegather.ensure(pointCasters(world) * 6, capacity);
 
     // the combo viewProjs the VS projects by + their (caster, face) meta (dense, CPU-side in updatePointShadows).
     // A missing combo view (wiring bug) is skipped — comboViewSlots writes the survivors' slots + original
@@ -786,7 +776,7 @@ export function renderPointShadows(
         const { r } = _atlasState.castDraws[i];
         const step = bundleDraw(_atlasState.pointProgram, i);
         step.material = r.t.owner.name;
-        step.pipeline = boundPipeline(r.g, r.t.point!, r.g.point!, true, r.index) as never;
+        step.pipeline = boundPipeline(world, r.g, r.t.point!, r.g.point!, true, r.index) as never;
         step.layout0 = engineLayout;
         step.group0 = engineGroup(world, r.g.engineCache, viewSlot, r.g.quant, true);
         step.layout1 = pointLayout;
@@ -813,7 +803,6 @@ export function renderCascades(
     world: World,
     frameDraws: { draw: Draw; r: Recorded }[],
     frameCount: number,
-    capacity: number,
 ): void {
     const _atlasState = world.resource(atlasStateKey);
     const _cascadeRegather = world.resource(cascadeRegather);
@@ -824,8 +813,6 @@ export function renderCascades(
         _atlasState.sunCasting = false;
         return;
     }
-    ensureCascadeAtlas(world);
-    _cascadeRegather.ensure(MAX_CASCADES, capacity);
 
     // Dense combo indices compact VP/meta, but meta.x must retain the original cascade rect index.
     const combos = cascadeComboEids(world);
@@ -970,7 +957,14 @@ export function renderCascades(
             const { r } = batch.draws[i];
             const step = bundleDraw(_atlasState.cascadeProgram, i);
             step.material = r.t.owner.name;
-            step.pipeline = boundPipeline(r.g, r.t.cascade!, r.g.cascade!, true, r.index) as never;
+            step.pipeline = boundPipeline(
+                world,
+                r.g,
+                r.t.cascade!,
+                r.g.cascade!,
+                true,
+                r.index,
+            ) as never;
             step.layout0 = engineLayout;
             step.group0 = engineGroup(world, r.g.engineCache, viewSlot, r.g.quant, true);
             step.layout1 = cascadeLayout;

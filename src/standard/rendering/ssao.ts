@@ -79,10 +79,6 @@ const counts = [
     [9, 3],
 ] as const;
 interface CameraAo {
-    width: number;
-    height: number;
-    multisampled: boolean;
-    depth: GPUTextureView;
     normal: GPUTextureView;
     viewBuffer: GPUBuffer;
     textures: GPUTexture[];
@@ -213,10 +209,6 @@ function allocate(world: World, view: View, multisampled: boolean): CameraAo {
         }),
     );
     return {
-        width,
-        height,
-        multisampled,
-        depth: view.depth!,
         normal: view.normal!,
         viewBuffer: world.resource(RenderContext).viewBuffers[view.slot]!,
         textures,
@@ -289,12 +281,9 @@ const SsaoSystem: System = {
                 throw new Error("invalid ScreenSpaceAmbientOcclusion settings");
             const msaa = world.storage(Camera).antialias.get(eid) !== 0;
             let camera = state.cameras.get(eid);
+            // Core replaces a view's depth only with its normals.
             if (
                 !camera ||
-                camera.width !== view.width ||
-                camera.height !== view.height ||
-                camera.multisampled !== msaa ||
-                camera.depth !== view.depth ||
                 camera.normal !== view.normal ||
                 camera.viewBuffer !== world.resource(RenderContext).viewBuffers[view.slot]
             ) {

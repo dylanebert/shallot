@@ -30,6 +30,7 @@ import { engineLayout } from "./engine";
 import { StandardRenderer } from "./forward";
 import { MAX_POINT_LIGHTS } from "./lighting";
 import { Materials, MeshMaterial, StandardMaterial } from "./material";
+import { MaterialTypes } from "./material-type";
 import { getGroup } from "./pipelines";
 import { Draws } from "./registry";
 
@@ -193,7 +194,11 @@ describe.each([0, 1])("lit fogged outlined views, antialias %i", (antialias) => 
         const beforeGrowth = await captureTexture(world, first);
         const draw = [...world.resource(Draws).values()][0]!;
         drawName = draw.name;
-        entry = getGroup(world, draw.name)!;
+        entry = getGroup(
+            world,
+            draw.name,
+            world.resource(MaterialTypes).types[draw.material.type]!,
+        )!;
         viewBuffer = world.resource(RenderContext).viewBuffers[0]!;
         oldGroup = entry.engineCache.color.get(viewBuffer);
         expect(oldGroup).toBeDefined();
@@ -229,7 +234,7 @@ describe.each([0, 1])("lit fogged outlined views, antialias %i", (antialias) => 
         await grow();
         expect(Buffer.from(grownFirst.rgba).equals(Buffer.from(grownSecond.rgba))).toBe(false);
         expect(Buffer.from(withoutGrowth.rgba).equals(Buffer.from(grownFirst.rgba))).toBe(true);
-        const grownEntry = getGroup(world, drawName)!;
+        const grownEntry = getGroup(world, drawName, entry.owner)!;
         expect(grownEntry).toBe(entry);
         expect(grownEntry.engineCache.color.get(viewBuffer)).not.toBe(oldGroup);
         expect(await world.gpu.device.popErrorScope()).toBeNull();

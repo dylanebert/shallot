@@ -28,15 +28,24 @@ test("stream specialization retains physical addressing but collapses unconsumed
         ),
     ).toBe(0);
 });
-test("the inter-stage budget counts and names only present declared streams", () => {
-    const world = {
-        gpu: { device: { limits: { maxInterStageShaderVariables: 9 } } },
-    } as unknown as World;
-    const surface = {
-        ...colorOnly,
-        fragmentInputs: { uv1: true, color: true, tangent: true },
-    } as MaterialType;
-    expect(() => compileMaterial(world, surface, 1, 0, 0, 7)).toThrow(
-        /10 inter-stage variables.*uv1.*tangent.*color/,
+test("the inter-stage budget counts and names only the inputs a pipeline takes", () => {
+    const refusal = (over: Partial<MaterialType>, limit: number, cull = 0, mask = 0) => {
+        const world = {
+            gpu: { device: { limits: { maxInterStageShaderVariables: limit } } },
+        } as unknown as World;
+        const surface = { ...colorOnly, ...over } as MaterialType;
+        return () => compileMaterial(world, surface, 0, cull, mask);
+    };
+    const says = (count: number, fields: string, limit: number) =>
+        `standard: material "${colorOnly.name}" uses ${count} inter-stage variables (${fields}); device.limits.maxInterStageShaderVariables is ${limit}`;
+    const streams = { fragmentInputs: { uv1: true, color: true, tangent: true } } as const;
+    expect(refusal(streams, 9, 0, 7)).toThrow(
+        says(10, "7 engine, uv1, tangent, color, 0 varyings", 9),
+    );
+    expect(refusal({ fragmentInputs: { uv: true, localPos: true } }, 8)).toThrow(
+        says(9, "7 engine, uv, localPos, 0 varyings", 8),
+    );
+    expect(refusal({ fragmentInputs: {}, varyings: { a: d.f32 } as never }, 8, 1)).toThrow(
+        says(9, "7 engine, 1 varyings, frontFacing", 8),
     );
 });

@@ -1,20 +1,22 @@
-import { beforeAll, expect, setDefaultTimeout, test } from "bun:test";
+import { beforeAll, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { TIMEOUT } from "@dylanebert/shallot/testing";
 import * as d from "typegpu/data";
 import * as std from "typegpu/std";
 import { gpuApps } from "../../../scripts/gpu.fixture";
-import { Meshes, MeshInstance } from "../../core/mesh";
+import { Meshes, type MeshHandle, MeshInstance } from "../../core/mesh";
 import {
     attachTexture,
     Camera,
     CameraMode,
     captureTexture,
+    DepthPrepass,
     NormalPrepass,
     Tonemapping,
     TonemappingMethod,
 } from "../../core/rendering";
+import { viewTargetsKey } from "../../core/rendering/targets";
 import { Transform } from "../../core/transform";
-import type { World } from "../../engine";
+import { probeTexture, type World } from "../../engine";
 import {
     AlphaMode,
     extendedMaterial,
@@ -87,6 +89,39 @@ const subjects = modes.flatMap((label, mode) =>
     }),
 );
 let replaceStreamBuffers: () => () => void;
+let cutCamera = 0;
+let cutLast = 0;
+/** Two masked triangles seen by a depth-only camera, whose vertex colors take the first below its cutoff, and an
+ * opaque one with those colors. */
+function cutScene(world: World, meshes: readonly MeshHandle[]) {
+    const { device } = world.gpu;
+    // The stored depth is no copy source, so what this reads adds that use.
+    const create = device.createTexture.bind(device);
+    device.createTexture = (descriptor) =>
+        create({
+            ...descriptor,
+            usage:
+                descriptor.format === "depth32float"
+                    ? descriptor.usage | GPUTextureUsage.COPY_SRC
+                    : descriptor.usage,
+        });
+    cutCamera = world.create();
+    world.add(cutCamera, Transform, { translation: [0, 100, 4] });
+    world.add(cutCamera, Camera, { mode: CameraMode.Orthographic, size: 1, antialias: 0 });
+    world.add(cutCamera, StandardRenderer);
+    world.add(cutCamera, DepthPrepass);
+    attachTexture(world, cutCamera, { width: 48, height: 16 });
+    const materials = world.resource(Materials);
+    const masked = materials.add(StandardMaterial(), { alphaMode: AlphaMode.Mask(0.9) });
+    const opaque = materials.add(StandardMaterial());
+    for (const [i, mesh] of meshes.entries()) {
+        const eid = world.create();
+        world.add(eid, Transform, { translation: [i * 2 - 2, 100, 0] });
+        world.add(eid, MeshInstance, { mesh });
+        world.add(eid, MeshMaterial, i < 2 ? masked : opaque);
+        cutLast = eid;
+    }
+}
 function scene(world: World) {
     const base = {
         name: "stream-triangle",
@@ -131,6 +166,7 @@ function scene(world: World) {
         color: meshes.add({ ...base, color: streams.color }),
         tangent: meshes.add({ ...base, tangent: streams.tangent }),
     };
+    cutScene(world, [singles.color, absent, singles.color]);
     replaceStreamBuffers = () => {
         const target = meshes.get(singles.uv1)!;
         const saved = { ...target };
@@ -249,6 +285,24 @@ for (const subject of subjects)
                 ),
             ).toBeLessThanOrEqual(1);
         });
+
+test("a vertex color's alpha cuts a masked mesh from a camera's own single-sampled depth", async () => {
+    const { world } = apps()[0];
+    const drawn = async () => {
+        const { texture } = world.resource(viewTargetsKey).depth.get(cutCamera)!;
+        const depth = new Float32Array((await probeTexture(world, texture)).bytes);
+        return [8, 24, 40].map((x) => depth[8 * 48 + x]! > 0);
+    };
+    expect(await drawn()).toEqual([false, true, true]);
+    // A key first drawn by a mesh with streams, whose depth pipelines no plain mesh has asked for.
+    using _warn = spyOn(console, "warn").mockImplementation((message: string) => {
+        if (!/^\[shallot\] Pipeline "/.test(message)) throw new Error(message);
+    });
+    const late = world.resource(Materials).add(StandardMaterial(), { cullMode: "none" });
+    world.storage(MeshMaterial).material.set(cutLast, late.material);
+    world.step(0);
+    expect(await drawn()).toEqual([false, true, true]);
+});
 
 test("changing a mesh's physical buffers reselects its warmed pipeline variant", async () => {
     const { world } = apps()[0];

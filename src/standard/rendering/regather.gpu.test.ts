@@ -60,7 +60,6 @@ test("parallel regather preserves every payload, mesh run and cascade depth agai
         return b;
     };
     const gather = createRegather(world, "reference-test");
-    gather.reset(() => {});
     try {
         // Cross several scan levels, with empty runs around both the large mesh and small meshes.
         const D = 519,

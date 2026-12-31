@@ -245,8 +245,8 @@ export interface Regather {
      * mesh (Pass A fills it). `null` until {@link Regather.reserve} allocates it. */
     args(): GPUBuffer | null;
     /** lazily allocate the packed list (at least `maxCombos × capacity`, the provably-safe bound: each combo
-     * view slot holds ≤ capacity culled eids); capacity doubles when it grows and never shrinks. Fires the
-     * `onAlloc` callback registered via {@link Regather.reset} (standard rebuilds the bind groups that bind this lane). Idempotent once allocated. */
+     * view slot holds ≤ capacity culled eids); capacity doubles when it grows and never shrinks. A draw's groups
+     * bind this list by identity. Idempotent once allocated. */
     ensure(maxCombos: number, capacity: number): void;
     /** preflight the largest batch before recording any run into an encoder. A run never reallocates this
      * shared output: earlier GPU commands in the same unsubmitted encoder must keep the buffer they captured. */
@@ -267,9 +267,6 @@ export interface Regather {
         pairCount: number,
         runIndex?: number,
     ): void;
-    /** (re)create the per-instance params buffer + clear the caches on a (re)build; `onAlloc` is the standard
-     * side-effect run when `ensure` allocates the packed list (clear the bind-group cache + bump the gen). */
-    reset(onAlloc: () => void): void;
 }
 
 /** create a shadow-atlas re-gather instance. `label` names its GPU buffers. The A/B pipelines must be
@@ -280,18 +277,18 @@ export function createRegather(world: World, label: string): Regather {
     let _eidCombos = 0;
     let _args: GPUBuffer | null = null;
     let _argsCap = 0;
-    let _meta: GPUBuffer[] = [];
-    let _metaCap: number[] = [];
-    let _metaStaging: Uint32Array[] = [];
-    let _params: GPUBuffer[] = [];
+    const _meta: GPUBuffer[] = [];
+    const _metaCap: number[] = [];
+    const _metaStaging: Uint32Array[] = [];
+    const _params: GPUBuffer[] = [];
     const _paramsStaging = new Uint32Array(4);
-    let _aGroups: ({
+    const _aGroups: ({
         args: GPUBuffer;
         meta: GPUBuffer;
         drawArgs: GPUBuffer;
         group: GPUBindGroup;
     } | null)[] = [];
-    let _bGroups: ({
+    const _bGroups: ({
         args: GPUBuffer;
         meta: GPUBuffer;
         eids: GPUBuffer;
@@ -299,7 +296,6 @@ export function createRegather(world: World, label: string): Regather {
         packed: GPUBuffer;
         group: GPUBindGroup;
     } | null)[] = [];
-    let _onAlloc: () => void = () => {};
 
     function ensureArgs(world: World, count: number): void {
         if (_args && _argsCap >= count) return;
@@ -433,7 +429,6 @@ export function createRegather(world: World, label: string): Regather {
                 size: maxCombos * _eidCapacity * 16,
                 usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
             });
-            _onAlloc();
         },
         reserve(maxDraws: number): void {
             ensureArgs(world, maxDraws);
@@ -497,24 +492,6 @@ export function createRegather(world: World, label: string): Regather {
             setComputePipeline(cpass, regatherState(world).bPipe!);
             setComputeBindGroup(cpass, 0, bGroup(world, drawArgs, packedEids, meta, index));
             dispatchWorkgroups2(cpass, Math.ceil(_eidCapacity / 64), C);
-        },
-        reset(onAlloc: () => void): void {
-            _onAlloc = onAlloc;
-            _eids?.destroy();
-            _eids = null;
-            _eidCapacity = 0;
-            _eidCombos = 0;
-            _args?.destroy();
-            _args = null;
-            _argsCap = 0;
-            for (const buffer of _meta) buffer.destroy();
-            _meta = [];
-            _metaCap = [];
-            _metaStaging = [];
-            for (const buffer of _params) buffer?.destroy();
-            _params = [];
-            _aGroups = [];
-            _bGroups = [];
         },
     };
 }

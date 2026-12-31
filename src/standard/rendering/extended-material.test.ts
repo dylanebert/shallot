@@ -30,6 +30,16 @@ test("extension layout preserves base binding numbers and starts its bindings at
     });
 });
 
+test("extension bindings may take the names that pad the numbers before them", () => {
+    const names = ["_extensionPad20", "_extensionPad20_"];
+    const layout = extensionLayout(
+        Materials,
+        d.struct({ gain: d.f32 }),
+        Object.fromEntries(names.map((name) => [name, { type: "sampler" as const }])),
+    );
+    expect(names.map((name) => Object.keys(layout.entries).indexOf(name))).toEqual([100, 101]);
+});
+
 test("extension images retain their generated sampler beside binding 100", () => {
     const layout = extensionLayout(Materials, d.struct({ image: d.i32 }), {
         detail: { type: "image", field: "image" },

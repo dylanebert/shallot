@@ -11,16 +11,24 @@ import {
     TonemappingMethod,
 } from "../../core/rendering";
 import { Transform } from "../../core/transform";
-import { DEFAULT_PLUGINS } from "../../standard";
-import { MeshMaterial, materialLayout, materialType, StandardRenderer } from "./index";
+import { validateMeshBindingOverrides } from "./forward";
+import {
+    MeshMaterial,
+    MeshRenderPlugin,
+    materialLayout,
+    materialType,
+    StandardRenderer,
+    StandardRenderingPlugin,
+} from "./index";
 
-setDefaultTimeout(TIMEOUT.node);
+setDefaultTimeout(TIMEOUT.gpu);
 const subject = gpuScene(
     import.meta.path,
     {
         defaults: false,
         plugins: [
-            ...DEFAULT_PLUGINS,
+            StandardRenderingPlugin,
+            MeshRenderPlugin,
             {
                 name: "OwnedMaterial",
                 initialize(world) {
@@ -87,4 +95,38 @@ test("material owned uniforms resolve from live bindings and rebind after replac
     world.step(0);
     const replaced = (await captureTexture(world, camera)).rgba;
     expect(Array.from(replaced.subarray(center, center + 4))).toEqual([0, 255, 0, 255]);
+});
+
+test("a mesh binding of the wrong usage or schema is refused by name", () => {
+    const { world } = subject();
+    const { root } = world.gpu;
+    const { entries } = materialLayout(d.struct({ unused: d.f32 }), {
+        color: { type: "uniform", struct: Color },
+        list: { type: "storage", element: d.f32 },
+        image: { type: "texture" },
+    });
+    const refusal = (overrides: Record<string, unknown>) => () =>
+        validateMeshBindingOverrides({ entries }, overrides);
+    const list = root.createBuffer(d.arrayOf(d.f32, 2)).$usage("storage");
+    const color = root.createBuffer(Color).$usage("uniform");
+    expect(refusal({ list, color })).not.toThrow();
+    expect(refusal({ color: root.unwrap(list) })).not.toThrow();
+    for (const [overrides, message] of [
+        [{ list: root.createBuffer(d.arrayOf(d.f32, 2)) }, '"list" is missing storage usage'],
+        [
+            { list: root.createBuffer(d.arrayOf(d.u32, 2)).$usage("storage") },
+            '"list" has the wrong storage schema',
+        ],
+        [
+            { list: root.createBuffer(d.f32).$usage("storage") },
+            '"list" has the wrong storage schema',
+        ],
+        [{ color: root.createBuffer(Color) }, '"color" is missing uniform usage'],
+        [
+            { color: root.createBuffer(d.vec4f).$usage("uniform") },
+            '"color" has the wrong uniform schema',
+        ],
+        [{ image: list }, '"image" is not a buffer entry'],
+    ] as const)
+        expect(refusal(overrides)).toThrow(`mesh binding ${message}`);
 });

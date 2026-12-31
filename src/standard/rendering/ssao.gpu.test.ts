@@ -1,4 +1,4 @@
-import { expect, setDefaultTimeout, test } from "bun:test";
+import { expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { TIMEOUT } from "@dylanebert/shallot/testing";
 import { gpuApps } from "../../../scripts/gpu.fixture";
 import { Meshes, MeshInstance, sphere } from "../../core/mesh";
@@ -206,6 +206,41 @@ test("every quality runs, including Custom", async () => {
         ).toBe(true);
     }
 });
+test("settings SSAO cannot sample with are refused", () => {
+    const { world } = subjects()[0];
+    const settings = world.storage(ScreenSpaceAmbientOcclusion);
+    const set = (values: Record<string, number>) => {
+        for (const [name, value] of Object.entries(values))
+            settings[name as "radius"].set(camera, value);
+    };
+    const fine = {
+        radius: 0.7285,
+        constantObjectThickness: 0.25,
+        qualityLevel: 4,
+        sliceCount: 1,
+        samplesPerSliceSide: 16,
+    };
+    set(fine);
+    world.step(0);
+    const refused: Record<string, number>[] = [
+        { radius: 0 },
+        { radius: Number.POSITIVE_INFINITY },
+        { constantObjectThickness: -1 },
+        { constantObjectThickness: Number.POSITIVE_INFINITY },
+        { qualityLevel: 5 },
+        { sliceCount: 0 },
+        { samplesPerSliceSide: 0 },
+        { samplesPerSliceSide: 17 },
+    ];
+    for (const wrong of refused) {
+        set(wrong);
+        expect(() => world.step(0), JSON.stringify(wrong)).toThrow(
+            "invalid ScreenSpaceAmbientOcclusion settings",
+        );
+        set(fine);
+    }
+    world.step(0);
+});
 test("a 1-wide view occludes as a 2-wide one does, and a view without SSAO is unoccluded", async () => {
     const { world } = subjects()[0];
     world.step(1 / 60);
@@ -291,4 +326,18 @@ test("SSAO reading exactly 1, like its absence, leaves material occlusion whole,
     expect(unoccluded).toBeGreaterThan(0);
     expect(occluded).toBeGreaterThan(0);
     expect(differing).toEqual([]);
+});
+
+test("removing SSAO frees what it held for the camera", () => {
+    const { world } = subjects()[0];
+    world.step(0);
+    const { cameras } = world.resource(ssaoState);
+    const { textures, settings } = cameras.get(camera)!;
+    const freed = [...textures, settings].map((held) => spyOn(held, "destroy"));
+    world.remove(camera, ScreenSpaceAmbientOcclusion);
+    world.step(0);
+    world.step(0);
+    expect(cameras.has(camera)).toBe(false);
+    for (const destroy of freed) expect(destroy).toHaveBeenCalledTimes(1);
+    world.add(camera, ScreenSpaceAmbientOcclusion);
 });

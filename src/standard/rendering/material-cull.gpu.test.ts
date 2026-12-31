@@ -23,7 +23,6 @@ import {
 import { Transform } from "../../core/transform";
 import { lookAtRotation, type Plugin, precompile, type World } from "../../engine";
 import { probeBuffer } from "../../engine/runtime";
-import { DEFAULT_PLUGINS } from "../../standard";
 import { sunShadowView } from "./atlas";
 import {
     AlphaMode,
@@ -31,15 +30,17 @@ import {
     MaterialPlugin,
     Materials,
     MeshMaterial,
+    MeshRenderPlugin,
     materialType,
     registerProducerTable,
     StandardMaterial,
     StandardRenderer,
+    StandardRenderingPlugin,
 } from "./index";
 import { MeshDrawBuffers } from "./preprocess";
 import { Draws } from "./registry";
 
-setDefaultTimeout(TIMEOUT.node);
+setDefaultTimeout(TIMEOUT.gpu);
 
 const SIDE = 16;
 const CENTER = ((SIDE / 2) * SIDE + SIDE / 2) * 4;
@@ -69,7 +70,7 @@ const Facing = materialType({
     },
 });
 const FacingPlugin = MaterialPlugin(Facing);
-const cullPlugins: Plugin[] = [...DEFAULT_PLUGINS, MaterialPlugin(Plain)];
+const cullPlugins: Plugin[] = [StandardRenderingPlugin, MeshRenderPlugin, MaterialPlugin(Plain)];
 
 /** A one-sided 2x2 quad at z = 0 whose front face, counter-clockwise, looks along +Z. */
 function quad(world: World, name: string): MeshHandle {
@@ -164,11 +165,12 @@ const facing = compileGpuFile(import.meta.path, async () => {
         const app = await createTestGpuApp({
             defaults: false,
             plugins: [
-                ...DEFAULT_PLUGINS,
+                StandardRenderingPlugin,
+                MeshRenderPlugin,
                 FacingPlugin,
                 {
                     name: "CullFacingScene",
-                    dependencies: [...DEFAULT_PLUGINS, FacingPlugin],
+                    dependencies: [StandardRenderingPlugin, MeshRenderPlugin, FacingPlugin],
                     initialize(world) {
                         const mesh = quad(world, "cull-facing-quad");
                         const subject = world.create();
@@ -577,11 +579,12 @@ const budget = compileGpuFile(import.meta.path, async () => {
             const app = await createTestGpuApp({
                 defaults: false,
                 plugins: [
-                    ...DEFAULT_PLUGINS,
+                    StandardRenderingPlugin,
+                    MeshRenderPlugin,
                     NinePlugin,
                     {
                         name: `CullBudget(${cullMode})`,
-                        dependencies: [...DEFAULT_PLUGINS, NinePlugin],
+                        dependencies: [StandardRenderingPlugin, MeshRenderPlugin, NinePlugin],
                         initialize(world) {
                             const subject = world.create();
                             world.add(subject, Transform);

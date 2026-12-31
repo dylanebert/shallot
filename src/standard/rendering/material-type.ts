@@ -626,6 +626,15 @@ export const AlphaPipelineKey = {
 } as const;
 export const ALPHA_PIPELINE_KEY_COUNT = 6;
 
+/** Whether an AlphaPipelineKey composites in the transparent phase, writing no depth. @internal */
+export function blends(alphaPipelineKey: number): boolean {
+    return (
+        alphaPipelineKey === AlphaPipelineKey.Blend ||
+        alphaPipelineKey === AlphaPipelineKey.Premultiplied ||
+        alphaPipelineKey === AlphaPipelineKey.Multiply
+    );
+}
+
 /** Values carried in the mesh-instance table's `cullMode`, from a row's `GPUCullMode`. */
 export const CullModeCode = { Back: 0, None: 1, Front: 2 } as const;
 export type CullModeCode = (typeof CullModeCode)[keyof typeof CullModeCode];
@@ -947,10 +956,12 @@ export class MaterialAssets<P extends AnyWgslStruct = AnyWgslStruct> {
         this._pipelineKeys |= 1 << pipelineKey(alphaPipelineKey(fields.alphaMode), cullMode);
         const handle = this._handles[row];
         if (handle) Object.assign(handle, fields, { cullMode });
-        const declaresMeshMaterial = [...this._world.registry.entries()].some(
-            ({ component }) => component === MeshMaterial,
-        );
-        if (declaresMeshMaterial) copyMeshAlpha(this._world, true);
+        // The copies this marks move their instances to the row's phase at the next upload.
+        const storage = this._world.storage(MeshMaterial);
+        const type = materialTypeId(this._world, this._type);
+        for (const eid of this._world.query(MESH_MATERIALS))
+            if (storage.type.get(eid) === type && storage.material.get(eid) === row)
+                this.copyAlpha(storage, eid);
     }
 
     /** Copy this type's row alpha and cull into the entity's MeshMaterial where they differ; an unknown row is left. @internal */
@@ -1169,31 +1180,27 @@ export const TransparentMeshes = {
         };
         const storage = world.storage(MeshMaterial);
         const { types, sources } = world.resource(MaterialTypes);
-        const refresh = (eid: number) => {
+        const blendable = (eid: number) => {
+            // A field read for an entity that lacks it is undefined, which costs every later field read its fast path.
+            if (
+                !world.has(eid, MeshMaterial) ||
+                !world.has(eid, MeshInstance) ||
+                !world.has(eid, GlobalTransform)
+            )
+                return false;
             const type = storage.type.get(eid);
             const source = types[type]?.source ? sources[type] : undefined;
-            const transparent = source
+            return source
                 ? (source.pipelineKeys & TRANSPARENT_KEYS) !== 0
-                : ((1 << alphaPipelineKey(storage.alphaMode.get(eid))) & TRANSPARENT_KEYS) !== 0;
-            if (
-                transparent &&
-                world.has(eid, MeshMaterial) &&
-                world.has(eid, MeshInstance) &&
-                world.has(eid, GlobalTransform)
-            )
-                candidates.add(eid);
+                : blends(alphaPipelineKey(storage.alphaMode.get(eid)));
+        };
+        const refresh = (eid: number) => {
+            if (blendable(eid)) candidates.add(eid);
             else candidates.delete(eid);
             notify(eid);
         };
-        for (const component of [MeshInstance, GlobalTransform]) {
-            world.observeMembership(component, (eid, present) => {
-                if (present && world.has(eid, MeshMaterial)) refresh(eid);
-                else {
-                    candidates.delete(eid);
-                    notify(eid);
-                }
-            });
-        }
+        for (const component of [MeshInstance, GlobalTransform])
+            world.observeMembership(component, refresh);
         world.observeMembership(MeshMaterial, (eid, present) => {
             if (present) return;
             candidates.delete(eid);
@@ -1204,10 +1211,6 @@ export const TransparentMeshes = {
             candidates,
             observe(callback: (eid: number) => void) {
                 observers.push(callback);
-                return () => {
-                    const index = observers.indexOf(callback);
-                    if (index >= 0) observers.splice(index, 1);
-                };
             },
             reconcile(eid: number) {
                 for (const members of external) members?.delete(eid);
@@ -1233,23 +1236,13 @@ const transparentHistory = {
         const meshes = world.resource(TransparentMeshes);
         const material = world.storage(MeshMaterial);
         const { types, sources } = world.resource(MaterialTypes);
-        const update = (eid: number, alpha?: number) => {
-            let mode: number = AlphaModeCode.Opaque;
-            if (meshes.candidates.has(eid)) {
-                if (alpha !== undefined) mode = alpha;
-                else {
-                    const type = material.type.get(eid);
-                    const source = types[type]?.source ? sources[type] : undefined;
-                    mode = source
-                        ? source.alphaMode(material.material.get(eid))
-                        : material.alphaMode.get(eid);
-                }
-            }
-            const readable =
-                mode === AlphaModeCode.Blend ||
-                mode === AlphaModeCode.Premultiplied ||
-                mode === AlphaModeCode.Add ||
-                mode === AlphaModeCode.Multiply;
+        const blended = (eid: number) => {
+            if (!meshes.candidates.has(eid)) return false;
+            const source = sources[material.type.get(eid)];
+            const mode = source?.alphaMode(material.material.get(eid)) ?? AlphaModeCode.Opaque;
+            return mode >= AlphaModeCode.Blend && mode <= AlphaModeCode.Multiply;
+        };
+        const update = (eid: number, readable = blended(eid)) => {
             if (readable) {
                 if (!readers.has(eid)) readers.set(eid, retainRenderTransformHistory(world, eid));
             } else {
@@ -1257,16 +1250,11 @@ const transparentHistory = {
                 readers.delete(eid);
             }
         };
-        const stop = meshes.observe(update);
-        for (const eid of meshes.candidates) update(eid);
+        meshes.observe((eid) => update(eid));
         const clear = () => {
             for (const release of readers.values()) release();
             readers.clear();
         };
-        world.onDispose(() => {
-            stop();
-            clear();
-        });
         return {
             update,
             clear,
@@ -1278,9 +1266,9 @@ const transparentHistory = {
         };
     },
 };
-/** @internal The queue has already read the live source alpha; include late source changes. */
-export function observeTransparentHistoryAlpha(world: World, eid: number, alpha: number): void {
-    world.resource(transparentHistory).update(eid, alpha);
+/** @internal The queue already knows whether the instance blends this frame; include late source changes. */
+export function observeTransparentHistory(world: World, eid: number, blended: boolean): void {
+    world.resource(transparentHistory).update(eid, blended);
 }
 function updateTransparentHistory(world: World): void {
     const history = world.resource(transparentHistory);
@@ -1314,18 +1302,10 @@ export const PrepareTransparentTransformHistorySystem: System = {
 };
 
 /** Reconcile marked MeshMaterial alpha copies before the mesh table gathers fields. @internal */
-export function copyMeshAlpha(world: World, all = false): void {
+export function copyMeshAlpha(world: World): void {
     const { assets, types } = world.resource(MaterialTypes);
     const storage = world.storage(MeshMaterial);
     const transparent = world.resource(TransparentMeshes);
-    if (all) {
-        for (const eid of world.query(MESH_MATERIALS)) {
-            const type = storage.type.get(eid);
-            if (!types[type]?.source) assets[type]?.copyAlpha(storage, eid);
-            transparent.reconcile(eid);
-        }
-        return;
-    }
     const type = world.fieldStorage(MeshMaterial, "type").dirty;
     const material = world.fieldStorage(MeshMaterial, "material").dirty;
     const mode = world.fieldStorage(MeshMaterial, "alphaMode").dirty;

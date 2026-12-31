@@ -5,7 +5,6 @@ import * as d from "typegpu/data";
 import {
     type MeshBinding,
     Meshes,
-    type MeshHandle,
     type MeshIndex,
     MeshInstance,
     MeshPlugin,
@@ -53,10 +52,9 @@ import {
     setShadowView,
     shadowGroup,
     shadowLayout,
-    shadowReady,
     warmShadowAtlas,
 } from "./atlas";
-import { boundPipeline } from "./bound";
+import { boundPipeline, createPipeline } from "./bound";
 import type { BundleDraw, PassBundle } from "./bundle";
 import { bundleDraw, newPassBundle, replayPass } from "./bundle";
 import {
@@ -81,20 +79,18 @@ import {
 import { MaterialBatches, materialBatch } from "./material-batch";
 import { MeshMaterial } from "./material-data";
 import {
-    AlphaModeCode,
     AlphaPipelineKey,
-    alphaPipelineKey,
+    blends,
     CullModeCode,
     EnrollTransparentTransformHistorySystem,
     type MaterialType,
     MaterialTypes,
     materialSource,
-    observeTransparentHistoryAlpha,
+    observeTransparentHistory,
     PrepareTransparentTransformHistorySystem,
     pipelineKey,
     recoverTransparentTransformHistory,
     registerMaterialType,
-    rethrowMaterialError,
     TransparentMeshes,
 } from "./material-type";
 import { materialAttributeError } from "./mesh-attributes";
@@ -104,7 +100,6 @@ import {
     bgQuant,
     type CompiledBackground,
     type CompiledMaterial,
-    clearGroups,
     compileBackground,
     compileMaterial,
     engineCache,
@@ -112,14 +107,11 @@ import {
     ensureOutputPrepass,
     ensureSingle,
     ensureStacked,
-    getBackground,
-    getCompiledMaterial,
     getGroup,
     initializePipelineState,
     type MaterialGroupEntry,
     meshStreamMask,
     prepareMaterialTypes,
-    resetPipelineCaches,
     setGroup,
 } from "./pipelines";
 import {
@@ -129,6 +121,10 @@ import {
     warmPrepassTextures,
 } from "./prepass-textures";
 import {
+    instanceCullBounds,
+    instanceLayers,
+    instanceMaterial,
+    instancePair,
     isMeshInstanceDraw,
     MeshDrawBuffers,
     MeshPreprocessSystem,
@@ -163,7 +159,6 @@ interface StandardRendererState {
     normalReadLayers: number;
     frameDrawPairs: (FrameDraw | null)[];
     framePairCount: number;
-    resolveCapacity: number;
     resolveMeshCount: number;
     resolveDrawCallback: ((draw: Draw) => void) | undefined;
     materialBounds: Float32Array;
@@ -181,7 +176,6 @@ interface StandardRendererState {
     lastTransparentPipeline: TgpuRenderPipeline<any> | null;
     lastTransparentGroup0: GPUBindGroup | null;
     lastTransparentGroup1: GPUBindGroup | null;
-    lastTransparentGroup2: GPUBindGroup | null;
     colorBundles: Map<number, PassBundle>;
     colorProgram: BundleDraw[];
     prepassBundles: Map<number, PassBundle>;
@@ -192,8 +186,7 @@ interface StandardRendererState {
 const standardRendererStateKey = {
     create(world: World): StandardRendererState {
         const state = createStandardRendererState();
-        state.resolveDrawCallback = (draw) =>
-            resolveDraw(world, draw, state.resolveCapacity, state.resolveMeshCount);
+        state.resolveDrawCallback = (draw) => resolveDraw(world, draw, state.resolveMeshCount);
         return state;
     },
 };
@@ -208,7 +201,6 @@ function createStandardRendererState(): StandardRendererState {
         normalReadLayers: 0,
         frameDrawPairs: [],
         framePairCount: 0,
-        resolveCapacity: 0,
         resolveMeshCount: 0,
         resolveDrawCallback: undefined,
         materialBounds: new Float32Array(4),
@@ -226,7 +218,6 @@ function createStandardRendererState(): StandardRendererState {
         lastTransparentPipeline: null,
         lastTransparentGroup0: null,
         lastTransparentGroup1: null,
-        lastTransparentGroup2: null,
         colorBundles: new Map(),
         colorProgram: [],
         prepassBundles: new Map(),
@@ -340,11 +331,11 @@ type FrameDraw = { draw: Draw; r: Recorded };
  * compiles warn once per warning key. Binding-override validation errors still throw.
  * Missing/stale compiled pipelines are compiled synchronously, not silently skipped.
  */
-function record(world: World, draw: Draw, capacity: number): FrameDraw | null {
+function record(world: World, draw: Draw): FrameDraw | null {
     const typeId = draw.material.type;
     const type = world.resource(MaterialTypes).types[typeId!];
     if (!type) return warnSkip(world, draw.name, `material type ${typeId} is not registered`);
-    return recordMaterial(world, draw, type, capacity);
+    return recordMaterial(world, draw, type);
 }
 
 // Resolve a live resource, or return undefined when it is missing.
@@ -416,16 +407,12 @@ function layoutResources(
         resources.push(res);
         names.push(name);
         // a texture binds a view of the schema's own dimension; a storage texture binds mip 0
-        const schema =
-            "texture" in entry
-                ? entry.texture
-                : "storageTexture" in entry
-                  ? entry.storageTexture
-                  : undefined;
+        const { texture, storageTexture } = entry as { texture?: object; storageTexture?: object };
+        const schema = texture ?? storageTexture;
         values[name] = schema
             ? (res as GPUTexture).createView({
                   dimension: (schema as { dimension: GPUTextureViewDimension }).dimension,
-                  ...("storageTexture" in entry && { mipLevelCount: 1 }),
+                  ...(storageTexture && { mipLevelCount: 1 }),
               })
             : res;
     }
@@ -517,7 +504,6 @@ function recordMaterial(
     world: World,
     draw: Draw,
     surface: MaterialType<any, any, any>,
-    capacity: number,
 ): FrameDraw | null {
     const mesh = world.resource(Meshes).get(draw.mesh);
     if (!mesh)
@@ -535,18 +521,20 @@ function recordMaterial(
             `mesh "${mesh.name}" has no quantized position/quant stream`,
         );
     }
-    const prev = getGroup(world, draw.name, surface);
     const cullMode = draw.cullMode ?? CullModeCode.Back;
     const mask = meshStreamMask(surface, mesh);
+    let prev = getGroup(world, draw.name, surface);
     let t = prev?.item.r.t;
+    // A key selects which groups an entry holds; a stream set only its pipelines.
+    if (t && (t.args.alphaPipelineKey !== draw.alphaPipelineKey || t.args.cullMode !== cullMode))
+        t = prev = undefined;
     if (t?.args.mask !== mask) t = undefined;
-    t ??= getCompiledMaterial(world, surface.name, draw.alphaPipelineKey, cullMode, mask);
-    if (!t || t.owner !== surface || t.layout !== surface.layout) {
+    if (!t) {
         // registered after warm (`preparePipelines` compiles the rest) — sync, so no skip frame; a
         // throwing compile (a contract guard, or shader/device validation) must not take down the frame
         // loop, so it degrades to the warn-once skip
         try {
-            t = compileMaterial(world, surface, capacity, draw.alphaPipelineKey, cullMode, mask);
+            t = compileMaterial(world, surface, draw.alphaPipelineKey, cullMode, mask);
         } catch (e) {
             return warnSkip(
                 world,
@@ -603,8 +591,7 @@ function recordMaterial(
             materialWarning(surface, draw, mesh.name),
             `binding "${resolved}" not published`,
         );
-    // geometry + the atlas packed lists join the identity check (a re-gather realloc also clears the
-    // whole cache via `clearGroups` — the lists here make the entry self-consistent even without it)
+    // Geometry and the atlas packed lists join the identity check.
     const resources: BindResource[] = [
         mesh.vertices,
         mesh.position,
@@ -620,10 +607,6 @@ function recordMaterial(
     const clip =
         draw.alphaPipelineKey === AlphaPipelineKey.Mask ||
         draw.alphaPipelineKey === AlphaPipelineKey.AlphaToCoverage;
-    const transparent =
-        draw.alphaPipelineKey === AlphaPipelineKey.Blend ||
-        draw.alphaPipelineKey === AlphaPipelineKey.Premultiplied ||
-        draw.alphaPipelineKey === AlphaPipelineKey.Multiply;
     // A vertex function reads the mesh normal and uv, which only the main stream carries.
     const mainDepth = clip || !!surface.vertex;
     const depthLayout = mainDepth ? surface.layout : surface.layout.depthVariant;
@@ -638,7 +621,7 @@ function recordMaterial(
         transparentEids: null,
         values: resolved.values,
         // Blended modes compile no depth-side pipelines, so they need no depth-shape groups
-        depth: transparent
+        depth: blends(draw.alphaPipelineKey)
             ? null
             : surfaceGroup(world, resolved.values, depthLayout, depthVertices),
         point:
@@ -665,7 +648,7 @@ function recordMaterial(
 }
 
 // Resolve camera-independent resources once so prepass, atlas and color passes reuse the same draw list.
-function resolveDraws(world: World, capacity: number): void {
+function resolveDraws(world: World): void {
     const state = world.resource(standardRendererStateKey);
     const meshCount = world.resource(meshResourcesKey).meshes.capacity;
     const keyCount = meshKeyCount(world);
@@ -677,7 +660,6 @@ function resolveDraws(world: World, capacity: number): void {
     state.frameDrawPairs.fill(null, 0, state.framePairCount);
     state.framePairCount = pairCount;
     while (state.frameDrawPairs.length < pairCount) state.frameDrawPairs.push(null);
-    state.resolveCapacity = capacity;
     state.resolveMeshCount = meshCount;
     world.resource(Draws).forEach(state.resolveDrawCallback!);
     const types = world.resource(MaterialTypes).types;
@@ -688,32 +670,18 @@ function resolveDraws(world: World, capacity: number): void {
             break;
         }
     if (!declared) return;
-    const materials = world.storage(MeshMaterial);
-    const instances = world.storage(MeshInstance);
-    const meshes = world.resource(meshResourcesKey).meshes;
     for (const eid of world.query(PREPASS_READERS)) {
-        const type = materials.type.get(eid);
-        const reads = types[type]?.readsPrepass;
+        const reads = state.frameDrawPairs[instancePair(world, eid)]?.r.t.owner.readsPrepass;
         if (!reads) continue;
-        const index = meshes.index(instances.mesh.get(eid));
-        if (index === undefined) continue;
-        const source = world.resource(MaterialTypes).sources[type];
-        const row = materials.material.get(eid);
-        const alpha = source?.alphaMode(row) ?? materials.alphaMode.get(eid);
-        const cull = source ? (source.cullMode?.(row) ?? 0) : materials.cullMode.get(eid);
-        const batch = materialBatch(world, type, row);
-        const pair =
-            (batch * keyCount + pipelineKey(alphaPipelineKey(alpha), cull)) * meshCount + index;
-        if (!state.frameDrawPairs[pair]) continue;
-        const layers = renderLayers(world, eid);
+        const layers = instanceLayers(world, eid);
         if (reads.depth) state.depthReadLayers |= layers;
         if (reads.normal) state.normalReadLayers |= layers;
     }
 }
 
-function resolveDraw(world: World, draw: Draw, capacity: number, meshCount: number): void {
+function resolveDraw(world: World, draw: Draw, meshCount: number): void {
     const state = world.resource(standardRendererStateKey);
-    const item = record(world, draw, capacity);
+    const item = record(world, draw);
     if (!item) return;
     state.frameDraws[state.frameCount++] = item;
     const reads = item.r.t.owner.readsPrepass;
@@ -750,7 +718,6 @@ function renderPrepass(
 ): void {
     const _standardRendererState = world.resource(standardRendererStateKey);
 
-    if (!view.framebuffer) return;
     const exclusive = canReplay(world, pass, "prepass");
     const antialias = world.storage(Camera).antialias.get(eid) !== 0;
     if (!antialias) {
@@ -777,7 +744,7 @@ function renderPrepass(
         if (pipe && group) {
             const step = bundleDraw(_standardRendererState.prepassProgram, draws);
             step.material = r.t.owner.name;
-            step.pipeline = boundPipeline(r.g, pipe, group, !outputs, r.index) as never;
+            step.pipeline = boundPipeline(world, r.g, pipe, group, !outputs, r.index) as never;
             step.layout0 = engineLayout;
             step.group0 = engineGroup(world, r.g.engineCache, view.slot, r.g.quant, true);
             step.layout1 = shadowLayout;
@@ -863,7 +830,7 @@ function drawColor(
     const { draw, r } = item;
     const step = bundleDraw(program, at);
     step.material = r.t.owner.name;
-    step.pipeline = boundPipeline(r.g, pipe, r.g.color, false, r.index) as never;
+    step.pipeline = boundPipeline(world, r.g, pipe, r.g.color, false, r.index) as never;
     step.layout0 = engineLayout;
     step.group0 = engineGroup(world, r.g.engineCache, slot, r.g.quant);
     step.layout1 = shadowLayout;
@@ -892,7 +859,6 @@ function renderColor(
     const _render = world.resource(RenderContext);
     const _standardRendererState = world.resource(standardRendererStateKey);
 
-    if (!view.framebuffer) return;
     const exclusive = canReplay(world, encoded, "opaque");
     const bg = backdrop(world, eid);
     // per-camera AA: 4× MSAA when `Camera.antialias` is on (the Camera component default), else
@@ -933,7 +899,7 @@ function renderColor(
         // a backdrop: the shared engine group 0 (a never-read `bgQuant()` fills the meshQuant
         // slot — a background pulls no mesh), the shadow group 1 (declared-but-unused, the
         // group-count-compatibility reason `compileBackground` documents), and its own group 2
-        const ct = getBackground(world, bg) ?? compileBackground(world, bg);
+        const ct = compileBackground(world, bg);
         const group = backgroundGroup(world, bg, ct);
         if (group) {
             const step = bundleDraw(_standardRendererState.colorProgram, draws++);
@@ -949,11 +915,10 @@ function renderColor(
             step.offset = 3;
         }
     }
-    const bundleKey = eid * 2;
-    let pass = _standardRendererState.colorBundles.get(bundleKey);
+    let pass = _standardRendererState.colorBundles.get(eid);
     if (!pass) {
         pass = newPassBundle();
-        _standardRendererState.colorBundles.set(bundleKey, pass);
+        _standardRendererState.colorBundles.set(eid, pass);
     }
     replayPass(
         world,
@@ -977,15 +942,6 @@ function renderColor(
 
 const EIDS_BYTES = 16;
 const INDIRECT_BYTES = d.sizeOf(DrawIndexedIndirect);
-
-function transparentAlpha(alphaMode: number): boolean {
-    return (
-        alphaMode === AlphaModeCode.Blend ||
-        alphaMode === AlphaModeCode.Premultiplied ||
-        alphaMode === AlphaModeCode.Add ||
-        alphaMode === AlphaModeCode.Multiply
-    );
-}
 
 function sphereVisible(
     planes: Float32Array,
@@ -1012,34 +968,21 @@ function queueTransparent(world: World, eid: number, view: View, phase: Transpar
     if (!recordsMainPass(world, eid) || !buffers.transparentEids) return;
     const state = world.resource(standardRendererStateKey);
     const meshRegistry = world.resource(Meshes);
-    const meshCount = world.resource(meshResourcesKey).meshes.capacity;
-    const instances = world.storage(MeshInstance);
-    const materials = world.storage(MeshMaterial);
     const placement = transparentPlacement;
     const planes = world.resource(RenderContext).cullVolumeStaging;
     const planeBase = view.slot * CULL_VOLUME_FLOATS;
     const position = phase.positionScratch;
     const sources = world.resource(MaterialTypes).sources;
-    const keyCount = meshKeyCount(world);
     const cameraLayers = renderLayers(world, eid);
     for (const instanceEid of world.resource(TransparentMeshes).candidates) {
-        if ((renderLayers(world, instanceEid) & cameraLayers) === 0) continue;
-        const source = sources[materials.type.get(instanceEid)];
-        const row = materials.material.get(instanceEid);
-        const alphaMode = source?.alphaMode(row) ?? materials.alphaMode.get(instanceEid);
-        observeTransparentHistoryAlpha(world, instanceEid, alphaMode);
-        if (!transparentAlpha(alphaMode)) continue;
-        const meshId = instances.mesh.get(instanceEid);
-        const mesh = meshRegistry.get(meshId as MeshHandle);
+        if ((instanceLayers(world, instanceEid) & cameraLayers) === 0) continue;
+        const pair = instancePair(world, instanceEid);
+        const item = state.frameDrawPairs[pair];
+        const blended = !!item && blends(item.draw.alphaPipelineKey);
+        observeTransparentHistory(world, instanceEid, blended);
+        if (!blended) continue;
+        const mesh = meshRegistry.get(item.draw.mesh);
         if (!mesh || mesh.pending) continue;
-        const type = materials.type.get(instanceEid);
-        const cull = source ? (source.cullMode?.(row) ?? 0) : materials.cullMode.get(instanceEid);
-        const key = pipelineKey(alphaPipelineKey(alphaMode), cull);
-        const batch = materialBatch(world, type, row);
-        const pair =
-            (batch * keyCount + key) * meshCount +
-            world.resource(meshResourcesKey).meshes.index(meshId)!;
-        if (!state.frameDrawPairs[pair]) continue;
 
         // Typed locals: an optional-chained default leaves each one untyped, so the override
         // branch's floats would box on every item.
@@ -1054,17 +997,10 @@ function queueTransparent(world: World, eid: number, view: View, phase: Transpar
             bz = bounds[2];
             radius = bounds[3];
         }
-        const override = instances.cullBounds;
-        const overrideRadius = override.w.get(instanceEid);
-        if (overrideRadius >= 0) {
-            bx = override.x.get(instanceEid);
-            by = override.y.get(instanceEid);
-            bz = override.z.get(instanceEid);
-            radius = overrideRadius;
-        }
-
-        if (source?.cullBounds) {
-            source.cullBounds(materials.material.get(instanceEid), state.materialBounds);
+        const source = sources[item.draw.material.type];
+        if (source?.cullBounds)
+            source.cullBounds(instanceMaterial(world, instanceEid), state.materialBounds);
+        if (source?.cullBounds || instanceCullBounds(world, instanceEid, state.materialBounds)) {
             bx = state.materialBounds[0];
             by = state.materialBounds[1];
             bz = state.materialBounds[2];
@@ -1135,6 +1071,10 @@ function transparentPipeline(
     const { r } = item;
     const pipe = antialias ? r.t.transparent : r.t.single?.transparent;
     if (!pipe) return null;
+    if (!r.g.bound.has(pipe)) {
+        createPipeline(world, r.t.owner.name, pipe);
+        r.g.bound.set(pipe, pipe);
+    }
     if (r.g.transparentEids !== eids || !r.g.transparentColor) {
         r.g.transparentEids = eids;
         const mesh = world.resource(Meshes).get(item.draw.mesh);
@@ -1174,7 +1114,6 @@ function prepareTransparent(
     state.lastTransparentPipeline = null;
     state.lastTransparentGroup0 = null;
     state.lastTransparentGroup1 = null;
-    state.lastTransparentGroup2 = null;
 
     while (itemStart < phase.length) {
         const item = phase.item(itemStart);
@@ -1300,20 +1239,13 @@ function drawTransparent(
         state.lastTransparentPipeline = null;
         state.lastTransparentGroup0 = null;
         state.lastTransparentGroup1 = null;
-        state.lastTransparentGroup2 = null;
     }
     const eids = world.resource(MeshDrawBuffers).transparentEids!;
     const antialias = world.storage(Camera).antialias.get(eid) !== 0;
     const pipeline = transparentPipeline(world, item, eids, antialias)!;
     const group0 = engineGroup(world, item.r.g.engineCache, view.slot, item.r.g.quant);
     const group1 = shadowGroup(world);
-    let rawPipeline: GPURenderPipeline;
-    try {
-        rawPipeline = world.gpu.root.unwrap(pipeline);
-    } catch (error) {
-        rethrowMaterialError(item.r.t.owner.name, error);
-    }
-    pass.setPipeline(rawPipeline);
+    pass.setPipeline(world.gpu.root.unwrap(pipeline));
     pass.setBindGroup(0, group0);
     pass.setBindGroup(1, group1);
     pass.setBindGroup(2, item.r.g.transparentColor!);
@@ -1327,11 +1259,11 @@ function drawTransparent(
     if (state.lastTransparentPipeline !== pipeline) phase.metrics.pipelineChanges++;
     if (state.lastTransparentGroup0 !== group0) phase.metrics.bindGroupChanges++;
     if (state.lastTransparentGroup1 !== group1) phase.metrics.bindGroupChanges++;
-    if (state.lastTransparentGroup2 !== item.r.g.transparentColor) phase.metrics.bindGroupChanges++;
+    // Consecutive runs differ in what they draw, so in this group.
+    phase.metrics.bindGroupChanges++;
     state.lastTransparentPipeline = pipeline;
     state.lastTransparentGroup0 = group0;
     state.lastTransparentGroup1 = group1;
-    state.lastTransparentGroup2 = item.r.g.transparentColor;
     phase.metrics.draws++;
 }
 
@@ -1358,29 +1290,21 @@ function prepareRegisteredPipelines(world: World): Promise<void> {
         const eid = world.resolve(view.camera);
         return world.has(eid, StandardRenderer) && world.storage(Camera).antialias.get(eid) !== 0;
     });
-    return prepareMaterialTypes(world, meshInstanceTable(world).capacity, singleSample, stacked);
+    return prepareMaterialTypes(world, singleSample, stacked);
 }
 
-// Reset owned resources before compilation so layouts and buffers belong to this warm.
 async function prepareStandardRenderer(
     world: World,
     device: GPUDevice,
     capacity: number,
 ): Promise<void> {
-    resetPipelineCaches(world);
-    const state = world.resource(standardRendererStateKey);
-    state.warned.clear();
     warmShadowAtlas(world, device);
-    // the lazily-allocated packed list binds at each atlas pipeline's `eids` lane, so allocating it clears
-    // the resolved-bind-group cache to rebuild with it
-    world.resource(pointRegather).reset(() => clearGroups(world));
-    world.resource(cascadeRegather).reset(() => clearGroups(world));
     // Compile material types and the shared re-gather pipelines before the first draw.
     await Promise.all([
         prepareRegather(world, device, capacity),
         prepareRegisteredPipelines(world),
     ]);
-    state.warm = true;
+    world.resource(standardRendererStateKey).warm = true;
 }
 
 // Resolve once, after the pack registers draws and replaces their args buffer and before core's prepass;
@@ -1389,9 +1313,7 @@ const ResolveDrawsSystem: System = {
     group: "draw",
     after: [BeginFrameSystem, CullLightsSystem, MeshPreprocessSystem],
     before: [PrepassSystem],
-    update(world) {
-        resolveDraws(world, world.entityHighWater);
-    },
+    update: resolveDraws,
 };
 
 // Shadow cameras are posed from the frame's derived light and camera placement, including simulation
@@ -1416,18 +1338,17 @@ const ShadowCameraSystem: System = {
         setPointFrames(world, _standardRendererState.pointFrames, casters);
         setShadowView(world, world.resource(Views).get(main) ?? null);
         updateCascades(world, main);
-        // Allocate re-gather lists before record() caches the groups that bind them. Allocation clears
-        // that cache, so the first casting frame binds the new list without a one-frame delay.
-        // Allocate/resize atlas textures here too: the prepass binds them before the shadow pass,
-        // and destroying an already-bound texture would invalidate submission. Later ensure calls
-        // are idempotent when dimensions are unchanged.
-        if (casters > 0 && shadowReady(world)) {
+        // Allocate re-gather lists before record() caches the groups that bind them, so the first casting
+        // frame binds the new list.
+        // Allocate/resize atlas textures here too. Both are allocated here alone: the frame's groups bind
+        // them before the shadow pass, so replacing one there, as an entity made since would, voids the frame.
+        if (casters > 0) {
             world
                 .resource(pointRegather)
                 .ensure(pointCasters(world) * 6, world.entityHighWater + producerCapacity(world));
             ensurePointAtlas(world);
         }
-        if (cascadeCount(world) > 0 && shadowReady(world)) {
+        if (cascadeCount(world) > 0) {
             world
                 .resource(cascadeRegather)
                 .ensure(MAX_CASCADES, world.entityHighWater + producerCapacity(world));
@@ -1451,14 +1372,8 @@ export const ShadowMapSystem: System = {
             world,
             _standardRendererState.frameDraws,
             _standardRendererState.frameCount,
-            world.entityHighWater,
         );
-        renderCascades(
-            world,
-            _standardRendererState.frameDraws,
-            _standardRendererState.frameCount,
-            world.entityHighWater,
-        );
+        renderCascades(world, _standardRendererState.frameDraws, _standardRendererState.frameCount);
     },
 };
 
@@ -1577,7 +1492,6 @@ export const StandardRenderingPlugin: Plugin = {
     },
 
     async warm(world) {
-        world.resource(standardRendererStateKey).warm = false;
         sealIndirectLightSources(world);
         sealFogSource(world);
         if (!world.gpu.device) return;

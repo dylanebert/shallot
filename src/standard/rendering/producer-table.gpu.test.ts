@@ -7,6 +7,7 @@ import { Meshes, MeshInstance } from "../../core/mesh";
 import {
     attachTexture,
     Camera,
+    cameraView,
     captureTexture,
     DirectionalLight,
     EntityPrepass,
@@ -20,12 +21,15 @@ import { DEFAULT_PLUGINS } from "../../standard";
 import { sunShadowView } from "./atlas";
 import {
     AlphaMode,
+    BaseColor,
+    Materials,
     MeshInstanceInput,
     MeshMaterial,
     MeshPreprocessSystem,
     materialLayout,
     materialType,
     registerProducerTable,
+    StandardMaterial,
     StandardRenderer,
 } from "./index";
 import { MeshDrawBuffers } from "./preprocess";
@@ -52,7 +56,7 @@ const material = materialType({
             ctx.parameters.eid !== 0 &&
             (ctx.eid !== ctx.parameters.eid || ctx.row !== ctx.parameters.row)
         )
-            return d.vec4f(0, 1, 0, 1);
+            return d.vec4f(0, 1, 0, 0);
         return d.vec4f(ctx.parameters.color);
     },
     depthPass: { shadows: true },
@@ -62,7 +66,8 @@ const layout = tgpu.bindGroupLayout({
     instances: { storage: d.arrayOf(MeshInstanceInput), access: "mutable" },
     count: { storage: d.atomic(d.u32), access: "mutable" },
     config: { uniform: d.vec4u },
-    other: { uniform: d.vec3u },
+    /** The second row's mesh, type and material, then every row's alpha mode. */
+    other: { uniform: d.vec4u },
 });
 const kernel = tgpu.computeFn({ workgroupSize: [1] })(() => {
     "use gpu";
@@ -76,12 +81,12 @@ const kernel = tgpu.computeFn({ workgroupSize: [1] })(() => {
             scale: d.vec3f(1),
         });
         let selection = d.vec3u(layout.$.config.y, layout.$.config.z, layout.$.config.w);
-        if (row === 1) selection = d.vec3u(layout.$.other);
+        if (row === 1) selection = d.vec3u(layout.$.other.xyz);
         layout.$.instances[row] = MeshInstanceInput({
             mesh: selection.x,
             materialType: selection.y,
             material: selection.z,
-            alphaMode: 0,
+            alphaMode: layout.$.other.w,
             alphaCutoff: 0.5,
             flags: 0,
             cullMode: 0,
@@ -107,19 +112,27 @@ const state = {
     create(world: World) {
         const assets = world.resource(material);
         const red = assets.add({ color: d.vec4f(1, 0, 0, 1), eid: 0, row: 0 });
+        // Shown only by the table's first row, whose ids alone match these.
+        const cut = assets.add(
+            { color: d.vec4f(1, 0, 0, 1), eid: 0xffffffff, row: 0 },
+            { alphaMode: AlphaMode.Mask() },
+        );
+        const white = world
+            .resource(Materials)
+            .add(StandardMaterial({ unlit: true }), { alphaMode: AlphaMode.Mask() });
         const mesh = [...world.resource(Meshes).entries()][0]![0];
         const table = registerProducerTable(world, {
             name: "proof",
             capacity: 8,
             meshes: [mesh],
-            materials: [red],
+            materials: [red, cut, white],
         });
         const root = world.gpu.root;
         const config = root
             .createBuffer(d.vec4u, d.vec4u(3, mesh, red.type, red.material))
             .$usage("uniform");
         const other = root
-            .createBuffer(d.vec3u, d.vec3u(mesh, red.type, red.material))
+            .createBuffer(d.vec4u, d.vec4u(mesh, red.type, red.material, 0))
             .$usage("uniform");
         const pipe = root.createComputePipeline({ compute: kernel }).$name("producer-table-proof");
         precompile(world, "producer-table-proof", () => [pipe]);
@@ -134,6 +147,8 @@ const state = {
             table,
             mesh,
             red,
+            cut,
+            white,
             config,
             other,
             pipe: root.unwrap(pipe),
@@ -218,10 +233,11 @@ const depthProbe = {
         return world.gpu.root.unwrap(pipeline);
     },
 };
-async function shadow(world: World) {
+const shadow = (world: World) => depthOf(world, sunShadowView(world)!);
+async function depthOf(world: World, depth: GPUTextureView) {
     const root = world.gpu.root;
     const samples = root.createBuffer(d.arrayOf(d.f32, 512 * 512)).$usage("storage");
-    const group = root.createBindGroup(depthLayout, { depth: sunShadowView(world)!, samples });
+    const group = root.createBindGroup(depthLayout, { depth, samples });
     const encoder = world.gpu.device.createCommandEncoder();
     const pass = encoder.beginComputePass();
     pass.setPipeline(world.resource(depthProbe));
@@ -330,14 +346,60 @@ test("material vertex and fragment inputs keep entity ids separate from producer
         .resource(material)
         .add({ color: d.vec4f(1, 0, 0, 1), eid: 0xffffffff, row: 1 });
     s.config.write(d.vec4u(3, s.mesh, zero.type, zero.material));
-    s.other.write(d.vec3u(s.mesh, one.type, one.material));
+    s.other.write(d.vec4u(s.mesh, one.type, one.material, 0));
     entity.step(0);
     producer.step(0);
     expect((await captureTexture(entity, entityCamera)).rgba).toEqual(expectedEntity);
     expect((await captureTexture(producer, s.camera)).rgba).toEqual(expectedProducer);
     for (const [eid, row] of originals) entity.storage(MeshMaterial).material.set(eid, row);
     s.config.write(d.vec4u(3, s.mesh, s.red.type, s.red.material));
-    s.other.write(d.vec3u(s.mesh, s.red.type, s.red.material));
+    s.other.write(d.vec4u(s.mesh, s.red.type, s.red.material, 0));
+});
+
+/** What a producer frame shows, and what its prepass and its sun's shadow map hold. */
+async function passes(world: World) {
+    world.step(0);
+    const { camera } = world.resource(state);
+    return [
+        (await captureTexture(world, camera)).rgba,
+        await depthOf(world, cameraView(world, camera)!.depth!),
+        await shadow(world),
+    ];
+}
+test("a producer row takes no entity's component data in any pass", async () => {
+    const world = apps()[1].world;
+    const s = world.resource(state);
+    // Their mesh-instance rows have the producer rows' numbers.
+    const entities = [0, 1, 2].map(() => {
+        const eid = world.create();
+        world.add(eid, Transform, { translation: [1000, 0, 0] });
+        world.add(eid, MeshInstance);
+        return eid;
+    });
+    s.config.write(d.vec4u(3, s.mesh, s.white.type, s.white.material));
+    s.other.write(d.vec4u(s.mesh, s.white.type, s.white.material, 1));
+    const alone = await passes(world);
+    expect(alone.every((pass) => pass.some((value) => value > 0))).toBe(true);
+    // Read by the wrong row, these would cut every producer row.
+    for (const eid of entities) world.add(eid, BaseColor, { color: [0, 1, 0, 0] });
+    expect(await passes(world)).toEqual(alone);
+    for (const eid of entities) world.destroy(eid);
+    s.config.write(d.vec4u(3, s.mesh, s.red.type, s.red.material));
+    s.other.write(d.vec4u(s.mesh, s.red.type, s.red.material, 0));
+});
+test("a masked producer material reads its row in the prepass and the shadow map too", async () => {
+    const world = apps()[1].world;
+    const s = world.resource(state);
+    const frame = () => passes(world);
+    s.config.write(d.vec4u(1, s.mesh, s.red.type, s.red.material));
+    const alone = await frame();
+    s.config.write(d.vec4u(3, s.mesh, s.red.type, s.red.material));
+    expect(await frame()).not.toEqual(alone);
+    s.config.write(d.vec4u(3, s.mesh, s.cut.type, s.cut.material));
+    s.other.write(d.vec4u(s.mesh, s.cut.type, s.cut.material, 1));
+    expect(await frame()).toEqual(alone);
+    s.config.write(d.vec4u(3, s.mesh, s.red.type, s.red.material));
+    s.other.write(d.vec4u(s.mesh, s.red.type, s.red.material, 0));
 });
 
 test("registration refuses blended producer materials because transparent sorting is on the CPU", () => {

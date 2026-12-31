@@ -6,6 +6,7 @@ import {
     initializeMeshPreprocess,
     MeshPairingSystem,
     MeshPreprocessSystem,
+    MeshUploadSystem,
     warmMeshPreprocess,
 } from "./preprocess";
 
@@ -13,7 +14,7 @@ import {
 export const MeshRenderPlugin: Plugin = {
     gpu: {},
     name: "MeshRender",
-    systems: [MeshPairingSystem, MeshPreprocessSystem],
+    systems: [MeshPairingSystem, MeshUploadSystem, MeshPreprocessSystem],
     components: [MeshMaterial],
     dependencies: [RenderingPlugin, MeshPlugin],
     initialize(world) {

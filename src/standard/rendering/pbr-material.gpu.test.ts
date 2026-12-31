@@ -24,7 +24,7 @@ import { Transform } from "@dylanebert/shallot/transform";
 import * as d from "typegpu/data";
 import { gpuApps } from "../../../scripts/gpu.fixture";
 
-setDefaultTimeout(TIMEOUT.node);
+setDefaultTimeout(TIMEOUT.gpu);
 const Parameters = d.struct({
     tint: d.vec4f,
     metal: d.f32,

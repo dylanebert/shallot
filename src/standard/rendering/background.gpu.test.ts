@@ -1,22 +1,23 @@
-import { expect, setDefaultTimeout, test } from "bun:test";
+import { expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { TIMEOUT } from "@dylanebert/shallot/testing";
 import tgpu from "typegpu";
 import * as d from "typegpu/data";
 import { gpuScene } from "../../../scripts/gpu.fixture";
 import { attachTexture, Camera, captureTexture } from "../../core/rendering";
 import { Transform } from "../../core/transform";
-import { DEFAULT_PLUGINS } from "../../standard";
 import {
     BackgroundContext,
     Backgrounds,
     backgroundLayout,
     CameraBackground,
+    MeshRenderPlugin,
     registerBackground,
     StandardRenderer,
+    StandardRenderingPlugin,
 } from "./index";
 
-setDefaultTimeout(TIMEOUT.node);
-const config = { defaults: false, plugins: [...DEFAULT_PLUGINS] };
+setDefaultTimeout(TIMEOUT.gpu);
+const config = { defaults: false, plugins: [StandardRenderingPlugin, MeshRenderPlugin] };
 
 const sameName = gpuScene(import.meta.path, config, (world) => {
     const layout = backgroundLayout({});
@@ -166,5 +167,12 @@ test("each background observes changed binding records and replaced resources", 
     resources[0] = { color: red };
     world.step(0);
     expect((await captureTexture(world, cameras[0]!)).rgba).toEqual(first);
+    const groups = spyOn(world.gpu.device, "createBindGroup");
+    try {
+        for (let i = 0; i < 3; i++) world.step(0);
+        expect(groups, "an unchanged background keeps its group").toHaveBeenCalledTimes(0);
+    } finally {
+        groups.mockRestore();
+    }
     for (const camera of cameras) world.destroy(camera);
 });

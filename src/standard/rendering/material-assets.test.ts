@@ -167,3 +167,31 @@ test("get refuses a handle of another material type", async () => {
         app.dispose();
     }
 });
+
+test("setAt writes a row's values and options, fills the rows before it and refuses an invalid one", async () => {
+    const app = await createApp({ defaults: false, plugins: [] });
+    try {
+        const materials = app.world.resource(Materials);
+        materials.setAt(3, StandardMaterial({ metallic: 1 }), {
+            alphaMode: AlphaMode.Mask(0.25),
+            cullMode: "front",
+        });
+        expect(materials.get(3)!.metallic).toBe(1);
+        expect(materials.alpha(3)).toEqual({ alphaMode: 1, alphaCutoff: 0.25 });
+        expect(materials.cullMode(3)).toBe(2);
+        materials.setAt(3, StandardMaterial());
+        expect(materials.alpha(3)).toEqual({ alphaMode: 1, alphaCutoff: 0.25 });
+        expect(materials.get(2)).toEqual(materials.get(0));
+        expect(materials.alpha(2)).toEqual({ alphaMode: 0, alphaCutoff: 0.5 });
+        for (const row of [-1, 0.5, Number.NaN])
+            expect(() => materials.setAt(row, StandardMaterial())).toThrow(
+                `Materials.setAt: invalid StandardMaterial row ${row}`,
+            );
+        for (const row of [-1, 4])
+            expect(() => materials.alpha(row)).toThrow(
+                `Materials.alpha: unknown StandardMaterial row ${row}`,
+            );
+    } finally {
+        app.dispose();
+    }
+});

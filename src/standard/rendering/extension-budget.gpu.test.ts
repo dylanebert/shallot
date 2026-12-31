@@ -20,7 +20,7 @@ import { openGpuApp } from "@dylanebert/shallot/testing/gpu";
 import { Transform } from "@dylanebert/shallot/transform";
 import * as d from "typegpu/data";
 
-setDefaultTimeout(TIMEOUT.node);
+setDefaultTimeout(TIMEOUT.gpu);
 const Parameters = d.struct({ gain: d.f32 });
 const Uniform = d.struct({ value: d.vec4f });
 function extension(kind: "texture" | "uniform" | "sampler", count: number) {

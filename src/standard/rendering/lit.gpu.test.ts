@@ -25,7 +25,7 @@ import {
     StandardRenderingPlugin,
 } from "./index";
 
-setDefaultTimeout(TIMEOUT.node);
+setDefaultTimeout(TIMEOUT.gpu);
 
 const LitMaterial = materialType({
     name: "LitWhite",

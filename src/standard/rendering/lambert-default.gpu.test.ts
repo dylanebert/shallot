@@ -19,7 +19,7 @@ import { Materials, MeshMaterial, StandardMaterial } from "./material";
 import { MeshRenderPlugin } from "./mesh-render";
 import { PointShadows } from "./shadows";
 
-setDefaultTimeout(TIMEOUT.node);
+setDefaultTimeout(TIMEOUT.gpu);
 const subject = gpuScene(
     import.meta.path,
     { defaults: false, plugins: [StandardRenderingPlugin, MeshRenderPlugin] },

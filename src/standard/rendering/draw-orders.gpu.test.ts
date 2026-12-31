@@ -255,6 +255,10 @@ type Instance = { eid: number; bounds: number[]; layers: number };
 /** What one frame should draw, as its upload holds it: every pair with an instance, and those with a transform. */
 interface Wanted {
     pairs: Map<string, { mesh: MeshHandle; instances: Instance[] }>;
+    /** Each standard row's image. */
+    images: (number | undefined)[];
+    /** Whether each instance holds BaseColor, Tint and Flag, and the first two's fields. */
+    data: Map<number, { held: boolean[]; fields: number[][] }>;
     warnings: Set<string>;
     /** Entities naming a row whose holder is gone. They keep no draw; whether one shared with others shows them is unsaid. */
     orphans: Set<number>;
@@ -327,8 +331,6 @@ async function play(world: World, seed: number, warnings: string[]) {
         | { world: ReturnType<World["snapshot"]>; entities: number[]; views: number[] }
         | undefined;
     const warned = new Set<string>();
-    /** A row's image is bound from its latest write, so a late one shows a frame before its parameters. */
-    let lateness = false;
 
     const addMesh = () => {
         const count = draw(2) ? undefined : pick(counts);
@@ -387,6 +389,7 @@ async function play(world: World, seed: number, warnings: string[]) {
 
     const holderOf = (at: number) =>
         [...world.query([Surface])].find((eid) => surface.table.rowIndex(eid) === at);
+    let images: Wanted["images"] = [];
     /** A row's image ids, alpha code and cull code, or undefined where no such row draws. */
     function row(type: number, at: number) {
         const { types, sources } = world.resource(MaterialTypes);
@@ -402,10 +405,10 @@ async function play(world: World, seed: number, warnings: string[]) {
             };
         }
         const of = type === 0 ? standard : striped;
-        const values = of.get(at) as { baseColorTexture?: number } | undefined;
+        const values = of.get(at);
         return {
             // Rows no material wrote hold zeros, so they are a batch of their own.
-            images: type ? "" : `${values?.baseColorTexture ?? "unwritten"}`,
+            images: type ? "" : `${images[at] ?? "unwritten"}`,
             alpha: values ? of.alphaMode(at) : 0,
             cull: values ? of.cullMode(at) : 0,
         };
@@ -416,9 +419,21 @@ async function play(world: World, seed: number, warnings: string[]) {
         type === materialTypeId(world, Striped) && !mesh.attributes?.stripe;
 
     function want(): Wanted {
+        images = [];
+        for (let at = 0, values = standard.get(at); values; values = standard.get(++at))
+            images.push(values.baseColorTexture);
         const pairs: Wanted["pairs"] = new Map();
         const said: Wanted["warnings"] = new Set();
         const orphans = new Set<number>();
+        const data: Wanted["data"] = new Map();
+        for (const eid of world.query([MeshInstance])) {
+            const held = [BaseColor, Tint, Flag].map((type) => world.has(eid, type));
+            const fields = [BaseColor, Tint].map((type, i) => {
+                const { x, y, z, w } = world.storage(type).color;
+                return [x, y, z, w].map((lane) => (held[i] ? lane.get(eid) : 0));
+            });
+            data.set(eid, { held, fields });
+        }
         for (const eid of world.query([MeshInstance])) {
             const handle = instance.mesh.get(eid) as MeshHandle;
             const mesh = meshes.get(handle);
@@ -448,7 +463,7 @@ async function play(world: World, seed: number, warnings: string[]) {
                     : 1,
             });
         }
-        return { pairs, warnings: said, orphans };
+        return { pairs, images, data, warnings: said, orphans };
     }
 
     function volumes(): Volume[] {
@@ -496,6 +511,7 @@ async function play(world: World, seed: number, warnings: string[]) {
     };
 
     async function verify(wanted: Wanted, kept: Volume[]) {
+        images = wanted.images;
         const buffers = world.resource(MeshDrawBuffers);
         const transforms = globalTransformTable(world);
         const instances = meshInstanceTable(world);
@@ -628,9 +644,8 @@ async function play(world: World, seed: number, warnings: string[]) {
         const floats = new Float32Array(extra.bytes);
         const word = (name: string) =>
             d.memoryLayoutOf(store.record, (record: any) => record[name]).offset / 4;
-        for (const eid of world.query([MeshInstance])) {
+        for (const [eid, { held, fields }] of wanted.data) {
             const payload = words[instances.rowIndex(eid)]!;
-            const held = [BaseColor, Tint, Flag].map((type) => world.has(eid, type));
             check(`${eid} has a payload`, payload > 0, held.includes(true));
             if (!payload) continue;
             reach("an instance carries component data");
@@ -638,12 +653,7 @@ async function play(world: World, seed: number, warnings: string[]) {
                 check(`${eid} holds ${i}`, words[payload + word(`p${i}`)], Number(held[i]));
                 if (type === Flag) continue;
                 const at = payload + word(`c${i}_color`);
-                const { x, y, z, w } = world.storage(type as typeof Tint).color;
-                check(
-                    `field ${i} of ${eid}`,
-                    [...floats.subarray(at, at + 4)],
-                    held[i] ? [x, y, z, w].map((lane) => lane.get(eid)) : [0, 0, 0, 0],
-                );
+                check(`field ${i} of ${eid}`, [...floats.subarray(at, at + 4)], fields[i]);
             }
         }
     }
@@ -805,7 +815,7 @@ async function play(world: World, seed: number, warnings: string[]) {
             const { of, handle } =
                 declared.length && draw(2) ? assetOf(pick(declared)) : pick(assets);
             note(`${handle.type}:${handle.material}`);
-            const images = !lateness && of === standard && draw(2);
+            const images = of === standard && draw(2);
             of.update(
                 handle,
                 (images ? { baseColorTexture: pick(IMAGES) } : {}) as never,
@@ -937,12 +947,9 @@ async function play(world: World, seed: number, warnings: string[]) {
             // An instance marked before the upload pairs after it, when a late write has already moved it on.
             if (paired) instance.mesh.set(eid, instance.mesh.get(eid));
             await frame(() => {
-                lateness = true;
                 if (what === "remesh") return void (paired && instance.mesh.set(eid, anyMesh()));
                 void events[what]!();
-                lateness = false;
             });
-            lateness = false;
         },
     };
     const order = [

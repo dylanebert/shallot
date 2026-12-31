@@ -15,12 +15,19 @@ import { offscreenTexture } from "../../core/rendering/view";
 import { Transform } from "../../core/transform";
 import type { World } from "../../engine";
 import { probeTexture } from "../../engine/runtime";
-import { DEFAULT_PLUGINS } from "..";
-import { AlphaMode, Materials, MeshMaterial, StandardMaterial, StandardRenderer } from ".";
+import {
+    AlphaMode,
+    Materials,
+    MeshMaterial,
+    MeshRenderPlugin,
+    StandardMaterial,
+    StandardRenderer,
+    StandardRenderingPlugin,
+} from ".";
 
-setDefaultTimeout(TIMEOUT.node);
+setDefaultTimeout(TIMEOUT.gpu);
 const SIZE = 32;
-const config = { defaults: false, plugins: [...DEFAULT_PLUGINS] };
+const config = { defaults: false, plugins: [StandardRenderingPlugin, MeshRenderPlugin] };
 function center(rgba: Uint8ClampedArray): number[] {
     const i = ((SIZE / 2) * SIZE + SIZE / 2) * 4;
     return Array.from(rgba.subarray(i, i + 4));

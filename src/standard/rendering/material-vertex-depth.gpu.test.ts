@@ -4,7 +4,7 @@ import tgpu from "typegpu";
 import * as d from "typegpu/data";
 import * as std from "typegpu/std";
 import { gpuScene } from "../../../scripts/gpu.fixture";
-import { MeshInstance } from "../../core/mesh";
+import { cube, Meshes, MeshInstance } from "../../core/mesh";
 import {
     attachTexture,
     Camera,
@@ -24,7 +24,7 @@ import { MeshMaterial } from "./material-data";
 import { AlphaMode, MaterialPlugin, materialType } from "./material-type";
 import { MeshRenderPlugin } from "./mesh-render";
 
-setDefaultTimeout(TIMEOUT.node);
+setDefaultTimeout(TIMEOUT.gpu);
 
 // Inflates along the mesh normal and slides along its uv, so a pass that hands the vertex function
 // any other normal or uv draws a different silhouette.
@@ -49,6 +49,26 @@ const DisplacedMaterial = materialType({
         return d.vec4f(ctx.parameters.color);
     },
     depthPass: { prepass: true, shadows: true },
+});
+
+/** Slides along the mesh tangent instead, which only a stream of its own carries. */
+const TangentMaterial = materialType({
+    name: "MaterialVertexTangentDepth",
+    parameters: DisplacedParameters,
+    defaults: { color: d.vec4f(1) },
+    vertexTangent: true,
+    vertex: (input) => {
+        "use gpu";
+        return {
+            world: std.add(input.world, d.vec4f(std.mul(input.localTangent.xyz, 0.5), 0)),
+            worldNormal: input.worldNormal,
+            worldTangent: input.localTangent,
+        };
+    },
+    fragment: (ctx) => {
+        "use gpu";
+        return d.vec4f(ctx.parameters.color);
+    },
 });
 
 const SIDE = 64;
@@ -81,7 +101,12 @@ const depthProbe = {
 };
 const DisplacedPlugin: Plugin = {
     name: "MaterialVertexDepthProof",
-    dependencies: [MeshRenderPlugin, StandardRenderingPlugin, MaterialPlugin(DisplacedMaterial)],
+    dependencies: [
+        MeshRenderPlugin,
+        StandardRenderingPlugin,
+        MaterialPlugin(DisplacedMaterial),
+        MaterialPlugin(TangentMaterial),
+    ],
     warm(world) {
         world.resource(depthProbe);
     },
@@ -99,11 +124,21 @@ const subject = gpuScene(
         attachTexture(world, camera, { width: 32, height: 32 });
         const caster = world.create();
         world.add(caster, Transform, { rotation: lookAtRotation(0, 0, 0, 0.3, 0.4, 1) });
-        world.add(caster, MeshInstance);
-        const materials = world.resource(DisplacedMaterial);
-        const opaque = materials.add({ color: d.vec4f(1) });
-        const masked = materials.add({ color: d.vec4f(1) }, { alphaMode: AlphaMode.Mask(0.5) });
-        world.add(caster, MeshMaterial, opaque);
+        const variants = [DisplacedMaterial, TangentMaterial].map((type) => {
+            const materials = world.resource(type);
+            return {
+                opaque: materials.add({ color: d.vec4f(1) }),
+                masked: materials.add({ color: d.vec4f(1) }, { alphaMode: AlphaMode.Mask(0.5) }),
+            };
+        });
+        const box = cube();
+        const count = box.vertices.length / 8;
+        const mesh = world.resource(Meshes).add({
+            name: "tangent-box",
+            ...box,
+            tangent: new Float32Array(Array.from({ length: count }, () => [1, 0, 0, 1]).flat()),
+        });
+        world.add(caster, MeshInstance, { mesh });
         const sun = world.create();
         world.add(sun, Transform, { rotation: lookAtRotation(0, 0, 0, -0.4, -0.8, -0.5) });
         world.add(sun, DirectionalLight, { shadowMapsEnabled: 1 });
@@ -115,56 +150,60 @@ const subject = gpuScene(
             usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC,
         });
         world.own(out);
-        return { camera, caster, opaque, masked, out };
+        return { camera, caster, variants, out };
     },
 );
 
-test("a material vertex function sees the mesh's normal and uv in every depth pass", async () => {
-    const {
-        world,
-        scene: { camera, caster, masked, out },
-    } = subject();
-    const device = world.gpu.device;
-    const pipeline = world.resource(depthProbe);
-    async function depths() {
-        device.pushErrorScope("validation");
-        world.step(0);
-        world.step(0);
-        const group = world.gpu.root.createBindGroup(depthLayout, {
-            view: world.resource(Views).get(camera)!.depth!,
-            sun: sunShadowView(world)!,
-            point: pointAtlasView(world)!,
-            out,
-        });
-        const encoder = device.createCommandEncoder();
-        const pass = encoder.beginComputePass();
-        pass.setPipeline(pipeline);
-        pass.setBindGroup(0, world.gpu.root.unwrap(group));
-        pass.dispatchWorkgroups(SIDE / 8, SIDE / 8);
-        pass.end();
-        device.queue.submit([encoder.finish()]);
-        const snapshot = await probeBuffer(world, out, { size: 3 * SIDE * SIDE * 4 });
-        expect(await device.popErrorScope()).toBeNull();
-        const all = new Float32Array(snapshot.bytes);
-        return [0, 1, 2].map((k) =>
-            Array.from(all.subarray(k * SIDE * SIDE, (k + 1) * SIDE * SIDE)),
+for (const [index, what] of ["normal and uv", "tangent"].entries())
+    test(`a material vertex function sees the mesh's ${what} in every depth pass`, async () => {
+        const {
+            world,
+            scene: { camera, caster, variants, out },
+        } = subject();
+        const { opaque, masked } = variants[index]!;
+        const device = world.gpu.device;
+        const pipeline = world.resource(depthProbe);
+        async function depths() {
+            device.pushErrorScope("validation");
+            world.step(0);
+            world.step(0);
+            const group = world.gpu.root.createBindGroup(depthLayout, {
+                view: world.resource(Views).get(camera)!.depth!,
+                sun: sunShadowView(world)!,
+                point: pointAtlasView(world)!,
+                out,
+            });
+            const encoder = device.createCommandEncoder();
+            const pass = encoder.beginComputePass();
+            pass.setPipeline(pipeline);
+            pass.setBindGroup(0, world.gpu.root.unwrap(group));
+            pass.dispatchWorkgroups(SIDE / 8, SIDE / 8);
+            pass.end();
+            device.queue.submit([encoder.finish()]);
+            const snapshot = await probeBuffer(world, out, { size: 3 * SIDE * SIDE * 4 });
+            expect(await device.popErrorScope()).toBeNull();
+            const all = new Float32Array(snapshot.bytes);
+            return [0, 1, 2].map((k) =>
+                Array.from(all.subarray(k * SIDE * SIDE, (k + 1) * SIDE * SIDE)),
+            );
+        }
+        world.add(caster, MeshMaterial, opaque);
+        const drawn = await depths();
+        world.remove(caster, MeshMaterial);
+        // Mask runs the main vertex stream in every depth pass, so its depths are the surface as drawn.
+        world.add(caster, MeshMaterial, masked);
+        const expected = await depths();
+        const names = ["view prepass", "sun shadow", "point shadow"];
+        for (let k = 0; k < 3; k++) {
+            expect(
+                expected[k]!.some((depth) => depth > 0),
+                names[k],
+            ).toBe(true);
+        }
+        const differing = names.map(
+            (_, k) => drawn[k]!.filter((depth, i) => depth !== expected[k]![i]).length,
         );
-    }
-    const drawn = await depths();
-    world.remove(caster, MeshMaterial);
-    // Mask runs the main vertex stream in every depth pass, so its depths are the surface as drawn.
-    world.add(caster, MeshMaterial, masked);
-    const expected = await depths();
-    const names = ["view prepass", "sun shadow", "point shadow"];
-    for (let k = 0; k < 3; k++) {
-        expect(
-            expected[k]!.some((depth) => depth > 0),
-            names[k],
-        ).toBe(true);
-    }
-    const differing = names.map(
-        (_, k) => drawn[k]!.filter((depth, i) => depth !== expected[k]![i]).length,
-    );
-    console.log(`material vertex depth: samples differing from Mask ${differing.join("/")}`);
-    expect(differing).toEqual([0, 0, 0]);
-});
+        console.log(`material vertex depth: samples differing from Mask ${differing.join("/")}`);
+        world.remove(caster, MeshMaterial);
+        expect(differing).toEqual([0, 0, 0]);
+    });
