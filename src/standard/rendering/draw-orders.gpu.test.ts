@@ -346,6 +346,7 @@ async function play(world: World, seed: number, warnings: string[]) {
         note(handle);
         handles.push(handle);
     };
+    const assetOf = (of: MaterialHandle) => assets.find(({ handle }) => handle === of)!;
     const options = () => ({
         alphaMode: pick(MODES),
         cullMode: log.length < STEPS / 4 ? "back" : pick(CULLS),
@@ -799,7 +800,10 @@ async function play(world: World, seed: number, warnings: string[]) {
             of.remove(handle);
         },
         shade() {
-            const { of, handle } = pick(assets);
+            // Only a producer may draw a material, so nothing else republishes what it changes.
+            const declared = producers.flatMap(({ materials }) => materials);
+            const { of, handle } =
+                declared.length && draw(2) ? assetOf(pick(declared)) : pick(assets);
             note(`${handle.type}:${handle.material}`);
             const images = !lateness && of === standard && draw(2);
             of.update(
@@ -966,7 +970,7 @@ async function play(world: World, seed: number, warnings: string[]) {
             "view",
             "unview",
         ],
-        ...["producer", "produce", "snapshot", "restore", "drop", "late"],
+        ...["producer", "produce", "snapshot", "restore", "drop", "late", "late", "late"],
         ...["frame", "frame", "frame", "frame", "frame", "frame", "frame"],
     ];
     if (draw(2)) {
