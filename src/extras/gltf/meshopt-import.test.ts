@@ -156,6 +156,27 @@ for (const [label, mutate] of [
         },
     ],
     [
+        "a fallback flag that is no boolean",
+        (j: GltfJson) => {
+            j.buffers![1].extensions = { ["EXT_meshopt_compression"]: { fallback: 1 } };
+        },
+    ],
+    [
+        "optional untagged placeholder",
+        (j: GltfJson) => {
+            j.extensionsRequired = [];
+            delete j.buffers![1].extensions;
+        },
+    ],
+    [
+        "a compressed buffer shorter than declared",
+        (j: GltfJson) => {
+            const [source] = j.buffers!;
+            const [head, data] = source.uri!.split(",");
+            source.uri = `${head},${Buffer.from(data, "base64").subarray(0, -1).toString("base64")}`;
+        },
+    ],
+    [
         "optional placeholder",
         (j: GltfJson) => {
             j.extensionsRequired = [];
@@ -165,7 +186,7 @@ for (const [label, mutate] of [
     test(`meshopt refuses ${label} by owner name`, async () => {
         const json = fixture();
         mutate(json);
-        await expect(load(json)).rejects.toThrow(/buffer(View)? \d/);
+        await expect(load(json)).rejects.toThrow(/^buffer(View)? \d: /);
     });
 }
 

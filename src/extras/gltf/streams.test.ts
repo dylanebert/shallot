@@ -99,6 +99,19 @@ test("normalTexture.texCoord selects UV_1 for MikkTSpace, not UV_0", async () =>
     expect(scene.unsupported).toEqual([]);
 });
 
+test("a transformed UV_0 leaves no second coordinate set behind where the primitive has none", async () => {
+    const json = model();
+    delete json.meshes![0].primitives[0].attributes.TEXCOORD_1;
+    json.materials![0].normalTexture = {
+        index: 0,
+        // biome-ignore lint/style/useNamingConvention: glTF owns its extension names.
+        extensions: { KHR_texture_transform: { scale: [2, 1] } },
+    };
+    const [mesh] = (await load(json)).meshes;
+    expect(mesh.tangent).toBeDefined();
+    expect(mesh.uv1).toBeUndefined();
+});
+
 test("normal textures default to UV_0 and generate tangents with flat normals when NORMAL is absent", async () => {
     const json = model();
     delete json.materials![0].normalTexture!.texCoord;

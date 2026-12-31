@@ -100,6 +100,52 @@ test("an accessor count beyond the admitted decoded size is refused before decod
     );
 });
 
+for (const [label, mutate, message] of [
+    [
+        "a stream past its buffer",
+        (json: GltfJson) => {
+            json.bufferViews![0].byteLength += 1e6;
+        },
+        "invalid bufferView",
+    ],
+    [
+        "a view that is absent",
+        (json: GltfJson) => {
+            const { extensions } = json.meshes![0].primitives[0];
+            (extensions!.KHR_draco_mesh_compression as { bufferView: number }).bufferView = 99;
+        },
+        "invalid bufferView",
+    ],
+    [
+        "an attribute the primitive lacks",
+        (json: GltfJson) => {
+            delete json.meshes![0].primitives[0].attributes.NORMAL;
+        },
+        "attribute NORMAL has no accessor",
+    ],
+    [
+        "an index accessor that is absent",
+        (json: GltfJson) => {
+            json.meshes![0].primitives[0].indices = 99;
+        },
+        "missing accessor",
+    ],
+    [
+        "a partial triangle",
+        (json: GltfJson) => {
+            json.accessors![json.meshes![0].primitives[0].indices!].count -= 1;
+        },
+        "indices count is not a multiple of 3",
+    ],
+] as const)
+    test(`Draco refuses ${label} by primitive`, async () => {
+        const json = boxDraco();
+        mutate(json);
+        await expect(loadGltf(gltfUrl(json))).rejects.toThrow(
+            `mesh 0 primitive 0: KHR_draco_mesh_compression ${message}`,
+        );
+    });
+
 test("a Draco primitive without indices takes its triangles from the decoded faces", async () => {
     // The pinned encoder's two-face seam fixture: six points, so POSITION's count gives two triangles.
     const stream = readFileSync(

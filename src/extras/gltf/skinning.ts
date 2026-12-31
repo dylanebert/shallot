@@ -38,7 +38,7 @@ const JointsPerRow = PaletteWidth / 4;
  * frees it and resets the cull override. A retained material stops skinning; attached morphing continues. */
 export const SkinnedMesh = component("SkinnedMesh", { firstJoint: u32, jointCount: u32 });
 /** Weight range owned by membership. firstWeight is derived; weightCount is supplied on attachment
- * and stays unchanged until removal. Removal frees the range and resets its cull override. */
+ * and stays unchanged until removal. Removal frees the range and, without a SkinnedMesh, resets the cull override. */
 export const MorphedMesh = component("MorphedMesh", { firstWeight: u32, weightCount: u32 });
 /** Deformation source; the generation-checked reference becomes missing after destruction. */
 export const LeaderPose = component("LeaderPose", { leader: entity });
@@ -459,18 +459,23 @@ export const GltfPlugin: Plugin = {
             }
             palette.bakes.clear();
         });
+        // A removal notifies before its fields clear. A restore's notification reads the image's
+        // cleared count, and the image's own cull override is already in place.
+        const resetBounds = (eid: number, removed: number) => {
+            if (removed && world.has(eid, MeshInstance))
+                world.storage(MeshInstance).cullBounds.set(eid, 0, 0, 0, -1);
+        };
         world.onDispose(
             world.observeMembership(SkinnedMesh, (eid, present) => {
                 palette.reconcileJoints(eid, present);
-                if (!present && world.has(eid, MeshInstance))
-                    world.storage(MeshInstance).cullBounds.set(eid, 0, 0, 0, -1);
+                if (!present) resetBounds(eid, world.storage(SkinnedMesh).jointCount.get(eid));
             }),
         );
         world.onDispose(
             world.observeMembership(MorphedMesh, (eid, present) => {
                 palette.reconcileWeights(eid, present);
-                if (!present && world.has(eid, MeshInstance))
-                    world.storage(MeshInstance).cullBounds.set(eid, 0, 0, 0, -1);
+                if (!present && !world.has(eid, SkinnedMesh))
+                    resetBounds(eid, world.storage(MorphedMesh).weightCount.get(eid));
             }),
         );
         palette.upload();

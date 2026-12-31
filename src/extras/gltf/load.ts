@@ -39,7 +39,7 @@ export async function resolveGltf(url: string | URL, read: typeof fetch) {
         (json.buffers ?? []).map(async (buffer, i) => {
             if (fallback.has(i)) return new ArrayBuffer(0);
             if (!buffer.uri) {
-                if (!bin) throw new Error("glTF buffer has no URI or BIN chunk");
+                if (i > 0 || !bin) throw new Error(`glTF buffer ${i} has no URI or BIN chunk`);
                 return bin;
             }
             const response = await read(new URL(buffer.uri, base));

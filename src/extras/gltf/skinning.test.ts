@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { composeMat4 } from "../../engine/utils";
 import { type GltfJson, generateSceneTangents, parseGltf } from "./gltf";
 import { loadGltf } from "./load";
+import { deformationBindings } from "./skinning";
 
 function fixture(name = "skin-accessors") {
     const json = JSON.parse(
@@ -144,3 +145,8 @@ for (const flat of [false, true])
             expect(mesh.weights!.subarray(dest, dest + 4)).toEqual(weights.subarray(src, src + 4));
         }
     });
+
+test("deformation takes no texture from the fragment stage's budget", () => {
+    for (const binding of Object.values(deformationBindings))
+        if (binding.type === "texture") expect(binding.visibility).toEqual(["vertex"]);
+});

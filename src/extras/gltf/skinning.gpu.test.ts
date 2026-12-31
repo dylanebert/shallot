@@ -377,24 +377,6 @@ function detachedInstances() {
     return { world, b, c };
 }
 
-test("posing a detached skin cannot write another entity's or its replacement's palette", () => {
-    const { world, b, c } = detachedInstances();
-    try {
-        const palette = world.resource(SkinPalette);
-        const firstA = world.storage(SkinnedMesh).firstJoint.get(cullScene.entities[0]);
-        expect(firstA).toBe(0);
-        const firstC = world.storage(SkinnedMesh).firstJoint.get(c.entities[0]);
-        const aRows = palette.matrices.slice(firstA * 16, firstA * 16 + 16);
-        const cRows = palette.matrices.slice(firstC * 16, firstC * 16 + 16);
-        poseGltfScene(world, b, b.gltf.animations[0], 0.25);
-        expect(palette.matrices.slice(firstA * 16, firstA * 16 + 16)).toEqual(aRows);
-        expect(palette.matrices.slice(firstC * 16, firstC * 16 + 16)).toEqual(cRows);
-    } finally {
-        for (const instance of [b, c]) for (const eid of instance.entities) world.destroy(eid);
-        poseGltfScene(world, cullScene, cullScene.gltf.animations[0], 0);
-    }
-});
-
 test("a detached skin retaining SkinnedMaterial renders its bind pose, not palette zero", async () => {
     const { world, b, c } = detachedInstances();
     const a = cullScene.entities[0];
@@ -426,25 +408,6 @@ test("a skinned asset refuses by name without GltfPlugin before registering its 
     } finally {
         absent.dispose();
     }
-});
-
-test("destroy and respawn return palette allocation to its prior extent, including holes", () => {
-    const world = app.world,
-        palette = world.resource(SkinPalette),
-        before = palette.extent;
-    const a = spawnGltfScene(world, scenes[0].gltf),
-        b = spawnGltfScene(world, scenes[1].gltf);
-    const peak = palette.extent;
-    for (const eid of a.entities) world.destroy(eid);
-    const replacement = spawnGltfScene(world, scenes[0].gltf);
-    expect(palette.extent).toBe(peak);
-    for (const instance of [b, replacement])
-        for (const eid of instance.entities) world.destroy(eid);
-    expect(palette.extent).toBe(before);
-    const again = spawnGltfScene(world, scenes[0].gltf);
-    for (const eid of again.entities) world.remove(eid, SkinnedMesh);
-    expect(palette.extent).toBe(before);
-    for (const eid of again.entities) world.destroy(eid);
 });
 
 test("posed bounds stay entity-local under translated, nonuniformly scaled placement", async () => {

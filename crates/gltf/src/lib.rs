@@ -509,23 +509,23 @@ pub unsafe extern "C" fn pose(
             i.input[n * 2 + 1].saturating_sub(1) as usize,
             weights,
         );
-        if p.skin >= 0 {
-            let skin = &a.skins[p.skin as usize];
-            if i.input[n * 2] != 0 {
-                write_skin_pose(
-                    skin,
-                    &p.boxes,
-                    &i.globals,
-                    reach,
-                    &mut palette[..skin.joints.len() * 16],
-                    before,
-                );
+        let skin = usize::try_from(p.skin).ok().map(|skin| &a.skins[skin]);
+        let joints = skin.map_or(0, |skin| skin.joints.len());
+        match skin {
+            Some(skin) if i.input[n * 2] != 0 => write_skin_pose(
+                skin,
+                &p.boxes,
+                &i.globals,
+                reach,
+                &mut palette[..joints * 16],
+                before,
+            ),
+            _ if i.input[n * 2 + 1] != 0 => {
+                before.copy_from_slice(&p.bounds);
+                before[3] = (f64::from(p.bounds[3]) + reach) as f32;
             }
-            offset += skin.joints.len() * 16;
-        } else if i.input[n * 2 + 1] != 0 {
-            before.copy_from_slice(&p.bounds);
-            before[3] = (f64::from(p.bounds[3]) + reach) as f32;
+            _ => {}
         }
-        offset += 4 + p.reach.len();
+        offset += 4 + p.reach.len() + joints * 16;
     }
 }

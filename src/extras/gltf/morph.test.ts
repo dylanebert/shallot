@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
 import * as d from "typegpu/data";
 import { generateTangents } from "../../core/mesh";
+import { World } from "../../engine";
 import { computeNormals, generateSceneTangents, parseGltf } from "./gltf";
-import { DeformationRanges } from "./morph";
+import { DeformationRanges, MorphTextures } from "./morph";
 import { morphFixture } from "./morph.fixture";
 import { VertexDeformation } from "./skinning";
 
@@ -22,6 +23,22 @@ test("deformation vertex data reuses the skin stride; ranges coalesce and refuse
     ranges.release(0, 2);
     expect(ranges.extent).toBe(0);
     expect(() => ranges.allocate(0, 8, "weights")).toThrow("weights requires a positive count");
+});
+
+test("morph deltas past the texture's rows are refused by mesh name before anything is allocated", () => {
+    const morph = new MorphTextures(new World());
+    // 4096 texels a row, 8192 rows, one texel for each vertex.
+    const vertices = { length: (4096 * 8192 + 1) * 8 } as Float32Array;
+    const target = { position: new Float32Array() };
+    expect(() =>
+        morph.register({
+            name: "Crowd",
+            vertices,
+            indices: new Uint32Array(),
+            material: -1,
+            morphTargets: [target],
+        }),
+    ).toThrow("glTF Crowd: morph deltas exceed WebGPU's default texture dimensions");
 });
 
 const close = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThanOrEqual(2e-6);

@@ -307,21 +307,20 @@ export function writeKernelPose(world: World, instance: GltfSceneInstance, i: nu
     const s = assets.get(instance.gltf)!.scratch;
     const p = instance.gltf.primitives[i];
     const eid = instance.entities[i];
-    if (p.morphReach && world.has(eid, MorphedMesh)) {
+    const morphed = p.morphReach !== undefined && world.has(eid, MorphedMesh);
+    const skinned = p.skin >= 0 && world.has(eid, SkinnedMesh);
+    if (morphed) {
         const storage = world.storage(MorphedMesh);
-        const count = Math.min(storage.weightCount.get(eid), p.morphReach.length);
+        const count = Math.min(storage.weightCount.get(eid), p.morphReach!.length);
         const weights = world.resource(SkinPalette).morph.weights;
         const first = storage.firstWeight.get(eid);
         for (let m = 0; m < count; m++) weights[first + m] = s.weights[i][m];
-        if (p.skin < 0) {
-            const b = s.bounds[i];
-            world.storage(MeshInstance).cullBounds.set(eid, b[0], b[1], b[2], b[3]);
-        }
     }
-    if (p.skin >= 0 && world.has(eid, SkinnedMesh)) {
+    if (skinned)
         world
             .resource(SkinPalette)
             .matrices.set(s.palettes[i], world.storage(SkinnedMesh).firstJoint.get(eid) * 16);
+    if (morphed || skinned) {
         const b = s.bounds[i];
         world.storage(MeshInstance).cullBounds.set(eid, b[0], b[1], b[2], b[3]);
     }

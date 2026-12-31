@@ -109,7 +109,7 @@ test("loadGltf decodes required meshopt without resolving its URI-less fallback 
     expect(requests[1]).toStartWith("data:");
 });
 
-test("missing normals split shared corners into flat faces and preserve UVs", () => {
+test("missing normals split shared corners into flat faces and preserve both UV sets", () => {
     const positions = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1]);
     const uv = new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]);
     const indices = new Uint16Array([0, 1, 2, 0, 3, 1]);
@@ -125,7 +125,13 @@ test("missing normals split shared corners into flat faces and preserve UVs", ()
                 { bufferView: 1, count: 4, type: "VEC2", componentType: 5126 },
                 { bufferView: 2, count: 6, type: "SCALAR", componentType: 5123 },
             ],
-            meshes: [{ primitives: [{ attributes: { POSITION: 0, TEXCOORD_0: 1 }, indices: 2 }] }],
+            meshes: [
+                {
+                    primitives: [
+                        { attributes: { POSITION: 0, TEXCOORD_0: 1, TEXCOORD_1: 1 }, indices: 2 },
+                    ],
+                },
+            ],
             nodes: [{ mesh: 0 }],
         },
         [positions.buffer, uv.buffer, indices.buffer],
@@ -138,5 +144,6 @@ test("missing normals split shared corners into flat faces and preserve UVs", ()
             [mesh.vertices[v * 8 + 3], mesh.vertices[v * 8 + 7]],
             uv.slice(indices[v] * 2, indices[v] * 2 + 2),
         );
+        near(mesh.uv1!.slice(v * 2, v * 2 + 2), uv.slice(indices[v] * 2, indices[v] * 2 + 2));
     }
 });
