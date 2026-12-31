@@ -49,8 +49,11 @@ const SEEDS = 100;
 const STEPS = 50;
 
 type Vec3 = [number, number, number];
+type Four = [number, number, number, number];
 const add = (a: Vec3, b: Vec3, k = 1): Vec3 => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
 const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
+const unit = (a: Vec3): Vec3 => add([0, 0, 0], a, 1 / Math.hypot(...a));
 
 /** Where a column-major matrix puts a point: normalized device x, y, z, and its w. */
 function project(m: Float32Array, at: number, p: Vec3): number[] {
@@ -69,7 +72,12 @@ function pose(world: World, eid: number): { at: Vec3; right: Vec3; up: Vec3; for
         at: [px!, py!, pz!],
         right: [1 - 2 * (y! * y! + z! * z!), 2 * (x! * y! + w! * z!), 2 * (x! * z! - w! * y!)],
         up: [2 * (x! * y! - w! * z!), 1 - 2 * (x! * x! + z! * z!), 2 * (y! * z! + w! * x!)],
-        forward: [-2 * (x! * z! + w! * y!), -2 * (y! * z! - w! * x!), -1 + 2 * (x! * x! + y! * y!)],
+        // An integrated rotation drifts from unit length, and a light still points one way.
+        forward: unit([
+            -2 * (x! * z! + w! * y!),
+            -2 * (y! * z! - w! * x!),
+            -1 + 2 * (x! * x! + y! * y!),
+        ]),
     };
 }
 const maskOf = (world: World, eid: number) =>
@@ -108,7 +116,15 @@ async function play(seed: number, warnings: string[]) {
     const place = (): Vec3 => [draw(3) * 5 - 4.7, draw(2) * 6 + 0.7, draw(3) * 5 - 4.9];
     const aim = () => {
         // Straight down and up are the light basis's degenerate directions.
-        const at = pick<Vec3>([[0, -1, 0], [0, 1, 0], place(), place(), place(), place()]);
+        const at = pick<Vec3>([
+            [0, -1, 0],
+            [0, 1, 0],
+            [0.1, -1, 0.06],
+            place(),
+            place(),
+            place(),
+            place(),
+        ]);
         return lookAtRotation(
             0,
             0,
@@ -147,6 +163,7 @@ async function play(seed: number, warnings: string[]) {
         ],
     });
     const { world } = app;
+    const drift = (turn: number[], by = pick([1, 1, 1.1])) => turn.map((v) => v * by) as Four;
     const camera = world.storage(Camera);
     const transform = world.storage(GlobalTransform);
     const directional = world.storage(DirectionalLight);
@@ -454,6 +471,9 @@ async function play(seed: number, warnings: string[]) {
                 ],
             );
             check(`meta ${i}`, cascadeMeta(world)[i * 4], i);
+            // A scaled camera sees each axis by its scale, and in perspective by that over the depth's.
+            const { x: sx, y: sy, z: sz } = transform.scale;
+            const [wide, tall, deep] = [sx, sy, sz].map((s) => s.get(main)) as Vec3;
             const half = camera.size.get(main);
             const tan = Math.tan((camera.fov.get(main) * Math.PI) / 360);
             const from = i ? bound(i - 1) * (1 - overlap) : camera.near.get(main);
@@ -467,9 +487,9 @@ async function play(seed: number, warnings: string[]) {
                 for (const x of [-1, 1])
                     for (const y of [-1, 1]) {
                         const edge = add(
-                            add(eye.at, eye.right, x * half * aspect),
+                            add(eye.at, eye.right, x * half * aspect * wide),
                             eye.up,
-                            y * half,
+                            y * half * tall,
                         );
                         const t = -edge[1] / eye.forward[1];
                         // A level camera sees no ground, so its box surrounds the point ahead of it.
@@ -493,10 +513,10 @@ async function play(seed: number, warnings: string[]) {
                                     add(
                                         add(eye.at, eye.forward, depth),
                                         eye.right,
-                                        x * depth * tan * aspect,
+                                        (x * depth * tan * aspect * wide) / deep,
                                     ),
                                     eye.up,
-                                    y * depth * tan,
+                                    (y * depth * tan * tall) / deep,
                                 ),
                             );
                 const longest = Math.max(
@@ -560,7 +580,7 @@ async function play(seed: number, warnings: string[]) {
             const eid = world.create();
             const kind = pick(["sun", "point", "point", "spot", "spot"] as const);
             log.push(`${log.pop()} ${eid} ${kind}`);
-            world.add(eid, GlobalTransform, { translation: place(), rotation: aim() });
+            world.add(eid, GlobalTransform, { translation: place(), rotation: drift(aim()) });
             const shared = {
                 shadowMapsEnabled: draw(5) ? 1 : 0,
                 depthBias: draw(4) / 4,
@@ -640,12 +660,22 @@ async function play(seed: number, warnings: string[]) {
             if (eid < 0) return;
             log.push(`${log.pop()} ${eid}`);
             if (draw(2)) transform.translation.set(eid, ...place());
-            else transform.rotation.set(eid, ...aim());
+            else transform.rotation.set(eid, ...drift(aim(), eid === main ? 1 : undefined));
         },
         lens() {
             if (main < 0) return;
-            const change = draw(6);
+            const change = draw(7);
             log.push(`${log.pop()} ${change}`);
+            if (change === 6)
+                transform.scale.set(
+                    main,
+                    ...pick<Vec3>([
+                        [1, 1, 1],
+                        [2, 2, 2],
+                        [2, 0.5, 1],
+                        [1, 1, 3],
+                    ]),
+                );
             if (change === 0)
                 camera.mode.set(main, draw(2) ? CameraMode.Orthographic : CameraMode.Perspective);
             if (change === 1) camera.fov.set(main, pick([30, 60, 100]));

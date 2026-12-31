@@ -193,13 +193,11 @@ export function cascadeSplits(
 /**
  * Fits the camera slice `[nearSplit, farSplit]` into a texel-snapped light box.
  * Its half-extent stays constant as the camera rotates; `margin` captures occluders above it.
- * Reads camera placement and projection (`fov` or `size`), not camera near/far. Writes `out`.
+ * Reads a perspective camera's placement and `fov`, not its near/far. Writes `out`.
  */
 export function cascadeFit(
     camWorld: Float32Array,
-    mode: number,
     fov: number,
-    size: number,
     aspect: number,
     nearSplit: number,
     farSplit: number,
@@ -234,13 +232,14 @@ export function cascadeFit(
     uy /= ul;
     uz /= ul;
 
-    // the slice half-extents at the near and far split: a perspective camera's grow linearly (tan(fov/2)),
-    // an ortho camera's are constant (its `size`); aspect widens the horizontal
-    const tanH = mode === CameraMode.Orthographic ? 0 : Math.tan((fov * Math.PI) / 360);
-    const farH = mode === CameraMode.Orthographic ? size : farSplit * tanH;
-    const farW = farH * aspect;
-    const nearH = mode === CameraMode.Orthographic ? size : nearSplit * tanH;
-    const nearW = nearH * aspect;
+    // the slice half-extents at the near and far split grow linearly (tan(fov/2)); aspect widens the
+    // horizontal, and a scaled camera sees each axis by its scale over the depth's
+    const tanH = (Math.tan((fov * Math.PI) / 360) * ul) / fl;
+    const tanW = (Math.tan((fov * Math.PI) / 360) * aspect * rl) / fl;
+    const farH = farSplit * tanH;
+    const farW = farSplit * tanW;
+    const nearH = nearSplit * tanH;
+    const nearW = nearSplit * tanW;
     // Bevy's `calculate_cascade`: the box side is the slice's longest chord, the larger of its body and
     // far-plane diagonals, so it stays constant as the camera rotates; the box centers on the corners'
     // light-space bounds, which that side always spans. The midpoint of the longest chord is no such
@@ -329,20 +328,13 @@ export function orthoFootprintFit(
     let cenZ: number;
     let cover: number;
     if (fy < -1e-3) {
-        let crx = camWorld[0];
-        let cry = camWorld[1];
-        let crz = camWorld[2];
-        const crl = Math.sqrt(crx * crx + cry * cry + crz * crz) || 1;
-        crx /= crl;
-        cry /= crl;
-        crz /= crl;
-        let cux = camWorld[4];
-        let cuy = camWorld[5];
-        let cuz = camWorld[6];
-        const cul = Math.sqrt(cux * cux + cuy * cuy + cuz * cuz) || 1;
-        cux /= cul;
-        cuy /= cul;
-        cuz /= cul;
+        // Not normalized: a scaled camera sees that much more.
+        const crx = camWorld[0];
+        const cry = camWorld[1];
+        const crz = camWorld[2];
+        const cux = camWorld[4];
+        const cuy = camWorld[5];
+        const cuz = camWorld[6];
 
         const t0 = -py / fy;
         cenX = px + t0 * fx;
@@ -757,9 +749,7 @@ export function updateCascades(world: World, main: number): void {
             const nearSplit = i === 0 ? near : (1 - overlap) * _splits[i - 1];
             cascadeFit(
                 _cascWorld,
-                mode,
                 fov,
-                size,
                 aspect,
                 nearSplit,
                 farSplit,
