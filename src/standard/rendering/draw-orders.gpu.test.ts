@@ -49,7 +49,7 @@ import { type MaterialHandle, pipelineKey } from "./material-type";
 import { MeshDrawBuffers, MeshPreprocessSystem, meshInstanceTable } from "./preprocess";
 import { type Draw, Draws } from "./registry";
 
-setDefaultTimeout(process.env.DRAW_ORDERS ? 600_000 : TIMEOUT.gpu);
+setDefaultTimeout(TIMEOUT.gpu);
 const WORLDS = Number(process.env.DRAW_ORDERS ?? 10);
 const FIRST = Number(process.env.DRAW_ORDERS_FROM ?? 1);
 const STEPS = 160;
