@@ -35,7 +35,8 @@ const JointsPerRow = PaletteWidth / 4;
 
 /** Palette allocation owned by this entity's membership. firstJoint is derived; jointCount is
  * supplied on attachment and must remain unchanged until removal. Removing or destroying the entity
- * frees it and resets the cull override. A retained material stops skinning; attached morphing continues. */
+ * frees it and resets the cull override. A retained material stops skinning; attached morphing
+ * continues, culled by the mesh's own bounds until the next pose. */
 export const SkinnedMesh = component("SkinnedMesh", { firstJoint: u32, jointCount: u32 });
 /** Weight range owned by membership. firstWeight is derived; weightCount is supplied on attachment
  * and stays unchanged until removal. Removal frees the range and, without a SkinnedMesh, resets the cull override. */

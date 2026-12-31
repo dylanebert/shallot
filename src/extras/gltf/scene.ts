@@ -551,9 +551,11 @@ export function setGltfLeaderPose(
 
 /** Stops sharing and restores entity-owned deformation ranges in rest pose.
  * Placement is unchanged. Call poseGltfScene to choose a subsequent animation pose.
+ * An instance that follows none keeps its pose.
  */
 export function clearGltfLeaderPose(world: World, instance: GltfSceneInstance): void {
     if (instance.gltf.world !== world) throw new Error("glTF handle belongs to another world");
+    if (!instance.entities.some((eid) => world.has(eid, LeaderPose))) return;
     for (let i = 0; i < instance.entities.length; i++) {
         const eid = instance.entities[i];
         if (!world.has(eid, LeaderPose)) continue;

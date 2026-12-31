@@ -440,14 +440,20 @@ function play(world: World, seed: number) {
             follower.baked = undefined;
         },
         clear() {
-            const id = pick(
-                [...live].filter(([, { leader }]) => leader !== undefined).map(([id]) => id),
-            );
+            const orphans = [...live.keys()].filter((id) => {
+                const { leader } = live.get(id)!;
+                return leader !== undefined && !live.has(leader);
+            });
+            const id = pick(orphans.length && draw(2) ? orphans : [...live.keys()]);
             if (id === undefined) return;
             const instance = live.get(id)!;
             note(id);
-            if (!live.has(instance.leader!)) reach("an orphan is cleared");
             clearGltfLeaderPose(world, handles[id]);
+            if (instance.leader === undefined) {
+                reach("an instance without a leader is cleared");
+                return;
+            }
+            if (!live.has(instance.leader)) reach("an orphan is cleared");
             instance.leader = undefined;
             own(instance, "0:0");
         },
@@ -747,5 +753,5 @@ test("over generated orders of posing, Leader Pose, baking, detachment and recov
         ).toEqual([0, 0, 0]);
     }
     // Every order named by `reach` was played.
-    expect(Object.keys(reached)).toHaveLength(24);
+    expect(Object.keys(reached)).toHaveLength(25);
 });
