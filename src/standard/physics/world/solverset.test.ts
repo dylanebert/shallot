@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { restore, snapshot } from "../api/snapshot";
 import { SetType } from "../common/constants";
 import { BodyType } from "../common/types";
-import { bodySimSlot, simBodyId } from "../kernel/bodycolumns";
+import { bodySimSlot, simBodyId, simOffset } from "../kernel/bodycolumns";
 import { BodyField, bodyField } from "../kernel/bodyrecords";
 import { CENTER0, SIM_STRIDE } from "../kernel/columns";
 import { islandField } from "../kernel/islandcolumns";
@@ -20,7 +20,13 @@ import { createDistanceJoint, defaultDistanceJointDef } from "../solver/distance
 import { defaultJointDef } from "../solver/joint";
 import { jointIds } from "../solver/joint.fixture";
 import { createTestBody, createTestWorld, destroyTestWorld, stepTestWorld } from "../testing";
-import { bodyGetLinearVelocity, bodyIsAwake, bodySetAwake, destroyBody } from "../world/body";
+import {
+    bodyGetLinearVelocity,
+    bodyIsAwake,
+    bodySetAwake,
+    destroyBody,
+    getBodySim,
+} from "../world/body";
 import type { WorldState } from "./world";
 
 function distanceJoint(world: WorldState, a: number, b: number, length = 1) {
@@ -38,10 +44,11 @@ function sims(world: WorldState) {
                 id = simBodyId(world, slot);
             expect(bodyField(world, id, BodyField.setIndex)).toBe(set);
             expect(bodyField(world, id, BodyField.localIndex)).toBe(i);
-            const columns = world.bodyStore.simColumns(set);
+            const { memoryF, memoryU } = world.bodyStore;
+            const o = simOffset(world, slot);
             result.set(id, [
-                Array.from(columns.simF.subarray(i * SIM_STRIDE, (i + 1) * SIM_STRIDE)),
-                Array.from(columns.simU.subarray(i * SIM_STRIDE, (i + 1) * SIM_STRIDE)),
+                Array.from(memoryF.subarray(o, o + SIM_STRIDE)),
+                Array.from(memoryU.subarray(o, o + SIM_STRIDE)),
             ]);
         }
         for (let i = 0; i < setArrayCount(world, set, 1); ++i) {
@@ -80,8 +87,8 @@ test("solver-set moves preserve all sim fields and fix body/island/joint slots t
                 position: { x: i * 10 + 1, y: i, z: 0 },
             });
             distanceJoint(world, a, b);
-            const sims = world.bodyStore.simColumns(bodyField(world, a, BodyField.setIndex)).simF;
-            const o = bodyField(world, a, BodyField.localIndex) * SIM_STRIDE;
+            const sims = world.bodyStore.memoryF;
+            const o = simOffset(world, getBodySim(world, a));
             // Force, torque and the start center.
             sims.set([i + 0.25, -i, 2, 3, i + 0.5, -1], o + 20);
             sims.set([7, 8, i + 0.75], o + CENTER0);

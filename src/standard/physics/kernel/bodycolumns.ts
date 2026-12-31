@@ -115,41 +115,6 @@ export class BodyStore extends KernelViews {
         this.#syncRanges.set(count, rows);
         return rows;
     }
-
-    readonly #setColumns = new Map<
-        number,
-        {
-            layout: Uint32Array;
-            simF: Float32Array;
-            simU: Uint32Array;
-        }
-    >();
-    simColumns(set: number) {
-        if (set === SetType.Awake) return this;
-        const k = kernel(this.ecsState);
-        k.bodySetActiveWorld(this.worldId);
-        const ptr = k.solverSetLayout(set) >>> 0;
-        const old = this.#setColumns.get(set);
-        const layout =
-            old?.layout.buffer === k.memory.buffer && old.layout.byteOffset === ptr
-                ? old.layout
-                : new Uint32Array(k.memory.buffer, ptr, 6);
-        const count = k.solverSetBodyCount(set) >>> 0;
-        if (
-            old &&
-            old.simF.buffer === k.memory.buffer &&
-            old.simF.byteOffset === layout[1] &&
-            old.simF.length >= count * SIM_STRIDE
-        )
-            return old;
-        const columns = {
-            layout,
-            simF: new Float32Array(k.memory.buffer, layout[1], count * SIM_STRIDE),
-            simU: new Uint32Array(k.memory.buffer, layout[1], count * SIM_STRIDE),
-        };
-        this.#setColumns.set(set, columns);
-        return columns;
-    }
 }
 
 /** Create an empty body store for a new world. Its views are derived on the first refresh. */
