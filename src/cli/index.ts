@@ -25,7 +25,8 @@ const usage = `
     create <name>                create a project from minimal or an example
     publish [options]            build, publish and verify a public web game
     share [dir]                  share a built multiplayer game for device testing
-    dev --target <platform>      develop a desktop app or run headless
+    dev --target <platform>      develop a desktop app
+    dev --headless               run without a window
     build --target <platform>    build a desktop app
     preview --target <platform>  launch a desktop build
 
@@ -158,7 +159,7 @@ const commandUsage = {
 `,
     dev: `
   shallot dev --target <platform> [dir] [Vite options]
-  shallot dev --target headless [dir]
+  shallot dev --headless [dir]
 
   Headless runs src/main.ts under Bun without a window. Install the optional
   GPU peer with \`bun add webgpu\`. No desktop flags or Vite options apply.
@@ -173,8 +174,9 @@ const commandUsage = {
     shallot dev --target mac --portable
 
   Shallot options
-    --target <platform>   windows, mac, linux, headless
+    --target <platform>   windows, mac, linux
     --portable            Bundle the Chromium runtime (CEF)
+    --headless            Run without a window on this machine
     -h, --help            Show this help
 ${desktopStatus}`,
     build: `
@@ -244,6 +246,7 @@ export type CliArgs =
           target?: string;
           release: boolean;
           portable: boolean;
+          headless: boolean;
           viteArgs: string[];
       };
 
@@ -310,6 +313,7 @@ export function parseCliArgs(raw: string[]): CliArgs {
     let target: string | undefined;
     let release = false;
     let portable = false;
+    let headless = false;
     const viteArgs: string[] = [];
 
     for (let i = subcmd ? 1 : 0; i < raw.length; i++) {
@@ -330,6 +334,8 @@ export function parseCliArgs(raw: string[]): CliArgs {
             release = true;
         } else if (arg === "--portable") {
             portable = true;
+        } else if (arg === "--headless") {
+            headless = true;
         } else {
             viteArgs.push(arg);
         }
@@ -337,23 +343,30 @@ export function parseCliArgs(raw: string[]): CliArgs {
 
     // The leading positional is the project's working directory.
     const dir = viteArgs[0] && !viteArgs[0].startsWith("-") ? viteArgs.shift()! : ".";
-    if (target === "headless") {
+    if (headless) {
         if (subcmd !== "dev") {
             throw new Error(
-                `Headless does not support ${subcmd}; use \`shallot dev --target headless [dir]\`.`,
+                `Headless does not support ${subcmd}; use \`shallot dev --headless [dir]\`.`,
             );
         }
-        const extra = portable ? "--portable" : release ? "--release" : viteArgs[0];
+        const extra =
+            target !== undefined
+                ? "--target"
+                : portable
+                  ? "--portable"
+                  : release
+                    ? "--release"
+                    : viteArgs[0];
         if (extra !== undefined) {
             throw new Error(
-                `Headless does not accept ${extra}; use \`shallot dev --target headless [dir]\`.`,
+                `Headless does not accept ${extra}; use \`shallot dev --headless [dir]\`.`,
             );
         }
     }
     if (subcmd === "dev" && release) throw new Error("--release is not supported by dev");
     if (subcmd === "preview" && viteArgs.length)
         throw new Error(`unexpected argument: ${viteArgs[0]}`);
-    return { kind: "run", subcmd, dir, target, release, portable, viteArgs };
+    return { kind: "run", subcmd, dir, target, release, portable, headless, viteArgs };
 }
 
 function helpHint(raw: string[]): string {
@@ -434,7 +447,7 @@ export async function main(
         exit(0);
     }
     const target = parsed.target;
-    if (target === "headless") {
+    if (parsed.headless) {
         let status: number;
         try {
             const { runHeadless } = await import("./headless");
@@ -448,7 +461,7 @@ export async function main(
     if (!target || target === "web") {
         console.error(
             `For web, run \`bun run ${parsed.subcmd}\`; for desktop, rerun with \`--target mac|windows|linux\`${
-                parsed.subcmd === "dev" ? "; without a window, with `--target headless`" : ""
+                parsed.subcmd === "dev" ? "; without a window, with `--headless`" : ""
             }.`,
         );
         exit(1);

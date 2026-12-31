@@ -59,7 +59,8 @@ test("bare shallot presents the project map, loop, commands, targets and help co
     create <name>                create a project from minimal or an example
     publish [options]            build, publish and verify a public web game
     share [dir]                  share a built multiplayer game for device testing
-    dev --target <platform>      develop a desktop app or run headless
+    dev --target <platform>      develop a desktop app
+    dev --headless               run without a window
     build --target <platform>    build a desktop app
     preview --target <platform>  launch a desktop build
 
@@ -169,7 +170,7 @@ test("shallot dev --help presents dev options without build-only options", async
     expect(result.stdout.trim()).toBe(
         `
   shallot dev --target <platform> [dir] [Vite options]
-  shallot dev --target headless [dir]
+  shallot dev --headless [dir]
 
   Headless runs src/main.ts under Bun without a window. Install the optional
   GPU peer with \`bun add webgpu\`. No desktop flags or Vite options apply.
@@ -184,8 +185,9 @@ test("shallot dev --help presents dev options without build-only options", async
     shallot dev --target mac --portable
 
   Shallot options
-    --target <platform>   windows, mac, linux, headless
+    --target <platform>   windows, mac, linux
     --portable            Bundle the Chromium runtime (CEF)
+    --headless            Run without a window on this machine
     -h, --help            Show this help
 
   Desktop status (experimental)
@@ -230,7 +232,7 @@ test("web commands refuse to shadow project scripts and name the desktop target 
     const commands = [
         [
             "dev",
-            "For web, run `bun run dev`; for desktop, rerun with `--target mac|windows|linux`; without a window, with `--target headless`.",
+            "For web, run `bun run dev`; for desktop, rerun with `--target mac|windows|linux`; without a window, with `--headless`.",
         ],
         [
             "build",
@@ -313,6 +315,7 @@ test("Vite-specific flags are passed through rather than interpreted as Shallot 
         target: undefined,
         release: false,
         portable: false,
+        headless: false,
         viteArgs: ["--host", "localhost", "--mode", "development"],
     });
 });
@@ -339,35 +342,37 @@ test("dev refuses release and preview refuses arguments it cannot forward", asyn
 });
 
 test("headless dev accepts a directory but refuses desktop commands and Vite arguments", async () => {
-    expect(parseCliArgs(["dev", "--target=headless"])).toMatchObject({
+    expect(parseCliArgs(["dev", "--headless"])).toMatchObject({
         kind: "run",
         subcmd: "dev",
-        target: "headless",
+        target: undefined,
+        headless: true,
         dir: ".",
     });
-    expect(parseCliArgs(["dev", "--target", "headless", "game"])).toMatchObject({ dir: "game" });
+    expect(parseCliArgs(["dev", "--headless", "game"])).toMatchObject({ dir: "game" });
     for (const [command, ...args] of [
         ["build"],
         ["preview"],
+        ["dev", "--target", "mac"],
         ["dev", "--portable"],
         ["dev", "--release"],
         ["dev", "--host"],
         ["dev", "--", "--host"],
         ["dev", "game", "extra"],
     ]) {
-        const invocation = [command!, "--target", "headless", ...args];
+        const invocation = [command!, "--headless", ...args];
         const detail = args.at(-1) === "extra" ? "extra" : (args[0] ?? command);
         expect(() => parseCliArgs(invocation)).toThrow(
             `Headless does not ${args.length ? "accept" : "support"} ${detail}`,
         );
-        expect(() => parseCliArgs(invocation)).toThrow("shallot dev --target headless [dir]");
+        expect(() => parseCliArgs(invocation)).toThrow("shallot dev --headless [dir]");
     }
 });
 
 test("headless dev names a missing src/main.ts", async () => {
     const path = join(tmpdir(), `shallot-missing-project-${process.pid}`);
     expectError(/^Headless requires a game entry at /);
-    const result = await cli("dev", "--target", "headless", path);
+    const result = await cli("dev", "--headless", path);
     expect(result.code).toBe(1);
     expect(result.stderr).toContain(join(path, "src/main.ts"));
     expect(result.stderr).toContain("Move the startup script into src/main.ts");

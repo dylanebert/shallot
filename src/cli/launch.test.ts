@@ -412,6 +412,7 @@ test("shallot dev preserves Vite flags and values in their original order", () =
         target: undefined,
         release: false,
         portable: false,
+        headless: false,
         viteArgs: ["--port", "4012", "--mode", "test", "--host", "127.0.0.1"],
     });
 });

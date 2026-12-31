@@ -15,7 +15,7 @@ While iterating, run only the cheapest check that can catch the defect:
 
 - State: use `*.test.ts` if the result is observable without a GPU
 - GPU output: use `*.gpu.test.ts` for buffer or texture readback. Headless GPU tests need the `webgpu` peer
-- Run the game without a window: install `webgpu` with `bun add webgpu`, then run `bunx shallot dev --target headless`. It runs `src/main.ts` from source under Bun; stop with Ctrl+C. See `bunx shallot dev --help` for Windows
+- Run the game without a window: install `webgpu` with `bun add webgpu`, then run `bunx shallot dev --headless`. It runs `src/main.ts` from source under Bun; stop with Ctrl+C. See `bunx shallot dev --help` for Windows
 - Full renderer or physics setup: use `*.node.ts`. For headless frame capture, see the package's `examples/materials/src/quantized.node.ts`
 - Only for behavior that requires the built page, such as input focus or canvas presentation, run `bunx playwright test <file>`. Playwright runs tests in Node, which cannot load the engine's TypeScript: import only `@dylanebert/shallot/testing` and types (`import type`), and read other engine values in the page
 

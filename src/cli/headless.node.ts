@@ -40,7 +40,7 @@ for (const stop of ["exit", "SIGINT"] as const) {
             writeFileSync(join(project, "bunfig.toml"), 'preload = ["./observe.ts"]\n');
             writeFileSync(join(project, "observe.ts"), observer(stop));
             const cli = Bun.spawn({
-                ...bunChild([join(root, "bin/shallot.ts"), "dev", "--target", "headless", project]),
+                ...bunChild([join(root, "bin/shallot.ts"), "dev", "--headless", project]),
                 stdout: "pipe",
                 stderr: "inherit",
                 timeout: TIMEOUT.node,
@@ -97,7 +97,7 @@ ${end}
 `,
             );
             const cli = Bun.spawn({
-                ...bunChild([join(root, "bin/shallot.ts"), "dev", "--target", "headless", project]),
+                ...bunChild([join(root, "bin/shallot.ts"), "dev", "--headless", project]),
                 stdout: "ignore",
                 stderr: "pipe",
                 timeout: TIMEOUT.node,

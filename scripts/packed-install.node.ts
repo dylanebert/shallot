@@ -199,7 +199,7 @@ for (const name of examples) {
                         project,
                         "node_modules/@dylanebert/shallot/dist/cli/shallot.js",
                     );
-                    const args = [bin, "dev", "--target", "headless"];
+                    const args = [bin, "dev", "--headless"];
                     const result = Bun.spawnSync({
                         ...(process.platform === "win32"
                             ? bunChild(args)
