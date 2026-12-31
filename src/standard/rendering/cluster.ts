@@ -7,7 +7,6 @@ import {
     CameraMode,
     CULL_VOLUME_FLOATS,
     CullVolumes,
-    computeViewFromWorld,
     globalTransformTable,
     INITIAL_VIEW_CAPACITY,
     MAX_VIEWS,
@@ -37,7 +36,6 @@ import {
     setIndexBuffer,
     setRenderBindGroup,
     setRenderPipeline,
-    setViewport,
 } from "../../engine/runtime";
 import { idiv, octEncodeNormal, srgbToLinear1 } from "../../engine/utils";
 import {
@@ -543,9 +541,7 @@ function updateClusterView(this: World, view: View, eid: number): void {
     if (!view.framebuffer || view.slot >= render.shadeCount) return;
     packClusterView(this, eid, view.aspect, view.slot);
     const state = this.resource(clusterGpuKey);
-    const viewFromWorld = view.viewFromWorld;
-    if (viewFromWorld) state.viewMatrices[view.slot]!.set(viewFromWorld);
-    else computeViewFromWorld(this, eid, state.viewMatrices[view.slot]!);
+    state.viewMatrices[view.slot]!.set(view.viewFromWorld!);
 }
 
 export const UpdateLightClustersSystem: System = {
@@ -1542,7 +1538,6 @@ function encodeLightRaster(
     setRenderPipeline(pass, pipeline);
     setRenderBindGroup(pass, 0, group);
     setIndexBuffer(pass, _clusterGpu.rasterIndexBuffer!, "uint16");
-    setViewport(pass, 0, 0, CLUSTER_X, CLUSTER_Y, 0, 1);
     for (let slot = 0; slot < shadeCount; slot++)
         drawIndexedIndirect(pass, _clusterGpu.rasterArgs!, slot * RASTER_ARGS_SIZE);
     endRenderPass(pass);

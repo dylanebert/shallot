@@ -429,19 +429,9 @@ export function initializeMeshPreprocess(world: World): void {
     table.bindPresence(NotShadowCaster, "flags", 1);
     table.bindFields(RenderLayers, { layers: "mask" });
     table.bindPresence(RenderLayers, "flags", 2);
-    const seedDefault = (eid: number) => {
-        if (!world.has(eid, MeshMaterial)) {
-            world.storage(MeshMaterial).material.set(eid, 0);
-            world.storage(MeshMaterial).type.set(eid, 0);
-            world.storage(MeshMaterial).alphaMode.set(eid, 0);
-            world.storage(MeshMaterial).alphaCutoff.set(eid, 0.5);
-            world.storage(MeshMaterial).cullMode.set(eid, CullModeCode.Back);
-        }
-    };
     world.onDispose(
         world.observeMembership(MeshInstance, (eid, present) => {
             if (present) {
-                seedDefault(eid);
                 // A restore marks only values that changed, and pairs form from marks.
                 const { mesh } = world.storage(MeshInstance);
                 mesh.set(eid, mesh.get(eid));
@@ -452,7 +442,6 @@ export function initializeMeshPreprocess(world: World): void {
             }
         }),
     );
-    for (const eid of world.query([MeshInstance])) seedDefault(eid);
 }
 
 export const MeshDrawBuffers: import("../../engine").Resource<MeshDrawBuffers> = {

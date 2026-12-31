@@ -113,8 +113,8 @@ interface AtlasState {
         atlas: GPUTextureView;
         group: GPUBindGroup;
     } | null;
-    pointGroup1: { faceVP: GPUBuffer; combo: GPUBuffer; group: GPUBindGroup } | null;
-    cascadeGroup1: { faceVP: GPUBuffer; combo: GPUBuffer; group: GPUBindGroup } | null;
+    pointGroup1: GPUBindGroup | null;
+    cascadeGroup1: GPUBindGroup | null;
     pointRegather: Regather;
     cascadeRegather: Regather;
 }
@@ -256,7 +256,7 @@ export function sunShadowParams(world: World): GPUBuffer | null {
     return _atlasState.sunCasting ? _atlasState.sunParams : _atlasState.fallbackParams;
 }
 
-/** whether `resetShadowAtlas` has run (gates a lazy pipeline compile that references the shadow/point
+/** whether `warmShadowAtlas` has run (gates a lazy pipeline compile that references the shadow/point
  * group-1 layouts before they exist). */
 export function shadowReady(world: World): boolean {
     return world.resource(atlasStateKey).shadowReady;
@@ -446,64 +446,36 @@ export function shadowGroup(world: World): GPUBindGroup {
     return group;
 }
 
-// Atlas bind groups cache the three uniform resources by identity.
+// The atlas passes' uniforms live as long as the world's renderer, so their groups do too.
 
 function pointGroup1(world: World): GPUBindGroup {
-    const _atlasState = world.resource(atlasStateKey);
-
-    if (
-        _atlasState.pointGroup1?.faceVP === _atlasState.faceVP &&
-        _atlasState.pointGroup1?.combo === _atlasState.comboMeta
-    ) {
-        return _atlasState.pointGroup1!.group;
-    }
-    const group = world.gpu.root.unwrap(
+    const state = world.resource(atlasStateKey);
+    state.pointGroup1 ??= world.gpu.root.unwrap(
         world.gpu.root.createBindGroup(pointLayout, {
-            faceVP: _atlasState.faceVP!,
-            comboMeta: _atlasState.comboMeta!,
-            tileRects: _atlasState.pointTileRects!,
+            faceVP: state.faceVP!,
+            comboMeta: state.comboMeta!,
+            tileRects: state.pointTileRects!,
         }),
     );
-    _atlasState.pointGroup1 = {
-        faceVP: _atlasState.faceVP!,
-        combo: _atlasState.comboMeta!,
-        group,
-    };
-    return group;
+    return state.pointGroup1;
 }
 
 function cascadeGroup1(world: World): GPUBindGroup {
-    const _atlasState = world.resource(atlasStateKey);
-
-    if (
-        _atlasState.cascadeGroup1?.faceVP === _atlasState.cascadeVPBuf &&
-        _atlasState.cascadeGroup1?.combo === _atlasState.cascadeMetaBuf
-    ) {
-        return _atlasState.cascadeGroup1!.group;
-    }
-    const group = world.gpu.root.unwrap(
+    const state = world.resource(atlasStateKey);
+    state.cascadeGroup1 ??= world.gpu.root.unwrap(
         world.gpu.root.createBindGroup(cascadeLayout, {
-            faceVP: _atlasState.cascadeVPBuf!,
-            comboMeta: _atlasState.cascadeMetaBuf!,
-            tileRects: _atlasState.cascadeRectsBuf!,
+            faceVP: state.cascadeVPBuf!,
+            comboMeta: state.cascadeMetaBuf!,
+            tileRects: state.cascadeRectsBuf!,
         }),
     );
-    _atlasState.cascadeGroup1 = {
-        faceVP: _atlasState.cascadeVPBuf!,
-        combo: _atlasState.cascadeMetaBuf!,
-        group,
-    };
-    return group;
+    return state.cascadeGroup1;
 }
 
-/** Recreates world-owned shadow resources before compiling pipelines that reference their layouts. */
-export function resetShadowAtlas(world: World, device: GPUDevice): void {
+/** Creates the world's shadow resources, once, before compiling pipelines that reference their layouts. */
+export function warmShadowAtlas(world: World, device: GPUDevice): void {
     const _atlasState = world.resource(atlasStateKey);
 
-    _atlasState.shadowGroup = null;
-    _atlasState.pointGroup1 = null;
-    _atlasState.cascadeGroup1 = null;
-    _atlasState.sunCasting = false;
     // Reverse-Z receivers are lit when their depth is at least the stored occluder's. Linear
     // comparison filtering makes each textureSampleCompareLevel tap a 2x2 hardware PCF footprint;
     // both the fallback and real maps use this sampler.
@@ -515,7 +487,6 @@ export function resetShadowAtlas(world: World, device: GPUDevice): void {
     });
     // the 1×1 fallback depth + all-zero params (enabled: 0) bound when no light casts. The map is never
     // sampled (the enabled gate short-circuits), so its undefined contents don't matter
-    _atlasState.fallbackDepth?.destroy();
     _atlasState.fallbackDepth = device.createTexture({
         label: "standard-shadow-fallback",
         size: { width: 1, height: 1 },
@@ -523,7 +494,6 @@ export function resetShadowAtlas(world: World, device: GPUDevice): void {
         usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
     });
     _atlasState.fallbackView = _atlasState.fallbackDepth.createView();
-    _atlasState.fallbackParams?.destroy();
     _atlasState.fallbackParams = device.createBuffer({
         label: "standard-shadow-fallback-params",
         size: SHADOW_PARAMS_BYTES,
@@ -534,19 +504,12 @@ export function resetShadowAtlas(world: World, device: GPUDevice): void {
         0,
         new Float32Array(SHADOW_PARAMS_BYTES / 4),
     );
-    _atlasState.sunParams?.destroy();
     _atlasState.sunParams = device.createBuffer({
         label: "standard-shadow-params",
         size: SHADOW_PARAMS_BYTES,
         usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
     // Params stay bound even before the lazy atlas exists; empty slots cannot match a light.
-    _atlasState.pointAtlas?.destroy();
-    _atlasState.pointAtlas = null;
-    _atlasState.pointAtlasView = null;
-    _atlasState.pointFrames = [];
-    _atlasState.pointFrameCount = 0;
-    _atlasState.pointParams?.destroy();
     // both uniforms are sized from the schemas the shadow WGSL emits, so the binding and the struct the
     // receiver reads can't drift apart
     _atlasState.pointBuf = new ArrayBuffer(d.sizeOf(pointCastersSchema()));
@@ -560,7 +523,6 @@ export function resetShadowAtlas(world: World, device: GPUDevice): void {
     device.queue.writeBuffer(_atlasState.pointParams, 0, _atlasState.pointBuf);
     _atlasState.pointCleared = true;
     // Both receiver sampling and atlas seam-discard must use the same tile rects.
-    _atlasState.pointTileRects?.destroy();
     _atlasState.pointTileRects = device.createBuffer({
         label: "standard-point-tilerects",
         size: d.sizeOf(tileRectsSchema(MAX_POINT_CASTERS * 6)),
@@ -572,31 +534,26 @@ export function resetShadowAtlas(world: World, device: GPUDevice): void {
         new Float32Array(MAX_POINT_CASTERS * 6 * 4),
     );
 
-    _atlasState.faceVP?.destroy();
     _atlasState.faceVP = device.createBuffer({
         label: "standard-point-facevp",
         size: MAX_POINT_CASTERS * 6 * 64,
         usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
-    _atlasState.comboMeta?.destroy();
     _atlasState.comboMeta = device.createBuffer({
         label: "standard-point-combometa",
         size: MAX_POINT_CASTERS * 6 * 16, // vec4<u32> per combo
         usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
-    _atlasState.cascadeVPBuf?.destroy();
     _atlasState.cascadeVPBuf = device.createBuffer({
         label: "standard-cascade-vp",
         size: MAX_CASCADES * 64,
         usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
-    _atlasState.cascadeMetaBuf?.destroy();
     _atlasState.cascadeMetaBuf = device.createBuffer({
         label: "standard-cascade-meta",
         size: MAX_CASCADES * 16,
         usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
-    _atlasState.cascadeRectsBuf?.destroy();
     _atlasState.cascadeRectsBuf = device.createBuffer({
         label: "standard-cascade-rects",
         size: MAX_CASCADES * 16,
@@ -731,8 +688,7 @@ export function renderPointShadows(
     let batchDropped = 0;
     for (let k = 0; k < frameCount; k++) {
         const item = frameDraws[k];
-        const casts = item.r.t.point && item.r.g.point;
-        if (!casts) continue;
+        if (!item.r.g.point) continue;
         const buf = world.gpu.root.unwrap(item.draw.args.indirect);
         if (!drawArgs) {
             drawArgs = buf;
@@ -756,7 +712,7 @@ export function renderPointShadows(
     const typedPacked = world.resource(MeshDrawBuffers).packedEids;
     const packed = typedPacked ? world.gpu.root.unwrap(typedPacked) : undefined;
     // With nothing to draw, the atlas keeps the depth of what last cast into it.
-    if (D === 0 || C === 0 || !drawArgs || !packed || pairCount === 0) {
+    if (!drawArgs || !packed || C === 0 || pairCount === 0) {
         publishNoPointShadows(world);
         return;
     }
@@ -773,7 +729,6 @@ export function renderPointShadows(
         _atlasState.pointF32[o + 2] = caster.pos[2];
         _atlasState.pointF32[o + 3] = caster.light;
         _atlasState.pointF32[o + 4] = caster.near;
-        _atlasState.pointF32[o + 5] = 0;
         _atlasState.pointF32[o + 6] = caster.depthBias;
         _atlasState.pointF32[o + 7] = caster.normalBias;
         _atlasState.pointF32[o + 8] = caster.right[0];
@@ -983,23 +938,16 @@ export function renderCascades(
         _atlasState.cascadeBatches[b].count = 0;
     let batchCount = 0;
     const typedPacked = world.resource(MeshDrawBuffers).packedEids;
-    const culledEids = typedPacked ? world.gpu.root.unwrap(typedPacked) : undefined;
+    const packed = typedPacked ? world.gpu.root.unwrap(typedPacked) : undefined;
     for (let k = 0; k < frameCount; k++) {
         const item = frameDraws[k];
-        const casts = item.r.t.cascade && item.r.g.cascade;
-        if (!casts) continue;
+        if (!item.r.g.cascade || !packed) continue;
         const drawArgs = world.gpu.root.unwrap(item.draw.args.indirect);
         const pairCount = Math.floor((item.draw.args.viewStride ?? 0) / SHADOW_ARG_STRIDE);
-        const packed = pairCount > 0 ? culledEids : item.r.g.eids;
-        if (!packed) continue;
         let batch: CascadeBatch | undefined;
         for (let b = 0; b < batchCount; b++) {
             const candidate = _atlasState.cascadeBatches[b];
-            if (
-                candidate.drawArgs === drawArgs &&
-                candidate.packed === packed &&
-                candidate.pairCount === pairCount
-            ) {
+            if (candidate.drawArgs === drawArgs && candidate.pairCount === pairCount) {
                 batch = candidate;
                 break;
             }

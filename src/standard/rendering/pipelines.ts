@@ -259,8 +259,6 @@ export type MaterialGroupEntry = {
     depth: GPUBindGroup | null;
     point: GPUBindGroup | null;
     cascade: GPUBindGroup | null;
-    /** the surface's resolved instance-id source before the atlas swaps in its re-gathered list. */
-    eids: GPUBuffer | null;
     engineCache: EngineGroups;
     resources: BindResource[];
     /** the layout's own binding names in `resources` order (after the four mesh streams), used to

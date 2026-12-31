@@ -131,10 +131,7 @@ export function shadowDirectionalLight(world: World): number {
         if (!light.shadowMapsEnabled.get(eid)) continue;
         enabled++;
         const illuminance = light.illuminance.get(eid);
-        if (
-            illuminance > brightness ||
-            (illuminance === brightness && (selected < 0 || eid < selected))
-        ) {
+        if (illuminance > brightness || (illuminance === brightness && eid < selected)) {
             selected = eid;
             brightness = illuminance;
         }
@@ -206,7 +203,7 @@ function packLighting(world: World, mask: number, buffer: GPUBuffer, warn = true
         let at = -1;
         for (let i = 0; i < count; i++) if (resources.directionalEids[i] === shadow) at = i;
         if (at < 0) {
-            if (count < MAX_DIRECTIONAL_LIGHTS) count++;
+            // It is past the cap, so it takes the last light's place.
             at = count - 1;
             resources.directionalEids[at] = shadow;
         }

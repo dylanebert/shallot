@@ -264,14 +264,19 @@ async function play(world: World, seed: number, warnings: string[]) {
         const casting = suns()
             .filter((sun) => light.shadowMapsEnabled.get(sun))
             .sort((a, b) => light.illuminance.get(b) - light.illuminance.get(a) || a - b)[0];
-        const seen = suns().filter((sun) => maskOf(world, sun) & maskOf(world, eid));
+        const seen = [...world.query([DirectionalLight])].filter(
+            (sun) => maskOf(world, sun) & maskOf(world, eid),
+        );
         const count = u32[COUNT]!;
         check(`suns of camera ${eid}`, count, Math.min(10, seen.length));
         if (seen.length > 10) reach("a view sees more suns than fit");
         const rows = Array.from({ length: count }, (_, i) =>
             f32.slice(i * STRIDE, (i + 1) * STRIDE),
         );
-        const expected = seen.map((sun) => {
+        const fit = seen.slice(0, 10);
+        if (casting !== undefined && seen.includes(casting) && !fit.includes(casting))
+            fit[9] = casting;
+        const expected = fit.map((sun) => {
             const row = new Float32Array(STRIDE);
             row.set(placement(world, sun).forward, DIRECTION);
             row.set(linear(light.color.get(sun)), COLOR);
@@ -294,7 +299,7 @@ async function play(world: World, seed: number, warnings: string[]) {
         });
         if (casting !== undefined && seen.includes(casting))
             check(`the casting sun is first for ${eid}`, rows[0]![PARAMS + 1], 1);
-        // Each row is a different sun the camera sees; which ten is not promised.
+        // The first ten of the world's order fit; a casting sun past them takes the tenth's place.
         for (const row of rows) {
             const at = expected.findIndex((want) =>
                 want.every((v, i) => Math.abs(v - row[i]!) <= 1e-5 * Math.max(1, Math.abs(v))),

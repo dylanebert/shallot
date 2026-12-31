@@ -50,12 +50,12 @@ import {
     pointRegather,
     renderCascades,
     renderPointShadows,
-    resetShadowAtlas,
     setPointFrames,
     setShadowView,
     shadowGroup,
     shadowLayout,
     shadowReady,
+    warmShadowAtlas,
 } from "./atlas";
 import { boundPipeline } from "./bound";
 import type { BundleDraw, PassBundle } from "./bundle";
@@ -654,9 +654,6 @@ function recordMaterial(
                       eids: cascadeList,
                   })
                 : null,
-        eids: resolved.values.eids
-            ? root.unwrap(resolved.values.eids as TgpuBuffer<AnyData>)
-            : null,
         engineCache: engineCache(world, quant),
         resources,
         names: resolved.names,
@@ -1374,7 +1371,7 @@ async function prepareStandardRenderer(
     resetPipelineCaches(world);
     const state = world.resource(standardRendererStateKey);
     state.warned.clear();
-    resetShadowAtlas(world, device);
+    warmShadowAtlas(world, device);
     // the lazily-allocated packed list binds at each atlas pipeline's `eids` lane, so allocating it clears
     // the resolved-bind-group cache to rebuild with it
     world.resource(pointRegather).reset(() => clearGroups(world));

@@ -623,7 +623,6 @@ function poseCascade(world: World, eid: number, fit: LightFit): void {
 export function destroyCascades(world: World): void {
     const shadow = shadows(world);
     syncCameraPool(world, shadow.cascadeEids, 0, 0);
-    shadow.cascadeEids.length = 0;
     shadow.cascKey.fill(Number.NaN);
 }
 
@@ -982,7 +981,7 @@ export function tileTransform(
 /**
  * Reused caster placement in a caller-owned pool. pos is world placement; near/far are range-derived
  * clip/cull distances, and tilePx is the resolved tile side in pixels.
- * Cone basis vectors match lookAt. A point uses six combos and coneTanHalf zero; a spot uses one combo
+ * outer, the basis and coneFov are a spot's, and stale for a point. Cone basis vectors match lookAt. A point uses six combos and coneTanHalf zero; a spot uses one combo
  * with the widened cone tangent. updatePointShadows writes combo viewProjs into pointFaceVP and
  * (caster slot, face) into pointComboMeta.
  */
@@ -996,7 +995,7 @@ export interface PointShadowFrame {
     depthBias: number;
     normalBias: number;
     spot: boolean;
-    outer: number; // a spot's authored outer half-angle in radians, 0 for a point caster
+    outer: number; // a spot's authored outer half-angle in radians
     fwd: [number, number, number];
     right: [number, number, number]; // the lookAt-derived basis the FS projects fragments onto
     up: [number, number, number];
@@ -1126,7 +1125,8 @@ for (let face = 0; face < 6; face++) {
     POINT_FACE_ROTATIONS.set(q, face * 4);
 }
 
-// Camera basis is right/up/-fwd; the receiver uses this same cone basis.
+// Camera basis is right/up/-fwd; the receiver uses this same cone basis. right is built from an axis,
+// so xx is the greatest only where the trace is positive.
 function poseSpotRotation(world: World, eid: number, frame: PointShadowFrame): void {
     const xx = frame.right[0];
     const xy = frame.right[1];
@@ -1148,12 +1148,6 @@ function poseSpotRotation(world: World, eid: number, frame: PointShadowFrame): v
         qx = (yz - zy) * s;
         qy = (zx - xz) * s;
         qz = (xy - yx) * s;
-    } else if (xx > yy && xx > zz) {
-        const s = 2 * Math.sqrt(1 + xx - yy - zz);
-        qw = (yz - zy) / s;
-        qx = 0.25 * s;
-        qy = (yx + xy) / s;
-        qz = (zx + xz) / s;
     } else if (yy > zz) {
         const s = 2 * Math.sqrt(1 + yy - xx - zz);
         qw = (zx - xz) / s;
@@ -1198,7 +1192,6 @@ function poseCombo(world: World, eid: number, frame: PointShadowFrame, face: num
 export function destroyPointShadows(world: World): void {
     const shadow = shadows(world);
     syncCameraPool(world, shadow.comboEids, 0, 1);
-    shadow.comboEids.length = 0;
 }
 
 /** Clears cached point-shadow state without destroying cameras; teardown belongs to destroyPointShadows. */
@@ -1351,18 +1344,7 @@ export function updatePointShadows(world: World, main: number, frames: PointShad
         f.depthBias = source.depthBias.get(c.light);
         f.normalBias = source.shadowNormalBias.get(c.light);
         f.spot = world.has(c.light, SpotLight);
-        f.fwd[0] = 0;
-        f.fwd[1] = 0;
-        f.fwd[2] = -1;
-        f.right[0] = 1;
-        f.right[1] = 0;
-        f.right[2] = 0;
-        f.up[0] = 0;
-        f.up[1] = 1;
-        f.up[2] = 0;
-        f.outer = 0;
         f.coneTanHalf = 0;
-        f.coneFov = 0;
     }
 
     const { packRects: rects } = shadow;
