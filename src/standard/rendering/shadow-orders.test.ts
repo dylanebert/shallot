@@ -829,3 +829,28 @@ test("over generated orders of lights, camera, settings and recovery, each draw'
     ])
         expect(reached[path], path).toBeGreaterThan(1);
 });
+
+test("a cascade camera moved along any one axis goes back to its box", async () => {
+    const app = await createApp({ defaults: false, plugins: [RenderTransformHistoryPlugin] });
+    const { world } = app;
+    const { translation } = world.storage(GlobalTransform);
+    const main = world.create();
+    world.add(main, GlobalTransform, { translation: [1, 2, 3] });
+    world.add(main, Camera, { near: 0.1, fov: 60 });
+    const sun = world.create();
+    world.add(sun, GlobalTransform, { rotation: lookAtRotation(0, 0, 0, 0.2, -1, 0.3) });
+    world.add(sun, DirectionalLight, {
+        shadowMapsEnabled: 1,
+        maximumDistance: 20,
+        numCascades: 1,
+    });
+    updateCascades(world, main);
+    const [camera] = cascadeComboEids(world);
+    for (const axis of ["x", "y", "z"] as const) {
+        const at = translation[axis].get(camera!);
+        translation[axis].set(camera!, at + 1);
+        updateCascades(world, main);
+        expect(translation[axis].get(camera!), axis).toBe(at);
+    }
+    app.dispose();
+});
