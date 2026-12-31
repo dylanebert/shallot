@@ -1,5 +1,4 @@
-import { expect, setDefaultTimeout, test } from "bun:test";
-import { TIMEOUT } from "@dylanebert/shallot/testing";
+import { expect, test } from "bun:test";
 import {
     createBoxMesh,
     createGridMesh,
@@ -9,8 +8,6 @@ import {
     createWaveMesh,
     type MeshData,
 } from "./mesh";
-
-setDefaultTimeout(TIMEOUT.node);
 
 function orderedTraversal(mesh: MeshData | null): void {
     expect(mesh).not.toBeNull();

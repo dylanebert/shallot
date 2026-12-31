@@ -1,6 +1,5 @@
-import { expect, setDefaultTimeout, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { TIMEOUT } from "@dylanebert/shallot/testing";
 import { World } from "../../engine";
 import { treeBox, treeSweep } from "./fixtures/tree";
 import {
@@ -19,7 +18,6 @@ import {
 } from "./index";
 import { kernel } from "./kernel/kernel";
 
-setDefaultTimeout(TIMEOUT.node);
 async function subject(run: (world: World) => void): Promise<void> {
     const world = new World();
     await StandardPhysicsPlugin.initialize!(world);

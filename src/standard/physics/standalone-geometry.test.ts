@@ -1,5 +1,4 @@
-import { expect, setDefaultTimeout, test } from "bun:test";
-import { TIMEOUT } from "@dylanebert/shallot/testing";
+import { expect, test } from "bun:test";
 import { World } from "../../engine";
 import {
     cloneAndTransformHull,
@@ -14,8 +13,6 @@ import {
 } from "./index";
 import { hullImage } from "./shapes/hullbytes";
 import gold from "./standalone-geometry.gold.json";
-
-setDefaultTimeout(TIMEOUT.node);
 
 function massWords(m: MassData): number[] {
     const { center: c, inertia: i } = m;

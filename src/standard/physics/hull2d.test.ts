@@ -1,5 +1,4 @@
-import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
-import { TIMEOUT } from "@dylanebert/shallot/testing";
+import { afterAll, beforeAll, expect, test } from "bun:test";
 import { type App, createApp } from "../../engine";
 import { hull2D, type Point2D, simplifyHull2D } from "./hull2d";
 import { kernel } from "./kernel/kernel";
@@ -13,7 +12,6 @@ const points = (rows: Row[]): Point2D[] =>
         separation: Math.fround(separation),
         originalIndex,
     }));
-setDefaultTimeout(TIMEOUT.node);
 let app: App;
 let cases: Case[];
 beforeAll(async () => {

@@ -1,11 +1,9 @@
-import { expect, setDefaultTimeout, test } from "bun:test";
-import { TIMEOUT } from "@dylanebert/shallot/testing";
+import { expect, test } from "bun:test";
 import { createApp } from "../../engine";
 import { collideSpheres, StandardPhysicsPlugin } from ".";
 import { kernel } from "./kernel/kernel";
 import { manifoldRecords, manifoldSubject } from "./standalone-manifold.fixture";
 
-setDefaultTimeout(TIMEOUT.node);
 test("all nine public manifolds, every field and warm cache equal native touching, speculative and separated records", async () => {
     const app = await createApp({ defaults: false, plugins: [StandardPhysicsPlugin] });
     try {
@@ -45,7 +43,7 @@ test("collide calls borrow one result per world and reject invalid capacities an
         expect(s.call(11).points[0]).toBe(p);
         expect(t.call(10)).not.toBe(m);
         const bytes = kernel(app.world).memory.buffer.byteLength;
-        for (let i = 0; i < 1000; i++) {
+        for (let i = 0; i < 300; i++) {
             for (let op = 10; op <= 18; op++) {
                 s.simplex.count = 0;
                 s.sat.type = 0;

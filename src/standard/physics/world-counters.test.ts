@@ -1,4 +1,4 @@
-import { expect, setDefaultTimeout, test } from "bun:test";
+import { expect, test } from "bun:test";
 import {
     Body,
     BodyType,
@@ -8,12 +8,10 @@ import {
     SphericalJoint,
     Transform,
 } from "@dylanebert/shallot";
-import { TIMEOUT } from "@dylanebert/shallot/testing";
 import { getWorldCounters, PhysicsWorldDefinition, StandardPhysicsPlugin } from ".";
 import { counterPile } from "./fixtures/world-counters";
 import { kernel } from "./kernel/kernel";
 
-setDefaultTimeout(TIMEOUT.node);
 test("world counter records and arrays are borrowed independently; reads do not allocate kernel bytes", async () => {
     const a = await counterPile(true);
     const b = await counterPile(false);

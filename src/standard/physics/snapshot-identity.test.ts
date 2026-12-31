@@ -1,5 +1,4 @@
-import { expect, setDefaultTimeout, test } from "bun:test";
-import { TIMEOUT } from "@dylanebert/shallot/testing";
+import { expect, test } from "bun:test";
 import { World } from "../../engine";
 import { restore, snapshot } from "./api/snapshot";
 import { contactIds } from "./collision/contact";
@@ -21,8 +20,6 @@ import { bodySetAwake } from "./world/body";
 import { hashWorldState } from "./world/hash";
 import type { WorldState } from "./world/world";
 import { worldCounters } from "./world/world";
-
-setDefaultTimeout(TIMEOUT.node);
 
 function makeWorld() {
     const owner = new World();

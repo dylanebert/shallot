@@ -1,5 +1,4 @@
-import { expect, setDefaultTimeout, test } from "bun:test";
-import { TIMEOUT } from "@dylanebert/shallot/testing";
+import { expect, test } from "bun:test";
 import { createApp } from "../../engine";
 import {
     getSweepTransform,
@@ -13,7 +12,6 @@ import { publicEdgeOutput } from "./standalone-collision-edge.fixture";
 import failed from "./standalone-collision-failed.json";
 import history from "./standalone-collision-history.json";
 
-setDefaultTimeout(TIMEOUT.node);
 test("public standalone queries equal native hit, miss, touching and deep-overlap records and simplex histories", async () => {
     const app = await createApp({ defaults: false, plugins: [StandardPhysicsPlugin] });
     try {

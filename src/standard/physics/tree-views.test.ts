@@ -1,5 +1,4 @@
-import { expect, setDefaultTimeout, test } from "bun:test";
-import { TIMEOUT } from "@dylanebert/shallot/testing";
+import { expect, test } from "bun:test";
 import { Body, Shape, ShapeKind, SphericalJoint } from "../../core/physics";
 import { Transform } from "../../core/transform";
 import { World } from "../../engine";
@@ -24,8 +23,6 @@ import {
 } from "./testing";
 import { bodyDisable, bodyEnable, bodySetTransform, bodySetType } from "./world/body";
 import type { WorldState } from "./world/world";
-
-setDefaultTimeout(TIMEOUT.node);
 
 // The kernel writes every node of every tree when it is asked for their layout.
 test("ticks, structural changes and queries never copy the broad-phase trees", async () => {

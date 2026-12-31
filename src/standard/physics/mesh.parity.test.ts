@@ -1,4 +1,4 @@
-import { expect, setDefaultTimeout, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { createApp } from "@dylanebert/shallot";
 import type { PhysicsMesh } from "@dylanebert/shallot/physics";
 import {
@@ -6,11 +6,8 @@ import {
     destroyPhysicsMesh,
     StandardPhysicsPlugin,
 } from "@dylanebert/shallot/standard/physics";
-import { TIMEOUT } from "@dylanebert/shallot/testing";
 import gold from "../../../crates/physics/tests/nonconvex_build.gold.json";
 import { drawMeshData } from "./shapes/readgeometry";
-
-setDefaultTimeout(TIMEOUT.node);
 
 const rawMeshes: [string, PhysicsMesh][] = ["raw", "weld", "median", "clockwise"].map((name) => {
     const native = gold.find((entry) => entry.name === name)!;

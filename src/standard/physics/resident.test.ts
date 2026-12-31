@@ -1,5 +1,4 @@
-import { expect, setDefaultTimeout, test } from "bun:test";
-import { TIMEOUT } from "@dylanebert/shallot/testing";
+import { expect, test } from "bun:test";
 import { World } from "../../engine";
 import { restore, snapshot } from "./api/snapshot";
 import { isMoved } from "./collision/broadphase";
@@ -18,8 +17,6 @@ import {
 import { bodySetTransform } from "./world/body";
 import { hashWorldState } from "./world/hash";
 import type { WorldState } from "./world/world";
-
-setDefaultTimeout(TIMEOUT.node);
 
 function scene(filtered: boolean, owner?: World): WorldState {
     const world = createTestWorld({ gravity: { x: 0, y: 0, z: 0 }, enableSleep: false }, owner);

@@ -1,4 +1,4 @@
-import { expect, setDefaultTimeout, test } from "bun:test";
+import { expect, test } from "bun:test";
 import {
     Body,
     BodyType,
@@ -19,10 +19,7 @@ import {
     PhysicsWorldDefinition,
     StandardPhysicsPlugin,
 } from "@dylanebert/shallot/standard/physics";
-import { TIMEOUT } from "@dylanebert/shallot/testing";
 import gold from "./joint-read.gold.json";
-
-setDefaultTimeout(TIMEOUT.node);
 
 async function publicJointSeparations(): Promise<number[]> {
     const result: number[] = [];
