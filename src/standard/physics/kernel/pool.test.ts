@@ -1,54 +1,8 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
+import { actAsPage, FakeWorker, urls } from "./page.fixture";
 import { createPool, maxWorkers } from "./pool";
 
-// A page's Worker and object URLs, recorded, so the browser's half of the pool runs without a page.
-class FakeWorker {
-    static made: FakeWorker[] = [];
-    onmessage: ((event: { data: unknown }) => void) | null = null;
-    onerror: (() => void) | null = null;
-    posted: Record<string, unknown>[] = [];
-    terminated = 0;
-    constructor() {
-        FakeWorker.made.push(this);
-    }
-    postMessage(message: Record<string, unknown>): void {
-        this.posted.push(message);
-        boot(this, message);
-    }
-    terminate(): void {
-        this.terminated++;
-    }
-}
-let boot: (worker: FakeWorker, message: Record<string, unknown>) => void;
-const answer = (worker: FakeWorker, { index, stackTop, tlsBase }: Record<string, unknown>) =>
-    queueMicrotask(() => worker.onmessage!({ data: { index, stackPointer: stackTop, tlsBase } }));
-
-const real = {
-    Worker: globalThis.Worker,
-    create: URL.createObjectURL,
-    revoke: URL.revokeObjectURL,
-};
-const versions = Object.getOwnPropertyDescriptor(process, "versions")!;
-let urls: Map<string, boolean>;
-beforeEach(() => {
-    FakeWorker.made = [];
-    urls = new Map();
-    boot = answer;
-    globalThis.Worker = FakeWorker as never;
-    URL.createObjectURL = () => {
-        const url = `blob:${urls.size}`;
-        urls.set(url, true);
-        return url;
-    };
-    URL.revokeObjectURL = (url) => void urls.set(url, false);
-    Object.defineProperty(process, "versions", { configurable: true, value: {} });
-});
-afterEach(() => {
-    globalThis.Worker = real.Worker;
-    URL.createObjectURL = real.create;
-    URL.revokeObjectURL = real.revoke;
-    Object.defineProperty(process, "versions", versions);
-});
+actAsPage();
 
 const SLICE = 1 << 18;
 const stackSize = 1 << 22;
@@ -96,7 +50,7 @@ test("a page's workers each boot on their own stack slice, and their script's UR
 
 test("a worker that fails to boot stops the others and releases every URL", async () => {
     const { calls, create } = subject();
-    boot = (worker, message) =>
+    FakeWorker.boot = (worker, message) =>
         message.index === 1 ? queueMicrotask(() => worker.onerror!()) : undefined;
     expect(await create().catch((error: Error) => error)).toEqual(
         new Error("worker 1 failed to boot"),

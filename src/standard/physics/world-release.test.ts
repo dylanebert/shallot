@@ -27,5 +27,9 @@ test("nothing keeps a disposed World, its solver world or its kernel memory", as
         await Bun.sleep(0);
         Bun.gc(true);
     }
-    expect(Object.entries(refs).filter(([, ref]) => ref.deref()).map(([name]) => name)).toEqual([]);
+    expect(
+        Object.entries(refs)
+            .filter(([, ref]) => ref.deref())
+            .map(([name]) => name),
+    ).toEqual([]);
 });
