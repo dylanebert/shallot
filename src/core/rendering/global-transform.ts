@@ -99,17 +99,13 @@ export interface GlobalTransformRuntime {
     generation: number;
     params?: GPUBuffer;
     historyNeedsPromotion: boolean;
-    historyPromotionOnSubmit: boolean;
-    historyDiscontinuitiesOnSubmit: Uint32Array;
     historyDiscarded: boolean;
     fixedTickRevision: number;
-    commitOnSubmit: () => void;
 }
 /** @internal Sparse CPU samples and GlobalTransform's GPU history, with pending promotion and discontinuities. */
 export const GlobalTransformHistory: Resource<GlobalTransformRuntime> = {
     create(world) {
-        let runtime: GlobalTransformRuntime;
-        runtime = {
+        const runtime: GlobalTransformRuntime = {
             enabled: false,
             tickCount: 0,
             stages: new Array(2),
@@ -122,19 +118,8 @@ export const GlobalTransformHistory: Resource<GlobalTransformRuntime> = {
             ranges: new Uint32Array(4),
             generation: -1,
             historyNeedsPromotion: false,
-            historyPromotionOnSubmit: false,
-            historyDiscontinuitiesOnSubmit: new Uint32Array(1),
             historyDiscarded: false,
             fixedTickRevision: world.time.fixedTickRevision,
-            commitOnSubmit: () => {
-                if (!runtime.enabled) return;
-                runtime.tickCount = 0;
-                runtime.cpuPrepared = false;
-                runtime.ranges.fill(0);
-                runtime.historyNeedsPromotion = runtime.historyPromotionOnSubmit;
-                runtime.historyDiscontinuitiesOnSubmit.fill(0);
-                runtime.historyDiscarded = false;
-            },
         };
         const enroll = (eid: number) => syncCpuHistory(world, runtime, eid);
         world.observeMembership(GlobalTransform, (eid, present) => {
@@ -241,7 +226,6 @@ export const GlobalTransformHistoryStartSystem: System = {
         runtime.ranges[2] = runtime.ranges[3] = 0;
         if (runtime.historyDiscarded) runtime.historyNeedsPromotion = true;
         runtime.historyDiscarded = false;
-        runtime.historyDiscontinuitiesOnSubmit.fill(0);
     },
 };
 /** Captures completed derived placement after every ordinary fixed writer. */
@@ -292,8 +276,6 @@ export function recoverGlobalTransformHistory(world: World) {
             runtime.tickCount = 0;
             runtime.ranges.fill(0);
             runtime.historyNeedsPromotion = false;
-            runtime.historyPromotionOnSubmit = false;
-            runtime.historyDiscontinuitiesOnSubmit.fill(0);
             runtime.historyDiscarded = true;
         },
     };
@@ -425,23 +407,6 @@ export function composeRenderGlobalTransform(
         out,
     );
 }
-function stageHistoryDiscontinuities(world: World, runtime: GlobalTransformRuntime): Uint32Array {
-    const marks = world.resource(TransformRuntime).discontinuities;
-    if (runtime.historyDiscontinuitiesOnSubmit.length < marks.length) {
-        const next = new Uint32Array(
-            Math.max(marks.length, runtime.historyDiscontinuitiesOnSubmit.length * 2),
-        );
-        next.set(runtime.historyDiscontinuitiesOnSubmit);
-        runtime.historyDiscontinuitiesOnSubmit = next;
-    }
-    const pending = runtime.historyDiscontinuitiesOnSubmit;
-    for (let i = 0; i < pending.length; i++) {
-        const combined = pending[i]! | (marks[i] ?? 0);
-        pending[i] = combined;
-        if (i < marks.length) marks[i] = 0;
-    }
-    return pending;
-}
 function markFrameWrites(world: World, runtime: GlobalTransformRuntime): void {
     const current = runtime.current!;
     const { global } = world.resource(TransformRuntime);
@@ -511,53 +476,43 @@ function captureCurrent(world: World, phase: number): void {
         runtime.ranges[phase * 2 + 1] = size;
     }
 }
-function copyPhase(
+function copyRows(
     world: World,
     encoder: GPUCommandEncoder | undefined,
+    source: GPUBuffer,
+    sourceOffset: number,
+    destination: GPUBuffer,
+    destinationOffset: number,
+    size: number,
+): void {
+    if (encoder)
+        encoder.copyBufferToBuffer(source, sourceOffset, destination, destinationOffset, size);
+    else world.copyGpuBuffer(source, sourceOffset, destination, destinationOffset, size);
+}
+function promoteCurrent(
+    world: World,
+    runtime: GlobalTransformRuntime,
+    encoder: GPUCommandEncoder | undefined,
+): void {
+    const current = runtime.current!.buffer;
+    copyRows(world, encoder, current, 0, runtime.previous!.buffer, 0, current.size);
+}
+function copyPhase(
+    world: World,
+    runtime: GlobalTransformRuntime,
+    encoder: GPUCommandEncoder | undefined,
     phase: number,
-    discontinuities?: Uint32Array,
 ): boolean {
-    const runtime = world.resource(GlobalTransformHistory);
     const offset = runtime.ranges[phase * 2],
         size = runtime.ranges[phase * 2 + 1];
-    if (size && !runtime.stages[phase])
+    if (!size) return false;
+    const stage = runtime.stages[phase];
+    if (!stage)
         throw new Error(
             `GlobalTransform history phase ${phase} has ${size} bytes but no staging buffer`,
         );
-    if (size)
-        (encoder ?? world.frameEncoder()!).copyBufferToBuffer(
-            runtime.stages[phase]!,
-            0,
-            runtime.current!.buffer,
-            offset,
-            size,
-        );
-    if (phase !== 1) return size > 0;
-    if (runtime.historyDiscarded) {
-        (encoder ?? world.frameEncoder()!).copyBufferToBuffer(
-            runtime.current!.buffer,
-            0,
-            runtime.previous!.buffer,
-            0,
-            runtime.current!.buffer.size,
-        );
-        return size > 0;
-    }
-    const current = runtime.current!,
-        marks = discontinuities ?? world.resource(TransformRuntime).discontinuities;
-    for (let word = 0; word < marks.length; word++)
-        for (let bits = marks[word]; bits !== 0; bits &= bits - 1) {
-            const row = current.rowIndex((word << 5) | (31 - Math.clz32(bits & -bits)));
-            if (row >= 0)
-                (encoder ?? world.frameEncoder()!).copyBufferToBuffer(
-                    current.buffer,
-                    row * current.rowBytes,
-                    runtime.previous!.buffer,
-                    row * current.rowBytes,
-                    current.rowBytes,
-                );
-        }
-    return size > 0;
+    copyRows(world, encoder, stage, 0, runtime.current!.buffer, offset, size);
+    return true;
 }
 function discardJumpedHistory(world: World, runtime: GlobalTransformRuntime): void {
     if (runtime.fixedTickRevision === world.time.fixedTickRevision) return;
@@ -571,13 +526,12 @@ function prepareCpuFrame(world: World, runtime: GlobalTransformRuntime): void {
     if (runtime.cpuPrepared) return;
     runtime.cpuPrepared = true;
     const marks = world.resource(TransformRuntime).discontinuities;
-    const pending = runtime.historyDiscontinuitiesOnSubmit;
     for (let i = 0; i < runtime.cpuReaders.length; i++) {
         const history = runtime.cpuReaders[i]!,
             eid = history.eid;
         const bit = 1 << (eid & 31),
             word = eid >>> 5;
-        if (((marks[word] | pending[word]) & bit) !== 0) history.previous.set(history.current);
+        if ((marks[word]! & bit) !== 0) history.previous.set(history.current);
     }
 }
 function captureCpuHistory(world: World, runtime: GlobalTransformRuntime, start: boolean): void {
@@ -624,41 +578,35 @@ export const RenderTransformHistoryPlugin: Plugin = {
         };
     },
 };
-/** @internal Records pending history work through the World's draw encoder. */
+/** @internal Records pending history work through `encoder`, or as the World's engine copies: the samples
+ * belong to ticks, so a dropped draw keeps them. */
 export function prepareGlobalTransformFrame(world: World, encoder?: GPUCommandEncoder): void {
     const runtime = world.resource(GlobalTransformHistory);
     if (!runtime.enabled) return;
     prepareCpuFrame(world, runtime);
-    let historyNeedsPromotion = runtime.historyNeedsPromotion;
-    const discontinuities =
-        encoder === undefined
-            ? stageHistoryDiscontinuities(world, runtime)
-            : world.resource(TransformRuntime).discontinuities;
     if (runtime.tickCount) {
-        const phase0Copied = copyPhase(world, encoder, 0);
-        if (historyNeedsPromotion || phase0Copied) {
-            (encoder ?? world.frameEncoder()!).copyBufferToBuffer(
-                runtime.current!.buffer,
-                0,
-                runtime.previous!.buffer,
-                0,
-                runtime.current!.buffer.size,
-            );
-            historyNeedsPromotion = false;
-        }
+        const started = copyPhase(world, runtime, encoder, 0);
+        if (runtime.historyNeedsPromotion || started) promoteCurrent(world, runtime, encoder);
+        runtime.historyNeedsPromotion = false;
     }
-    if (copyPhase(world, encoder, 1, discontinuities)) historyNeedsPromotion = true;
-    runtime.historyPromotionOnSubmit = historyNeedsPromotion;
-    if (encoder === undefined) {
-        world.onFrameSubmit(runtime.commitOnSubmit);
-    } else {
-        runtime.tickCount = 0;
-        runtime.cpuPrepared = false;
-        runtime.ranges.fill(0);
-        runtime.historyNeedsPromotion = runtime.historyPromotionOnSubmit;
-        runtime.historyDiscarded = false;
-        world.resource(TransformRuntime).discontinuities.fill(0);
-    }
+    if (copyPhase(world, runtime, encoder, 1)) runtime.historyNeedsPromotion = true;
+    const current = runtime.current!,
+        marks = world.resource(TransformRuntime).discontinuities;
+    if (runtime.historyDiscarded) promoteCurrent(world, runtime, encoder);
+    else
+        for (let word = 0; word < marks.length; word++)
+            for (let bits = marks[word]; bits !== 0; bits &= bits - 1) {
+                const row = current.rowIndex((word << 5) | (31 - Math.clz32(bits & -bits)));
+                if (row < 0) continue;
+                const at = row * current.rowBytes;
+                const { buffer } = runtime.previous!;
+                copyRows(world, encoder, current.buffer, at, buffer, at, current.rowBytes);
+            }
+    runtime.tickCount = 0;
+    runtime.cpuPrepared = false;
+    runtime.ranges.fill(0);
+    runtime.historyDiscarded = false;
+    marks.fill(0);
     uploadVisualCorrections(world, runtime.render!);
     if (!runtime.current!.count) return;
     const generation =

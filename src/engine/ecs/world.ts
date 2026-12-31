@@ -379,13 +379,21 @@ export class World {
         this._retiredResources.length = 0;
     }
 
-    private recordFrameCopy(
+    /** @internal Record an engine copy in this draw. A dropped draw keeps it, in order with the others. */
+    copyGpuBuffer(
         source: GPUBuffer,
         sourceOffset: number,
         destination: GPUBuffer,
         destinationOffset: number,
         size: number,
     ): void {
+        this.frameEncoder()!.copyBufferToBuffer(
+            source,
+            sourceOffset,
+            destination,
+            destinationOffset,
+            size,
+        );
         let copy = this._frameCopies[this._frameCopyCount];
         if (copy) {
             copy.source = source;
@@ -416,8 +424,7 @@ export class World {
      * Old buffers retire after the copy submission. */
     growGpuBuffer(previous: GPUBuffer, buffer: GPUBuffer): void {
         if (this._inDrawGroup) {
-            this.frameEncoder()!.copyBufferToBuffer(previous, 0, buffer, 0, previous.size);
-            this.recordFrameCopy(previous, 0, buffer, 0, previous.size);
+            this.copyGpuBuffer(previous, 0, buffer, 0, previous.size);
             this._retiredResources.push(previous);
         } else {
             const encoder = this.gpu.device.createCommandEncoder();
@@ -445,7 +452,6 @@ export class World {
             throw new Error(
                 `GPU table frame uploads exceed the ${limit}-byte frame budget: ${this._frameUploadBytes} bytes recorded, ${size} more requested`,
             );
-        const encoder = this.frameEncoder()!;
         const chunk = this.uploadChunk(size);
         this._frameUploadBytes += size;
         const sourceOffset = chunk.offset;
@@ -458,8 +464,7 @@ export class World {
             offset,
             size,
         );
-        encoder.copyBufferToBuffer(chunk.buffer, sourceOffset, buffer, offset, size);
-        this.recordFrameCopy(chunk.buffer, sourceOffset, buffer, offset, size);
+        this.copyGpuBuffer(chunk.buffer, sourceOffset, buffer, offset, size);
     }
 
     // Append until submission completion makes an entire chunk reusable.
