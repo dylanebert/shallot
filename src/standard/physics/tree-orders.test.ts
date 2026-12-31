@@ -322,6 +322,20 @@ test("each refused tree argument names what is wrong and leaves the tree usable"
         expect(() => loadPhysicsTree(world, image.slice(0, 63))).toThrow(
             new Error("invalid physics tree image or scale"),
         );
+        const longer = new Uint8Array(image.length + 80);
+        longer.set(image);
+        const magic = image.slice();
+        magic[0]! ^= 1;
+        const word = (offset: number, value: number) => {
+            const bad = image.slice();
+            new DataView(bad.buffer).setUint32(offset, value, true);
+            return bad;
+        };
+        // Its capacities say 32 nodes and 16 proxies.
+        for (const bad of [longer, image.slice(0, -80), magic, word(12, 1), word(44, 0)])
+            expect(() => loadPhysicsTree(world, bad)).toThrow(
+                new Error("invalid physics tree image"),
+            );
         expect(createPhysicsTreeProxy(world, tree, box)).toBe(0);
         let hits = 0;
         queryPhysicsTree(world, tree, box, () => ++hits > 0);

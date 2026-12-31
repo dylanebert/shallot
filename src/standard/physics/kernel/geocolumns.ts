@@ -207,8 +207,7 @@ function compoundImage(c: CompoundData): Uint8Array {
     let length = 96;
     const push = (bytes: Uint8Array): number => {
         const offset = align8(length);
-        if (offset > length) chunks.push(new Uint8Array(offset - length));
-        chunks.push(bytes);
+        chunks.push(new Uint8Array(offset - length), bytes);
         length = offset + bytes.length;
         return offset;
     };

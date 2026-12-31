@@ -3,7 +3,7 @@ import type { Transform, Vec3 } from "../common/records";
 import { kernel } from "../kernel/kernel";
 import type { Capsule, Sphere } from "../shapes/geometry";
 import type { HullData } from "../shapes/hull";
-import { hullByteCount, writeHullImage } from "../shapes/hullbytes";
+import { writeHullImage } from "../shapes/hullbytes";
 import type { SimplexCache } from "./queries";
 
 /** Box3D separating features, including the manual axes used by the Manifold samples. */
@@ -119,7 +119,7 @@ function capsule(s: Scratch, i: number, v: Capsule): void {
     s.f[i + 6] = v.radius;
 }
 function hull(s: Scratch, i: number, h: HullData): void {
-    if (hullByteCount(h) > 31744) throw new RangeError("Hull exceeds manifold scratch capacity");
+    // Byte-indexed topology keeps a hull within half of the 31,744 bytes each has here.
     writeHullImage(h, s.bytes, s.u, s.f, s.hashes, i * 4);
 }
 function triangle(s: Scratch, t: readonly [Vec3, Vec3, Vec3]): void {

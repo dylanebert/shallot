@@ -63,22 +63,26 @@ test("each standalone collide call reads its whole input and nothing an earlier 
             read(collideCapsules(world, a, b, at)),
         [capsuleA, capsuleB, pose],
     );
-    const hull = makeBoxHull(1, 1.1, 1.2);
+    const boxOf = (half: Vec3) => makeBoxHull(half.x, half.y, half.z);
     const above: Transform = { p: v(0.1, 1.6, 0.2), q: turn };
     expectEveryArgument(
-        (b: typeof sphereB, at: Transform) =>
-            read(collideHullAndSphere(world, hull, b, at, empty())),
-        [sphereB, above],
+        (a: Vec3, b: typeof sphereB, at: Transform) =>
+            read(collideHullAndSphere(world, boxOf(a), b, at, empty())),
+        [v(1, 1.1, 1.2), sphereB, above],
     );
     expectEveryArgument(
-        (b: typeof capsuleB, at: Transform) =>
-            read(collideHullAndCapsule(world, hull, b, at, empty())),
-        [capsuleB, above],
+        (a: Vec3, b: typeof capsuleB, at: Transform) =>
+            read(collideHullAndCapsule(world, boxOf(a), b, at, empty())),
+        [v(1, 1.1, 1.2), capsuleB, above],
+        // The capsule touches the top face alone, well inside its edges.
+        { unread: ["0.x", "0.z"] },
     );
     expectEveryArgument(
-        (half: Vec3, at: Transform) =>
-            read(collideHulls(world, hull, makeBoxHull(half.x, half.y, half.z), at, noFeature())),
-        [v(0.5, 0.6, 0.7), above],
+        (a: Vec3, b: Vec3, at: Transform) =>
+            read(collideHulls(world, boxOf(a), boxOf(b), at, noFeature())),
+        [v(1, 1.1, 1.2), v(0.5, 0.6, 0.7), above],
+        // B rests on the top face alone, well inside its edges.
+        { unread: ["0.x", "0.z"] },
     );
     type Corners = [Vec3, Vec3, Vec3];
     const corners: Corners = [v(-2, -0.4, -2.1), v(-2.2, -0.5, 2), v(2.3, -0.3, 0.1)];
@@ -92,15 +96,7 @@ test("each standalone collide call reads its whole input and nothing an earlier 
     );
     expectEveryArgument(
         (t: Corners, flags: number, half: Vec3) =>
-            read(
-                collideTriangleAndHull(
-                    world,
-                    t,
-                    flags,
-                    makeBoxHull(half.x, half.y, half.z),
-                    noFeature(),
-                ),
-            ),
+            read(collideTriangleAndHull(world, t, flags, boxOf(half), noFeature())),
         [corners, 0, v(0.5, 0.6, 0.7)],
         {
             other: [

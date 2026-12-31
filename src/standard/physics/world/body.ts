@@ -113,7 +113,6 @@ export function bodyIsAwake(world: WorldState, body: number): boolean {
 }
 
 export function makeBodyId(world: WorldState, bodyId: number): EntityId {
-    if (bodyId === NULL_INDEX) return { index1: 0, world0: 0, generation: 0 };
     return {
         index1: bodyId + 1,
         world0: world.worldId,
@@ -321,23 +320,16 @@ export function bodySetProperty(
     value: number,
 ): void {
     if (world.locked) return;
-    world.locked = true;
     kernel(world.ecsState).bodySetProperty(world.worldId, body, property, f32(value));
     world.bodyStore.refreshViews();
-    world.locked = false;
 }
 export function bodySetType(world: WorldState, body: number, type: BodyType): void {
-    world.locked = true;
     kernel(world.ecsState).bodySetType(world.worldId, body, type);
-    world.locked = false;
 }
 export function bodySetAwake(world: WorldState, body: number, awake: boolean): void {
-    world.locked = true;
     kernel(world.ecsState).bodySetAwake(world.worldId, body, awake);
-    world.locked = false;
 }
 export function createBody(world: WorldState, def: BodyDef): number {
-    world.locked = true;
     const flags =
         Number(def.motionLocks.linearX) |
         (Number(def.motionLocks.linearY) << 1) |
@@ -384,11 +376,9 @@ export function createBody(world: WorldState, def: BodyDef): number {
         def.safetyFactor,
     );
     world.bodyUserData[bodyId] = def.userData;
-    world.locked = false;
     return bodyId;
 }
 export function destroyBody(world: WorldState, body: number): void {
-    world.locked = true;
     let key = bodyField(world, body, BodyField.headJointKey);
     while (key !== NULL_INDEX) {
         const joint = key >> 1;
@@ -404,7 +394,6 @@ export function destroyBody(world: WorldState, body: number): void {
     kernel(world.ecsState).bodyDestroyWorld(world.worldId, body);
     releaseGeometryIdentities(world);
     world.bodyUserData[body] = undefined;
-    world.locked = false;
 }
 export function releaseGeometryIdentities(world: WorldState): void {
     world.geometryIdentityValues.forEach(releaseGeometryIdentity, world);
@@ -420,15 +409,11 @@ function releaseGeometryIdentity(this: WorldState, _value: unknown, identity: nu
 }
 export function bodyDisable(world: WorldState, body: number): void {
     if (world.locked) return;
-    world.locked = true;
     kernel(world.ecsState).bodyDisable(world.worldId, body);
-    world.locked = false;
 }
 export function bodyEnable(world: WorldState, body: number): void {
     if (world.locked) return;
-    world.locked = true;
     kernel(world.ecsState).bodyEnable(world.worldId, body);
-    world.locked = false;
 }
 export function updateBodyMassData(world: WorldState, body: number): void {
     kernel(world.ecsState).bodyUpdateMass(world.worldId, body);

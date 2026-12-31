@@ -32,7 +32,6 @@ const builds: Resource<Map<PhysicsMeshData, number>> = {
         const k = kernel(world);
         world.onDispose(() => {
             for (const pointer of live.values()) k.nonconvexDestroy(pointer);
-            live.clear();
         });
         return live;
     },
@@ -59,7 +58,7 @@ export function createPhysicsMesh(world: World, definition: PhysicsMesh): Physic
             visit(index + node.childOffset, level + 1);
         }
     };
-    if (mesh.nodes.length) visit(0, 0);
+    visit(0, 0);
     const report: PhysicsMeshData = {
         triangleCount: mesh.triangles.length,
         vertexCount: mesh.vertices.length,

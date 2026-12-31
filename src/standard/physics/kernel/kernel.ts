@@ -941,7 +941,6 @@ function assertEntry(state: KernelState): void {
 }
 
 export function assertQueryWorld(world: World | undefined, worldId: number): void {
-    assertKernelEntry(world);
     const state = kernelState(world);
     if (state.callbackDepth !== 0 && state.queryWorld !== worldId)
         throw new Error("physics: one kernel cannot interleave two worlds' queries");
@@ -992,18 +991,16 @@ function collisionImport(runtime: KernelState) {
         const previous = runtime.queryWorld;
         ++runtime.callbackDepth;
         try {
-            const world = runtime.collisionWorld;
-            if (world === null) throw new Error("physics: collision callback is not installed");
+            const world = runtime.collisionWorld!;
             runtime.queryWorld = world.worldId;
             const shapeA = makeShapeId(world, a);
             const shapeB = makeShapeId(world, b);
             if (kind === 0) {
                 runtime.stepCallback = true;
-                const owner = world.ecsState;
-                if (world.worldCustomFilterCallback && owner)
+                if (world.worldCustomFilterCallback)
                     return Number(
                         world.worldCustomFilterCallback(
-                            owner,
+                            world.ecsState!,
                             ecsShapeReference(world, shapeA),
                             ecsShapeReference(world, shapeB),
                         ),
@@ -1016,11 +1013,10 @@ function collisionImport(runtime: KernelState) {
             runtime.stepCallback = true;
             const point = { x: values[o], y: values[o + 1], z: values[o + 2] };
             const normal = { x: values[o + 3], y: values[o + 4], z: values[o + 5] };
-            const owner = world.ecsState;
-            if (world.worldPreSolveCallback && owner)
+            if (world.worldPreSolveCallback)
                 return Number(
                     world.worldPreSolveCallback(
-                        owner,
+                        world.ecsState!,
                         ecsShapeReference(world, shapeA),
                         ecsShapeReference(world, shapeB),
                         point,
@@ -1054,8 +1050,7 @@ function materialImport(runtime: KernelState) {
         const previous = runtime.queryWorld;
         ++runtime.callbackDepth;
         try {
-            const world = runtime.materialWorld;
-            if (world === null) throw new Error("physics: material callback is not installed");
+            const world = runtime.materialWorld!;
             runtime.queryWorld = world.worldId;
             const idA = world.shapeStore.userMaterialIdAt(shapeA, indexA);
             const idB = world.shapeStore.userMaterialIdAt(shapeB, indexB);
@@ -1064,22 +1059,15 @@ function materialImport(runtime: KernelState) {
             if (values.buffer !== memory) values = new Float32Array(memory);
             const o = pointer >>> 2;
             runtime.stepCallback = true;
-            const owner = world.ecsState;
-            if (kind === 0) {
-                values[o + 2] =
-                    owner && world.worldFrictionCallback
-                        ? world.worldFrictionCallback(owner, values[o], idA, values[o + 1], idB)
-                        : world.frictionCallback
-                          ? world.frictionCallback(values[o], idA, values[o + 1], idB)
-                          : k.materialMixDefault(0, values[o], values[o + 1]);
-            } else {
-                values[o + 2] =
-                    owner && world.worldRestitutionCallback
-                        ? world.worldRestitutionCallback(owner, values[o], idA, values[o + 1], idB)
-                        : world.restitutionCallback
-                          ? world.restitutionCallback(values[o], idA, values[o + 1], idB)
-                          : k.materialMixDefault(1, values[o], values[o + 1]);
-            }
+            const friction = kind === 0;
+            const ecs = friction ? world.worldFrictionCallback : world.worldRestitutionCallback;
+            const plain = friction ? world.frictionCallback : world.restitutionCallback;
+            // Only an ECS World's definition sets the first.
+            values[o + 2] = ecs
+                ? ecs(world.ecsState!, values[o], idA, values[o + 1], idB)
+                : plain
+                  ? plain(values[o], idA, values[o + 1], idB)
+                  : k.materialMixDefault(kind, values[o], values[o + 1]);
         } catch (error) {
             runtime.queryFailed = true;
             runtime.queryError = error;
@@ -1099,9 +1087,7 @@ function queryImport(runtime: KernelState): QueryCallback {
         }
         ++runtime.callbackDepth;
         try {
-            if (runtime.queryCallback === null)
-                throw new Error("physics: query callback is not installed");
-            const value = runtime.queryCallback(kind, shape, data, count);
+            const value = runtime.queryCallback!(kind, shape, data, count);
             if (kind !== 1) return value;
             if (runtime.queryReturnWritten) {
                 runtime.queryReturnWritten = false;
@@ -1198,7 +1184,7 @@ async function single(runtime: KernelState): Promise<void> {
     });
     const instance = result.instance.exports as unknown as Kernel;
     instance.installPanicHook?.();
-    runtime.instance ??= instance;
+    runtime.instance = instance;
 }
 
 async function multi(runtime: KernelState, want: number): Promise<void> {
@@ -1222,9 +1208,6 @@ async function multi(runtime: KernelState, want: number): Promise<void> {
         // biome-ignore lint/style/useNamingConvention: LLD's global, exported under its own name.
         __stack_pointer: WebAssembly.Global;
     };
-    // A lazy `kernel(world)` can have run during those awaits; it wins rather than swapping memory out from
-    // under views already held by this world's solver.
-    if (runtime.instance) return;
     exports.installPanicHook?.();
 
     const count = Math.min(want, 1 + maxWorkers(SHARED_STACK_SIZE)) - 1;
@@ -1271,11 +1254,6 @@ async function boot(runtime: KernelState, threads: number | undefined): Promise<
             console.log(
                 `physics: running single-threaded. The host blocked the worker pool: ${e instanceof Error ? e.message : String(e)}`,
             );
-            await runtime.pool?.terminate();
-            runtime.pool = null;
-            runtime.sharedMemory = null;
-            runtime.instance = null;
-            runtime.resolved = 1;
         }
     }
     await single(runtime);

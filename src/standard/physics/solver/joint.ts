@@ -177,9 +177,7 @@ export function setJointCollideConnected(
 }
 /** Wake both bodies attached to a joint (b3Joint_WakeBodies). */
 export function wakeJointBodies(world: WorldState, joint: Joint): void {
-    world.locked = true;
     kernel(world.ecsState).jointWakeBodies(world.worldId, joint);
-    world.locked = false;
 }
 /** The linear separation error at the joint anchors (b3Joint_GetLinearSeparation). */
 export function getJointLinearSeparation(world: WorldState, joint: Joint): number {

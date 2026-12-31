@@ -823,3 +823,29 @@ test("a compound mesh child keeps a scale below B3_MIN_SCALE, as b3CreateCompoun
         });
     }
 });
+
+test("materials that differ in any one field keep a slot each", () => {
+    const same = defaultSurfaceMaterial();
+    const [x, y, z] = same.tangentVelocity;
+    const materials: SurfaceMaterial[] = [
+        same,
+        { ...same, friction: 0.9 },
+        { ...same, restitution: 0.9 },
+        { ...same, rollingResistance: 0.9 },
+        { ...same, tangentVelocity: [x + 1, y, z] },
+        { ...same, tangentVelocity: [x, y + 1, z] },
+        { ...same, tangentVelocity: [x, y, z + 1] },
+        { ...same, userMaterialId: 9n },
+        { ...same, customColor: 9 },
+    ];
+    const compound = createCompound({
+        spheres: [...materials, ...materials].map((material) => ({
+            sphere: { center: v(0, 0, 0), radius: 1 },
+            material,
+        })),
+    })!;
+    expect(compound.materials).toEqual(materials);
+    expect(compound.spheres.map(({ materialIndex }) => materialIndex)).toEqual(
+        [...materials, ...materials].map((_, i) => i % materials.length),
+    );
+});

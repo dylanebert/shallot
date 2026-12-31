@@ -135,7 +135,7 @@ export function removeHullFromDatabase(world: WorldState, data: HullData | numbe
 // --- world registry --------------------------------------------------------------------------
 
 /** The live worlds, and each slot's generation: a destroyed world is not retained by its slot. */
-const worlds: (WorldState | undefined)[] = [];
+const worlds: (WorldState | undefined)[] = Array(MAX_WORLDS).fill(undefined);
 const generations: number[] = Array(MAX_WORLDS).fill(0);
 function makeWorldState(
     world: import("../../../engine").World | undefined,
@@ -209,13 +209,7 @@ export function createWorld(
     def: WorldDef,
 ): WorldId {
     const owner = kernel(world);
-    let worldId = -1;
-    for (let i = 0; i < MAX_WORLDS; ++i) {
-        if (worlds[i] === undefined) {
-            worldId = i;
-            break;
-        }
-    }
+    const worldId = worlds.indexOf(undefined);
     if (worldId === -1) {
         throw new Error(`physics: B3_MAX_WORLDS of ${MAX_WORLDS} exceeded`);
     }
@@ -233,15 +227,8 @@ export function createWorld(
 
 /** @returns the live world state for an id, or undefined if the id is stale. */
 export function getWorld(id: WorldId): WorldState | undefined {
-    const i = id.index1 - 1;
-    if (i < 0 || i >= MAX_WORLDS) {
-        return undefined;
-    }
-    const w = worlds[i];
-    if (w === undefined || w.generation !== id.generation) {
-        return undefined;
-    }
-    return w;
+    const world = worlds[id.index1 - 1];
+    return world?.generation === id.generation ? world : undefined;
 }
 
 export function worldStateIsValid(state: WorldState): boolean {

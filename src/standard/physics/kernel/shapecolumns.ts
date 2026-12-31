@@ -158,7 +158,6 @@ export class ShapeStore extends KernelViews {
 
     /** Copy one live inline or owned material into caller-owned scratch. */
     readMaterialAt(shape: Shape, index: number, out: SurfaceMaterial): SurfaceMaterial {
-        this.ensureViews();
         const k = kernel(this.ecsState);
         const count = k.shapeMaterialCount(this._worldId, shape) >>> 0;
         if (count === 0) throw new Error(`physics: no material on shape ${shape}`);
@@ -206,13 +205,11 @@ export function shapeMaterialCount(world: WorldState, shape: Shape): number {
 
 /** Copy the kernel-owned tight bounds into caller-owned scratch. */
 export function readShapeAabb(world: WorldState, shapeId: number, out: AABB): AABB {
-    world.shapeStore.ensureViews();
     return readBounds(world.shapeStore.shapeF, shapeId * SHAPE_STRIDE + 10, out);
 }
 
 /** Copy the kernel-owned fat bounds into caller-owned scratch. */
 export function readFatAabb(world: WorldState, shapeId: number, out: AABB): AABB {
-    world.shapeStore.ensureViews();
     return readBounds(world.shapeStore.fatF, shapeId * FAT_STRIDE, out);
 }
 

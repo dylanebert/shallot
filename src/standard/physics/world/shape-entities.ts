@@ -103,7 +103,7 @@ export function shapeEntityAt(
 
 /** Drops retired bindings once their step's events are read. */
 export function pruneShapeEntities(entities: ShapeEntities): void {
-    if (entities.retired.size !== 0) entities.retired.clear();
+    entities.retired.clear();
 }
 
 export function clearShapeEntities(entities: ShapeEntities): void {

@@ -6,6 +6,7 @@ import {
     artifact,
     COOP_COEP_HINT,
     init,
+    KernelAllocationError,
     kernel,
     kernelState,
     shutdown,
@@ -116,6 +117,8 @@ test("a worker's fault poisons its kernel and stops the pool", async () => {
     await init(world, { threads: 2 });
     const state = kernelState(world);
     const k = kernel(world);
+    const solver = createTestWorld({}, world);
+    expect(solver.bodyStore.stateF).toBeInstanceOf(Float32Array);
     // The fake workers run nothing, so the step is the caller's alone.
     state.instance = Object.create(k, { stepAdvance: { value: () => 0 } });
     expect(advanceStep(world)).toBe(0);
@@ -123,9 +126,23 @@ test("a worker's fault poisons its kernel and stops the pool", async () => {
     expect(() => advanceStep(world)).toThrow(new Error("a physics worker faulted"));
     expect(FakeWorker.made.map(({ terminated }) => terminated)).toEqual([1]);
     expect(workers(world)).toBeNull();
-    expect(() => kernel(world)).toThrow(
-        new Error(
-            "physics kernel is dead: a worker trapped mid-step, so the shared columns hold a partial one",
+    const dead = new Error(
+        "physics kernel is dead: a worker trapped mid-step, so the shared columns hold a partial one",
+    );
+    expect(() => kernel(world)).toThrow(dead);
+    // Nor do views taken before the fault show the partial step.
+    expect(() => solver.bodyStore.stateF).toThrow(dead);
+});
+
+test("a kernel out of memory names its ceiling and the field that raises it", async () => {
+    const world = fresh();
+    const maximumMemory = 16 * 1024 * 1024;
+    isolated(true);
+    await init(world, { threads: 1, maximumMemory });
+    expect(artifact(world)).toBe("shared");
+    expect(() => kernel(world).hullBuildInputPtr(maximumMemory)).toThrow(
+        new KernelAllocationError(
+            `physics: shared kernel allocation failed at the ${maximumMemory} byte ceiling; increase PhysicsWorldDefinition.maximumMemory (up to 4294967296 bytes).`,
         ),
     );
 });

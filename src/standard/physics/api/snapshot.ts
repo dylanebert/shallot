@@ -100,13 +100,7 @@ export function snapshotBindings(snapshot: PhysicsSnapshot): unknown {
 /** Restore into a live compatible World, preserving its identity and every sibling's state.
  * Refuses a stepping world or a sibling restore during a callback on the same kernel. */
 export function restore(state: WorldState, snapshot: PhysicsSnapshot): void {
-    if (
-        snapshot === null ||
-        typeof snapshot !== "object" ||
-        !(snapshot.bytes instanceof Uint8Array) ||
-        snapshot.state === null ||
-        typeof snapshot.state !== "object"
-    )
+    if (!(snapshot?.bytes instanceof Uint8Array) || !snapshot.state)
         throw new Error("physics: invalid world snapshot");
     if (!worldStateIsValid(state))
         throw new Error("physics: cannot restore a snapshot because its target World is not live");
@@ -127,5 +121,4 @@ export function restore(state: WorldState, snapshot: PhysicsSnapshot): void {
         state.worldId,
         state.preSolveCallback !== null || state.worldPreSolveCallback !== null,
     );
-    state.manifoldStore.refreshViews();
 }

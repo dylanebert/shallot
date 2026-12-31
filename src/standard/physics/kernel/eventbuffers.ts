@@ -17,7 +17,8 @@ export function eventCount(world: WorldState, kind: number): number {
     return kernel(world.ecsState).eventCount(world.worldId, kind) >>> 0;
 }
 
-/** A fresh public id from a resident event, including its capture-time world and generation. */
+/** A fresh public id from a resident event, including its capture-time world and generation. Lane 4 is a
+ * contact, whose generation fills a word of its own. */
 export function eventId(world: WorldState, kind: number, index: number, lane: number): EntityId {
     const k = kernel(world.ecsState);
     const packed = k.eventWord(world.worldId, kind, index, lane + 1);
@@ -25,8 +26,6 @@ export function eventId(world: WorldState, kind: number, index: number, lane: nu
         index1: k.eventWord(world.worldId, kind, index, lane),
         world0: packed & 0xffff,
         generation:
-            lane === 4 && kind >= EventKind.ContactBegin && kind <= EventKind.ContactHit
-                ? k.eventWord(world.worldId, kind, index, lane + 2) >>> 0
-                : packed >>> 16,
+            lane === 4 ? k.eventWord(world.worldId, kind, index, lane + 2) >>> 0 : packed >>> 16,
     };
 }

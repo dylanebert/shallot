@@ -33,20 +33,8 @@ export type HullData = {
 };
 /** Independent hull geometry for a requested debug-draw callback. */
 export function readShapeHull(world: WorldState, shape: number): HullData {
-    const store = world.shapeStore;
-    store.ensureViews();
-    return readHullAt(world, store.shapeU[shape * SHAPE_STRIDE + S_GEO_REFERENCE]);
-}
-const hullViews = new WeakMap<WorldState, DataView>();
-export function readHullAt(world: WorldState, ptr: number): HullData {
-    world.shapeStore.ensureViews();
-    const buffer = world.shapeStore.materialF.buffer;
-    let view = hullViews.get(world);
-    if (!view || view.buffer !== buffer) {
-        view = new DataView(buffer);
-        hullViews.set(world, view);
-    }
-    return drawHull(view, ptr);
+    const { shapeU, materialF } = world.shapeStore;
+    return drawHull(new DataView(materialF.buffer), shapeU[shape * SHAPE_STRIDE + S_GEO_REFERENCE]);
 }
 /** Deep clone a hull (b3CloneHull). */
 export function cloneHull(hull: HullData): HullData {

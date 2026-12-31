@@ -337,6 +337,22 @@ test("offset sphere has radial normals, outward winding and the analytic surface
     );
 });
 
+test("a round mesh meets its poles without zero-area triangles", () => {
+    for (const kind of [ShapeKind.Sphere, ShapeKind.Capsule]) {
+        const { vertices, indices } = shapeMesh(world, definition({ kind }));
+        const stride = 8;
+        const at = (i: number) =>
+            [0, 1, 2].map((axis) => vertices[indices[i]! * stride + axis]!) as Point;
+        for (let i = 0; i < indices.length; i += 3) {
+            const [a, b, c] = [at(i), at(i + 1), at(i + 2)];
+            const area = Math.hypot(
+                ...cross(b.map((v, k) => v - a[k]!) as Point, c.map((v, k) => v - a[k]!) as Point),
+            );
+            expect(area).toBeGreaterThan(1e-5);
+        }
+    }
+});
+
 for (const b of [
     [1, 5, 1],
     [5, 1, 1],
@@ -661,7 +677,13 @@ for (const b of [
         const a: Point = [0, 0, 0];
         const edges = shapeEdges(
             world,
-            definition({ kind: ShapeKind.Capsule, capsuleCenter1: a, capsuleCenter2: b }),
+            definition({
+                kind: ShapeKind.Capsule,
+                capsuleCenter1: a,
+                capsuleCenter2: b,
+                // A capsule's own center means nothing.
+                sphereCenter: [9, 9, 9],
+            }),
         );
         expect(edges).toHaveLength(68);
         closedUniqueLoops(edges, 34);

@@ -70,7 +70,6 @@ class TreeState {
     readonly kernel: Kernel;
     readonly pointer: number;
     readonly wordsPointer: number;
-    releasePending = false;
     words = new Uint32Array(0);
     floats = new Float32Array(0);
     nodes = new Uint32Array(0);
@@ -130,7 +129,6 @@ class TreeState {
         this.kernel = kernel(world);
         this.pointer = this.kernel.standaloneTreeCreate(capacity) >>> 0;
         this.wordsPointer = this.kernel.standaloneTreeWords(this.pointer) >>> 0;
-        this.refresh();
     }
     refreshWords(): void {
         const memory = this.kernel.memory.buffer;
@@ -182,19 +180,8 @@ class TreeState {
         this.floats[5] = hi?.z ?? 0;
     }
 }
-const trees: Resource<Map<PhysicsTree, TreeState>> = {
-    create(world) {
-        const live = new Map<PhysicsTree, TreeState>();
-        world.onDispose(() => {
-            for (const state of live.values()) {
-                if (state.active) state.releasePending = true;
-                else state.kernel.standaloneTreeDestroy(state.pointer);
-            }
-            live.clear();
-        });
-        return live;
-    },
-};
+// A World's trees live in its own kernel, which goes with it.
+const trees: Resource<Map<PhysicsTree, TreeState>> = { create: () => new Map() };
 function stateFor(world: World, tree: PhysicsTree): TreeState {
     assertKernelEntry(world);
     const state = world.resource(trees).get(tree);
@@ -332,7 +319,6 @@ function query(
             s.overlap = null;
             s.cast = null;
             s.closest = null;
-            if (s.releasePending) s.kernel.standaloneTreeDestroy(s.pointer);
         }
     }
 }

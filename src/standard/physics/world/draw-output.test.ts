@@ -29,7 +29,8 @@ import { createHull } from "../shapes/build-hull";
 import type { Sphere } from "../shapes/geometry";
 import { createHeightField } from "../shapes/heightfield";
 import { createGridMesh } from "../shapes/mesh";
-import { destroyTestWorld } from "../testing";
+import { createSphereShape } from "../shapes/shape";
+import { createTestBody, createTestWorld, destroyTestWorld, testShapeDef } from "../testing";
 import { defaultDebugDraw, worldDraw } from "./draw";
 import { drawScene, reactionScene } from "./draw-scene";
 
@@ -556,6 +557,35 @@ test("a draw whose callback grows the kernel's memory still draws the rest", () 
         expect(record(true)).toEqual(calm);
         // Every draw gives back the stream it buffered.
         expect(kernel(world.ecsState).worldDrawLen()).toBe(0);
+    } finally {
+        destroyTestWorld(world);
+    }
+});
+
+test("a draw shows the shapes its mask names, whatever an earlier draw's mask", () => {
+    const world = createTestWorld();
+    try {
+        for (const [i, categoryBits] of [1n, 1n << 40n].entries())
+            createSphereShape(
+                world,
+                createTestBody(world),
+                testShapeDef({ filter: { categoryBits, maskBits: 1n, groupIndex: 0 } }),
+                { center: { x: 0, y: 0, z: 0 }, radius: i + 1 },
+            );
+        const draw = defaultDebugDraw();
+        draw.drawShapes = true;
+        let radii: number[] = [];
+        draw.drawSolidSphere = (_, { radius }) => radii.push(radius);
+        for (const [mask, expected] of [
+            [1n, [1]],
+            [1n << 40n, [2]],
+            [(1n << 40n) | 1n, [1, 2]],
+            [1n, [1]],
+        ] as const) {
+            radii = [];
+            worldDraw(world, draw, mask);
+            expect(radii.sort()).toEqual([...expected]);
+        }
     } finally {
         destroyTestWorld(world);
     }
