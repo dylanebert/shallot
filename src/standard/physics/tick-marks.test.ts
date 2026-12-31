@@ -18,6 +18,7 @@ import {
 } from "./runtime";
 import * as shapes from "./shapes/shape";
 import { getShapeMaterial, readShapeSphere } from "./shapes/shape";
+import * as welds from "./solver/weldJoint";
 import * as bodies from "./world/body";
 
 for (const kind of ["scale", "teleport", "body"] as const)
@@ -181,6 +182,7 @@ test("edits apply in one order in a World and in its replay, whichever frame lat
         spyOn(bodies, "bodySetProperty"),
         spyOn(bodies, "bodySetTransform"),
         spyOn(joints, "writeJointFloat"),
+        spyOn(welds, "createWeldJoint"),
     ];
     for (const spy of spies) {
         const run = spy.getMockImplementation() as (...args: unknown[]) => unknown;
@@ -199,9 +201,14 @@ test("edits apply in one order in a World and in its replay, whichever frame lat
             return eid;
         });
         for (const eid of pair) world.add(eid, WeldJoint, { a: pair[0], b: pair[1] });
+        const late = world.create();
+        world.add(late, WeldJoint, { a: pair[0], b: pair[1] });
+        const [bare, held] = [world.create(), world.create()];
+        for (const eid of [bare, held]) world.add(eid, Body);
+        world.add(held, WeldJoint, { a: bare, b: held });
         world.tick();
         const saved = world.snapshot();
-        const edit = () => {
+        const edit = (replaced: boolean) => {
             calls.length = 0;
             // The later entity's edits are latched by a frame of their own.
             for (const eid of pair.toReversed()) {
@@ -211,13 +218,24 @@ test("edits apply in one order in a World and in its replay, whichever frame lat
                 world.storage(WeldJoint).linearHertz.set(eid, 4);
                 world.step(0);
             }
+            // No frame latches this one, though after a restore one has latched every joint.
+            world.storage(WeldJoint).linearHertz.set(late, 4);
+            // A Body replaced in the same tick queues its joint again, behind them all.
+            if (replaced) {
+                world.remove(bare, Body);
+                world.add(bare, Body);
+            }
             world.tick();
             return [...calls];
         };
-        const first = edit();
-        expect(first).toHaveLength(8);
-        world.restore(saved);
-        expect(edit()).toEqual(first);
+        for (const replaced of [false, true]) {
+            world.restore(saved);
+            world.tick();
+            const first = edit(replaced);
+            if (!replaced) expect(first).toHaveLength(9);
+            world.restore(saved);
+            expect(edit(replaced)).toEqual(first);
+        }
     } finally {
         for (const spy of spies) spy.mockRestore();
         await app.dispose();

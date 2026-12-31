@@ -123,7 +123,6 @@ export function captureFieldCandidate(
     for (let word = first; word <= last; word++) {
         let bits = marked[word];
         marked[word] = 0;
-        if (bits === 0) continue;
         for (let i = 0; i < count; i++) {
             const field = fields[changed[i]];
             wordMarks[i] = field.changeTicks[word] > since ? field.dirty[word] : 0;

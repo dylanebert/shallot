@@ -239,8 +239,6 @@ interface PhysicsRuntime {
     physicsWorld: WorldState | null;
     bodies: Map<number, BoundBodyId>;
     constraints: ConstraintCache;
-    /** Whether this tick's body sync ordered the joint queues, and may have appended to them since. */
-    jointsQueued: boolean;
     stale: StaleScan;
     counters: Omit<PhysicsCounters, "hullsBuilt">;
     // eids whose Body membership, or a Body's Transform, changed since the last sync, as 32-bit words
@@ -331,7 +329,6 @@ function newRuntime(): PhysicsRuntime {
         physicsWorld: null,
         bodies: new Map(),
         constraints: createConstraintCache(),
-        jointsQueued: false,
         stale: { world: null, eids: [], count: 0 },
         counters: { bodiesVisited: 0, shapesVisited: 0, bytesUploaded: 0 },
         changed: new Uint32Array(64),
@@ -2600,9 +2597,9 @@ function solvePhysics(world: World, timeStep: number, subStepCount: number): voi
 
 function bodySleeping(world: World, runtime: PhysicsRuntime, eid: number): boolean {
     const body = boundBody(world, runtime, eid);
-    const state = runtime.physicsWorld;
-    if (!body || !state) return false;
-    return bodyField(state, body.index1 - 1, BodyField.setIndex) >= SetType.FirstSleeping;
+    if (!body) return false;
+    const set = bodyField(runtime.physicsWorld!, body.index1 - 1, BodyField.setIndex);
+    return set >= SetType.FirstSleeping;
 }
 
 function publishBodySleeping(world: World, runtime: PhysicsRuntime, eid: number): void {
@@ -2663,9 +2660,9 @@ function releaseAttachedShape(world: World, runtime: PhysicsRuntime, eid: number
     publishSleepMarker(world, eid, bodySleeping(world, runtime, eid));
     releaseTransformPose(world, eid);
     const own = boundBody(world, runtime, eid);
-    if (own && runtime.physicsWorld) {
+    if (own) {
         claimTransformPose(world, eid);
-        seedGlobalTransform(world, eid, runtime.physicsWorld, own);
+        seedGlobalTransform(world, eid, runtime.physicsWorld!, own);
     }
     resetInterpolation(world, eid);
 }
@@ -2723,9 +2720,7 @@ export const SyncPhysicsConstraintsSystem: System = {
         const physicsWorld = runtime.physicsWorld;
         if (!physicsWorld) return;
         const bindings = jointBindings(world);
-        if (runtime.jointsQueued)
-            captureFieldCandidates(world, runtime.constraints.candidates, bindings);
-        else queueJoints(world, runtime);
+        captureFieldCandidates(world, runtime.constraints.candidates, bindings);
         syncJoints(runtime.constraints, physicsWorld, runtime.bodies, world, bindings);
     },
 };
@@ -2742,12 +2737,6 @@ function collectBodyCandidates(world: World, runtime: PhysicsRuntime): void {
     captureScaleCandidates(world, runtime);
     captureFieldCandidate(world, runtime.bodyCandidates, bodyBinding(world));
     captureFieldCandidate(world, runtime.shapeCandidates, shapeBinding(world));
-}
-
-function queueJoints(world: World, runtime: PhysicsRuntime): void {
-    const { candidates } = runtime.constraints;
-    captureFieldCandidates(world, candidates, jointBindings(world));
-    for (let i = 0; i < candidates.length; i++) sortFieldCandidates(candidates[i]);
 }
 
 /** Captures fixed writes before CPU-only World.tick clears field marks on return. */
@@ -3075,8 +3064,9 @@ export const SyncPhysicsSystem: System = {
         sortFieldCandidates(runtime.bodyCandidates);
         sortFieldCandidates(runtime.shapeCandidates);
         // A changed body appends its joints in join order, behind the edits already made.
-        runtime.jointsQueued = world.resource(PhysicsCreationOrder).count !== 0;
-        if (runtime.jointsQueued) queueJoints(world, runtime);
+        const joints = runtime.constraints.candidates;
+        captureFieldCandidates(world, joints, jointBindings(world));
+        for (let i = 0; i < joints.length; i++) sortFieldCandidates(joints[i]);
         realizeMemberships(world, runtime);
         let ended = false;
         if (runtime.full) {
@@ -3192,10 +3182,10 @@ export const StandardPhysicsPlugin: Plugin = {
             );
             world.onDispose(
                 world.observeMembership(ShapeComponent, (eid, present) => {
+                    if (present) return;
                     // Before the next sync: a reused eid is placed by its own Transform at once.
-                    if (!present && runtime.attachedShapes.has(eid))
-                        releaseTransformPose(world, eid);
-                    if (!present && runtime.shapes.has(eid))
+                    if (runtime.attachedShapes.has(eid)) releaseTransformPose(world, eid);
+                    if (runtime.shapes.has(eid))
                         runtime.shapeRemovalMass.set(
                             eid,
                             world.storage(ShapeComponent).updateBodyMass.get(eid) !== 0,

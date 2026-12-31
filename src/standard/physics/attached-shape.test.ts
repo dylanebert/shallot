@@ -4,7 +4,7 @@ import { Body, BodyType, Compounds, Shape, ShapeKind, Sleeping } from "../../cor
 import { GlobalTransform, Transform, TransformRuntime } from "../../core/transform";
 import { createApp } from "../../engine/app";
 import { PhysicsWorldDefinition, StandardPhysicsPlugin, setAwake, setTargetTransform } from ".";
-import { setTransform } from "./runtime";
+import { StepPhysicsSystem, SyncPhysicsSystem, setTransform } from "./runtime";
 
 for (const change of ["sensor", "geometry"] as const) {
     test(`same-body ${change} recreation preserves attached placement history`, async () => {
@@ -233,6 +233,46 @@ test("a restored body with its own Shape derives a scale written before the next
         w.storage(Transform).scale.set(eid, 2, 2, 2);
         w.step(0);
         expect(w.get(eid, GlobalTransform)!.scale).toEqual([2, 2, 2]);
+    } finally {
+        await app.dispose();
+    }
+});
+
+test("a Shape keeps its placement between its attachment and the step", async () => {
+    let seen = 0;
+    const app = await createApp({
+        defaults: false,
+        plugins: [
+            StandardPhysicsPlugin,
+            {
+                name: "Between",
+                recovery: "stateless",
+                systems: [
+                    {
+                        name: "between",
+                        group: "fixed",
+                        after: [SyncPhysicsSystem],
+                        before: [StepPhysicsSystem],
+                        update: (world) => {
+                            seen = world.storage(GlobalTransform).translation.x.get(shape);
+                        },
+                    },
+                ],
+            },
+        ],
+    });
+    const w = app.world;
+    const body = w.create();
+    w.add(body, Transform, { translation: [10, 0, 0] });
+    w.add(body, Body);
+    const shape = w.create();
+    w.add(shape, Transform, { translation: [20, 0, 0] });
+    try {
+        w.tick();
+        w.add(shape, Shape, { body });
+        w.tick();
+        expect(seen).toBe(20);
+        expect(w.storage(GlobalTransform).translation.x.get(shape)).toBe(10);
     } finally {
         await app.dispose();
     }

@@ -517,23 +517,26 @@ test("re-observing default distance limits preserves the warm-start impulse", as
     });
 });
 
-test("remove and re-add in one sync preserves the removed shape's mass policy", async () => {
-    await withPhysics((world) => {
-        const eid = world.create();
-        world.add(eid, Body, { type: BodyType.Dynamic, gravityScale: 0 });
-        world.add(eid, Shape, { kind: ShapeKind.Sphere });
-        world.tick();
-        const shape = shapeId(world),
-            body = bodyIndex(world, eid);
-        const mass = bodyField(stateFor(world), body, BodyField.mass);
-        world.storage(Shape).updateBodyMass.set(eid, 0);
-        world.remove(eid, Shape);
-        world.add(eid, Shape, { kind: ShapeKind.Sphere, radius: 2, updateBodyMass: 0 });
-        world.tick();
-        expect(shapeIsValid(stateFor(world), shape)).toBe(false);
-        expect(bodyField(stateFor(world), body, BodyField.mass)).toBe(mass);
-    });
-});
+test.each([0, 1])(
+    "a shape removed and re-added in one sync leaves by its own mass policy, %i",
+    async (policy) => {
+        await withPhysics((world) => {
+            const eid = world.create();
+            world.add(eid, Body, { type: BodyType.Dynamic, gravityScale: 0 });
+            world.add(eid, Shape, { kind: ShapeKind.Sphere });
+            world.tick();
+            const shape = shapeId(world),
+                body = bodyIndex(world, eid);
+            const mass = bodyField(stateFor(world), body, BodyField.mass);
+            world.storage(Shape).updateBodyMass.set(eid, policy);
+            world.remove(eid, Shape);
+            world.add(eid, Shape, { kind: ShapeKind.Sphere, radius: 2, updateBodyMass: 0 });
+            world.tick();
+            expect(shapeIsValid(stateFor(world), shape)).toBe(false);
+            expect(bodyField(stateFor(world), body, BodyField.mass)).toBe(policy ? 0 : mass);
+        });
+    },
+);
 
 test("hull placement recreates only on a different value and recovers pending writes", async () => {
     await withPhysics((world) => {

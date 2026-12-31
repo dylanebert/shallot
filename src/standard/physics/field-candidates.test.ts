@@ -119,8 +119,13 @@ test("a capture queues each entity marked since the last one, in eid order, with
         [low + 1, 1],
         [high, 3],
     ]);
+    // The other field's mark on `high` is still set, and was latched by the capture before.
     a.set(high, 2);
-    expect(capture()).toEqual([[high, 1]]);
+    b.set(low, 2);
+    expect(capture()).toEqual([
+        [low, 2],
+        [high, 1],
+    ]);
 });
 
 test("sorting orders the queue by eid, keeps its marks and drops what was dropped", () => {

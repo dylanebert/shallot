@@ -825,13 +825,8 @@ function applyJointFields(
             ) {
                 if (lowerForce <= upperForce) {
                     clearFieldWarning(warned, binding, key, "lowerSpringForce/upperSpringForce");
-                    if (
-                        differs(lowerForce, readJointFloat(state, id, DJ_LOWER_SPRING_FORCE)) ||
-                        differs(upperForce, readJointFloat(state, id, DJ_UPPER_SPRING_FORCE))
-                    ) {
-                        writeJointFloat(state, id, DJ_LOWER_SPRING_FORCE, lowerForce);
-                        writeJointFloat(state, id, DJ_UPPER_SPRING_FORCE, upperForce);
-                    }
+                    writeJointFloat(state, id, DJ_LOWER_SPRING_FORCE, lowerForce);
+                    writeJointFloat(state, id, DJ_UPPER_SPRING_FORCE, upperForce);
                 } else {
                     rejectFieldEdit(warned, key, binding, eid, "lowerSpringForce/upperSpringForce");
                 }
