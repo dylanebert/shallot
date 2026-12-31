@@ -7,5 +7,6 @@
             "flags": ["--timeout", "120000"]
         }
     ],
-    "modules": ["src/{cli,native,project}", "src/*/*", "examples/*"]
+    "modules": ["src/{cli,native,project}", "src/*/*", "examples/*"],
+    "loaded": "scripts/loaded-source.ts"
 }
