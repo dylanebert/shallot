@@ -95,6 +95,26 @@ test("row observers report changed rows and membership, not the enclosing upload
     }
 });
 
+const mapped = subject("Mapped", [], (world) => world.table("mapped", Record));
+
+test("an uploaded eid-to-row map has an entry for every entity, not only up to the last one with a row", async () => {
+    const { world, table } = mapped();
+    table.enableEidLookup();
+    const row = table.acquire(world.create());
+    for (let i = 0; i < 100; i++) world.create();
+    table.upload();
+    const map = table.eidToRowBuffer!;
+    const words = new Uint32Array((await probeBuffer(world, map, { size: map.size })).bytes);
+    expect(words.length).toBeGreaterThanOrEqual(world.entityHighWater);
+    expect([...words].filter(Boolean)).toEqual([row + 1]);
+    // Entities without a row are not written again with each change.
+    table.acquire(2);
+    table.upload();
+    expect(table.lastMapUploadBytes).toBeLessThan(5 * 4);
+    table.upload();
+    expect(table.lastMapUploadBytes).toBe(0);
+});
+
 const sharedRows = subject("SharedRows", [], (world) => world.table("row-owner", Record));
 
 test("GPU-only records share one row assignment and metadata across growth, reuse and disposal", async () => {

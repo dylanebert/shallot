@@ -496,6 +496,7 @@ export class GpuTable<T extends d.AnyWgslData = d.AnyWgslData> {
     acquire(eid: number): number {
         this.requireRowOwner();
         this.ensureEntityRows(eid + 1);
+        this._mapHighWater = Math.max(this._mapHighWater, eid + 1);
         const existing = this._eidToRow[eid];
         if (existing !== 0) return existing - 1;
         const row = this._freeCount > 0 ? this._freeRows[--this._freeCount] : this._nextRow++;
@@ -841,7 +842,6 @@ export class GpuTable<T extends d.AnyWgslData = d.AnyWgslData> {
         if (this._mapEnabled && rows > this.maxEntityRows) {
             this.refuse(this._world.gpu.device.limits.maxStorageBufferBindingSize, rows);
         }
-        this._mapHighWater = Math.max(this._mapHighWater, rows);
         if (rows <= this._mapCapacity) return;
         let capacity = Math.max(1, this._mapCapacity);
         while (capacity < rows) {
@@ -936,7 +936,10 @@ export class GpuTable<T extends d.AnyWgslData = d.AnyWgslData> {
     }
 
     private uploadMap(): void {
-        if (!this._mapDirty || !this._mapBuffer) return;
+        if (!this._mapBuffer) return;
+        // A shader's read past the end can return another entity's row, so every eid has an entry.
+        this.ensureEntityRows(Math.max(1, this._world.entityHighWater));
+        if (!this._mapDirty) return;
         this._lastMapUploadBytes = this._mapHighWater * 4;
         this._world.gpu.device.queue.writeBuffer(
             this._mapBuffer,
