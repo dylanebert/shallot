@@ -413,7 +413,12 @@ test("a teleport that grows memory leaves the pose re-check reading later bodies
         group: "fixed",
         before: [StepPhysicsSystem],
         update(world) {
-            if (write) world.storage(Transform).translation.set(eids[0], 20, 0, 0);
+            if (!write) return;
+            const { translation } = world.storage(Transform);
+            translation.set(eids[0], 20, 0, 0);
+            // Marked, though already where the solver has them.
+            translation.set(eids[1], 4, 0, 0);
+            translation.set(eids[2], 6, 0, 0);
         },
     };
     const plugin: Plugin = {
@@ -438,7 +443,6 @@ test("a teleport that grows memory leaves the pose re-check reading later bodies
             world.add(eid, Shape, { kind: ShapeKind.Sphere, radius: 0.5 });
             eids.push(eid);
         }
-        // Each published body is re-checked next tick, the teleported one first.
         world.tick();
         const k = kernel(world);
         const setPose = k.bodySetPose;

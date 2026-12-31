@@ -1,15 +1,16 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { TIMEOUT } from "@dylanebert/shallot/testing";
-import { Body, Hulls, Shape } from "../../core/physics";
+import { Body, BodyType, Hulls, Shape } from "../../core/physics";
 import { Transform } from "../../core/transform";
 import { createApp } from "../../engine/app";
-import { PhysicsWorldDefinition, StandardPhysicsPlugin } from ".";
+import { getContactData, PhysicsWorldDefinition, StandardPhysicsPlugin } from ".";
 import { artifact, kernel } from "./kernel/kernel";
 
 setDefaultTimeout(TIMEOUT.node);
 
-/** Falling boxes' heights after a few ticks, with the shared memory first grown to `floor` bytes. */
-async function heights(floor: number): Promise<{ y: number[]; bytes: number }> {
+/** Falling boxes' heights after a few ticks, and the lowest's contact with the ground, with the shared
+ * memory first grown to `floor` bytes. */
+async function heights(floor: number) {
     const app = await createApp({
         defaults: false,
         plugins: [StandardPhysicsPlugin],
@@ -27,19 +28,24 @@ async function heights(floor: number): Promise<{ y: number[]; bytes: number }> {
         if (memory.buffer.byteLength < floor)
             memory.grow((floor - memory.buffer.byteLength) / 65536);
         const geometry = world.resource(Hulls).add({ name: "box", halfExtents: [0.5, 0.5, 0.5] });
+        const ground = world.create();
+        world.add(ground, Transform, { translation: [64, 1, 0], scale: [140, 1, 4] });
+        world.add(ground, Body);
+        world.add(ground, Shape);
         const bodies: number[] = [];
         for (let i = 0; i < 4000; i++) {
             const eid = world.create();
             world.add(eid, Transform, {
                 translation: [(i % 64) * 2, 2 + Math.floor(i / 64) * 2, 0],
             });
-            world.add(eid, Body);
+            world.add(eid, Body, { type: BodyType.Dynamic });
             world.add(eid, Shape, { geometry });
             bodies.push(eid);
         }
         for (let i = 0; i < 10; i++) world.tick();
         return {
             y: bodies.map((eid) => world.get(eid, Transform)!.translation[1]),
+            contact: structuredClone(getContactData(world, ground, bodies[0]!)),
             bytes: memory.buffer.byteLength,
         };
     } finally {
@@ -54,5 +60,7 @@ test("the shared kernel reads columns it allocates above 2 GiB", async () => {
     const high = await heights(2 ** 31);
     expect(high.bytes).toBeGreaterThan(2 ** 31);
     expect(high.y).toEqual(low.y);
-    expect(high.y.some((y) => y !== 0)).toBe(true);
+    expect(high.y.at(-1)).toBeLessThan(2 + Math.floor(3999 / 64) * 2);
+    expect(high.contact).toEqual(low.contact);
+    expect(high.contact?.manifolds[0]?.points[0]?.totalNormalImpulse).toBeGreaterThan(0);
 });
