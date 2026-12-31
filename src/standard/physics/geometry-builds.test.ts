@@ -28,7 +28,7 @@ import { compoundBuild, heightFieldBuild, meshBuild } from "./geometry-builds";
 import { kernel } from "./kernel/kernel";
 import { physicsState } from "./runtime";
 import { createHull } from "./shapes/build-hull";
-import { type CompoundData, type CompoundDef, createCompound } from "./shapes/compound";
+import { type CompoundDef, createCompound } from "./shapes/compound";
 import { createHeightField } from "./shapes/heightfield";
 import { createGridMesh, createMesh, createTorusMesh, createWaveMesh } from "./shapes/mesh";
 import { getShapeGeometryReference } from "./shapes/shape";
@@ -712,13 +712,8 @@ test("each Compound field reaches Box3D's compound build", async () => {
         const mesh = world.resource(PhysicsMeshes).add(twoMaterials);
         const compounds = world.resource(Compounds);
         let count = 0;
-        // The tree's spare node floats are NaN, which typed-array equality never matches; arrays compare them alike.
-        const comparable = (data: CompoundData) => ({
-            ...data,
-            tree: { ...data.tree, nf: Array.from(data.tree.nf) },
-        });
         const built = (def: Omit<Compound, "name">) =>
-            comparable(compoundBuild(world, compounds.add({ name: `fields-${count++}`, ...def }))!);
+            compoundBuild(world, compounds.add({ name: `fields-${count++}`, ...def }))!;
         const materialOf = (userMaterialId: bigint): SurfaceMaterial => ({
             ...defaultSurfaceMaterial(),
             userMaterialId,
@@ -797,7 +792,7 @@ test("each Compound field reaches Box3D's compound build", async () => {
             spheres: [{ sphere: { center: { x: 0, y: 0, z: 2 }, radius: 0.5 }, material: e }],
         };
         const plain = built(base);
-        expect(plain).toEqual(comparable(createCompound(expected)!));
+        expect(plain).toEqual(createCompound(expected)!);
 
         const other = materialOf(9n);
         const identity = { position: [0, 0, 0], rotation: [0, 0, 0, 1] } as const;

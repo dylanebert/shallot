@@ -10,7 +10,6 @@ const PI = Math.fround(Math.PI);
 import { BodyType, defaultSurfaceMaterial, ShapeType, type SurfaceMaterial } from "../common/types";
 import { assertQueryWorld, kernel, rethrowQueryError, setQueryCallback } from "../kernel/kernel";
 import { ShapeField, shapeField } from "../kernel/shaperecords";
-import { readNode } from "../kernel/treecolumns";
 import { createTestBody, createTestWorld, destroyTestWorld, testShapeDef } from "../testing";
 import { makeBoxHull } from "./build-hull";
 import {
@@ -137,23 +136,39 @@ function assertCompound(c: CompoundData, g: CompoundGold) {
     }
 
     // Inner tree: root + every allocated node, addressed by index (the build order the sim depends on).
-    const t = c.tree;
-    expect(t.root).toBe(g.tree.root);
-    expect(t.nodeCount).toBe(g.tree.nodeCount);
+    const floats = new Float32Array(c.tree.buffer);
+    expect(g.tree.root).toBe(0);
+    expect(c.tree.length).toBe(8 * g.tree.nodeCount);
+    // Siblings are allocated in pairs after the root, so slot 1 stays empty.
+    if (g.tree.nodeCount > 1)
+        expect([...floats.subarray(8, 14), c.tree[14], c.tree[15]]).toEqual([
+            Infinity,
+            Infinity,
+            Infinity,
+            -Infinity,
+            -Infinity,
+            -Infinity,
+            0xbfffffff,
+            0,
+        ]);
     for (const gn of g.tree.nodes) {
-        const n = readNode(t, gn.index);
+        const o = 8 * gn.index;
         const label = `${g.name} node[${gn.index}]`;
-        expect((n.flags & 0x0004) !== 0).toBe(gn.leaf);
-        expect(n.flags).toBe(gn.flags);
-        expect(n.height).toBe(gn.height);
-        vecEqual(n.aabb.lowerBound, gn.aabb.lowerBound, `${label}.lo`);
-        vecEqual(n.aabb.upperBound, gn.aabb.upperBound, `${label}.hi`);
-        if (gn.leaf) {
-            expect(String(n.userData)).toBe(gn.userData as string);
-        } else {
-            expect(n.child1).toBe(gn.child1 as number);
-            expect(n.child2).toBe(gn.child2 as number);
-        }
+        vecEqual(
+            { x: floats[o], y: floats[o + 1], z: floats[o + 2] },
+            gn.aabb.lowerBound,
+            `${label}.lo`,
+        );
+        vecEqual(
+            { x: floats[o + 3], y: floats[o + 4], z: floats[o + 5] },
+            gn.aabb.upperBound,
+            `${label}.hi`,
+        );
+        const child = Number(gn.userData);
+        expect([c.tree[o + 6], c.tree[o + 7]], label).toEqual(
+            gn.leaf ? [(0x80000000 | child) >>> 0, child] : [gn.child1!, gn.height],
+        );
+        if (!gn.leaf) expect(gn.child2).toBe(gn.child1! + 1);
     }
 
     // Children resolved via getCompoundChild (the narrow-phase accessor): type, transform, indices.
@@ -285,8 +300,6 @@ test("createCompound sorts the children of the mixed scene and of a lone capsule
         expect(c.materialCount).toBe(1);
         expect(c.sharedHullCount).toBe(1);
         expect(c.sharedMeshCount).toBe(1);
-        expect(c.tree.nodeCount).toBeGreaterThan(0);
-        expect(c.tree.root).toBeGreaterThanOrEqual(0);
     });
 
     nativeCase("CompoundCreateSingleType — one child of each type in isolation", () => {

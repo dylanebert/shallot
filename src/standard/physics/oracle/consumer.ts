@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { World } from "../../../engine";
 import { makeJointId } from "../api/config";
 import { ContactField, ContactFlags, contactField, contactIds } from "../collision/contact";
 import { readContactManifolds } from "../collision/manifoldstore";
@@ -20,7 +21,6 @@ import { hullDatabaseIndex } from "../kernel/geocolumns";
 import { readJointFloat, readJointVec3 } from "../kernel/jointcolumns";
 import { JointField, jointField } from "../kernel/jointrecords";
 import { kernel } from "../kernel/kernel";
-import { createProxy, createTree, destroyTree, query } from "../kernel/treecolumns";
 import { makeBoxHull } from "../shapes/build-hull";
 import { type Capsule, computeSphereAABB, type Sphere } from "../shapes/geometry";
 import { createBoxMesh } from "../shapes/mesh";
@@ -71,6 +71,7 @@ import {
     stepTestWorld,
     testShapeDef,
 } from "../testing";
+import { createPhysicsTree, createPhysicsTreeProxy, queryPhysicsTree } from "../tree";
 import { bodyGetLinearVelocity, bodyGetTransform, getBodyState, getMassData } from "../world/body";
 import { hashWorldStateOracleSentinel } from "../world/hash";
 import { loadScenarioCorpus, runScenario, type ScenarioOutput } from "./scenario";
@@ -313,40 +314,31 @@ function runBaseCase(item: OracleCase): unknown {
         }
         case "tree.query.v1.scalar":
         case "tree.query.v1.simd": {
-            const tree = createTree(2);
+            const world = new World();
             try {
+                const tree = createPhysicsTree(world, 2);
                 const hits: { proxyId: number; userData: bigint }[] = [];
-                (input.proxies as Record<string, unknown>[]).map((proxy) => {
-                    const values = (proxy.aabb as string[]).map(f32);
-                    const box: AABB = {
-                        lowerBound: { x: values[0], y: values[1], z: values[2] },
-                        upperBound: { x: values[3], y: values[4], z: values[5] },
-                    };
-                    const category = u64(String(proxy.category));
-                    return createProxy(
+                const box = (values: string[]): AABB => {
+                    const [x, y, z, ux, uy, uz] = values.map(f32);
+                    return { lowerBound: { x, y, z }, upperBound: { x: ux, y: uy, z: uz } };
+                };
+                for (const proxy of input.proxies as Record<string, unknown>[])
+                    createPhysicsTreeProxy(
+                        world,
                         tree,
-                        box,
-                        Number((category >> 32n) & 0xffffffffn),
-                        Number(category & 0xffffffffn),
+                        box(proxy.aabb as string[]),
+                        u64(String(proxy.category)),
                         u64(String(proxy.userData)),
                     );
-                });
-                const q = (input.queryAabb as string[]).map(f32);
-                const stats = query(
+                const stats = queryPhysicsTree(
+                    world,
                     tree,
-                    {
-                        lowerBound: { x: q[0], y: q[1], z: q[2] },
-                        upperBound: { x: q[3], y: q[4], z: q[5] },
-                    },
-                    0,
-                    Number(u64(String(input.mask))),
-                    false,
+                    box(input.queryAabb as string[]),
                     (proxyId, userData) => {
                         hits.push({ proxyId, userData });
                         return true;
                     },
-                    undefined,
-                    true,
+                    { maskBits: u64(String(input.mask)) },
                 );
                 return {
                     stats: {
@@ -359,7 +351,7 @@ function runBaseCase(item: OracleCase): unknown {
                     })),
                 };
             } finally {
-                destroyTree(tree);
+                world.dispose();
             }
         }
         case "manifold.spheres.v1.scalar":

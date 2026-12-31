@@ -18,7 +18,6 @@ import type {
 // registry slot cannot validate a destroyed world's handle.
 
 import { clamp } from "../../../engine/utils";
-import { type BroadPhase, createBroadPhase } from "../collision/broadphase";
 import { contactCount } from "../collision/contact";
 import { createManifoldStore, type ManifoldStore } from "../collision/manifoldstore";
 import { froundConfig } from "../common/config";
@@ -63,7 +62,6 @@ export type Counters = {
 export type WorldState = {
     /** ECS owner; undefined only for the standalone solver API. */
     ecsState: import("../../../engine").World | undefined;
-    broadPhase: BroadPhase;
 
     /** Public body records are the authoring/handle bridge; lifecycle lives in wasm. */
     bodyUserData: unknown[];
@@ -172,7 +170,6 @@ function makeWorldState(
 
     const physicsWorld: WorldState = {
         ecsState: world,
-        broadPhase: createBroadPhase(world, capacity, worldId),
         bodyUserData: [],
         bodyNames: [],
         jointUserData: [],
@@ -220,10 +217,6 @@ function makeWorldState(
         enableSpeculative: true,
         inUse: true,
     };
-
-    // Wire the broad store's back-reference so a resident-region grow can refresh the sibling stores a
-    // `memory.grow` detaches (the store is created before the world literal, so it can't be passed in).
-    physicsWorld.broadPhase.store.world = physicsWorld;
 
     // Create the three permanent sets in order so their ids land 0 (static), 1 (disabled), 2 (awake).
     for (let i = 0; i < 3; ++i) {

@@ -9,11 +9,11 @@ import { expect, test } from "bun:test";
 import { NULL_INDEX } from "../common/array";
 import { SetType } from "../common/constants";
 import { BodyType, defaultBodyDef, defaultShapeDef, defaultWorldDef } from "../common/types";
+import { kernel } from "../kernel/kernel";
 import { createSphereShape } from "../shapes/shape";
 import { createBody } from "../world/body";
 import { createWorld, getWorld, type WorldState } from "../world/world";
 import { createContact, destroyContact } from "./contact";
-import { addKey, removeKey } from "./table";
 
 function dynamicSphere(world: WorldState, radius: number) {
     const bodyId = createBody(world, { ...defaultBodyDef(), type: BodyType.Dynamic });
@@ -47,7 +47,9 @@ test("destroyContact removes the body edges, awake-set row and broad-phase pair 
     expect(contactField(world, contact, ContactField.bodyIdA)).toBe(a.bodyId);
     expect(contactField(world, contact, ContactField.bodyIdB)).toBe(b.bodyId);
     // Pair recorded so it isn't turned into a second contact.
-    expect(addKey(world.broadPhase.pairSet, a.shape, b.shape, 0)).toBe(true);
+    const k = kernel(world.ecsState);
+    k.bodySetActiveWorld(world.worldId);
+    expect(k.broadAddPair(a.shape, b.shape, 0)).not.toBe(0);
 
     destroyContact(world, contact, false);
 
@@ -62,7 +64,8 @@ test("destroyContact removes the body edges, awake-set row and broad-phase pair 
     expect(bodyField(world, a.body, BodyField.headContactKey)).toBe(NULL_INDEX);
     expect(bodyField(world, b.body, BodyField.headContactKey)).toBe(NULL_INDEX);
     expect(setArrayCount(world, SetType.Awake, 0)).toBe(0);
-    expect(removeKey(world.broadPhase.pairSet, a.shape, b.shape, 0)).toBe(false);
+    k.bodySetActiveWorld(world.worldId);
+    expect(k.broadRemovePair(a.shape, b.shape, 0)).toBe(0);
 });
 
 test("createContact parks a contact between two asleep bodies in the disabled set", () => {

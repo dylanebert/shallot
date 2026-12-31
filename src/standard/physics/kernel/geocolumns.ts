@@ -6,6 +6,7 @@ import { hash64NonZero, hullByteCount, hullImage, writeHullImage } from "../shap
 import type { MeshData } from "../shapes/mesh";
 import type { WorldState } from "../world/world";
 import { kernel } from "./kernel";
+import { TREE_NODE_WORDS } from "./treecolumns";
 
 /** World-owned upload scratch for authored bytes; retained geometry lives in kernel allocations. */
 export class GeometryUploadScratch {
@@ -213,7 +214,7 @@ function compoundImage(c: CompoundData): Uint8Array {
         length = offset + bytes.length;
         return offset;
     };
-    const treeOffset = push(treeImage(c.tree.compoundNodes!));
+    const treeOffset = push(treeImage(c.tree));
     const materialsOffset = push(concat(c.materials.map(materialImage)));
     const capsulesOffset = push(
         concat(
@@ -294,11 +295,11 @@ function compoundImage(c: CompoundData): Uint8Array {
     const u = (o: number, x: number) => v.setUint32(o, x, true);
     v.setBigUint64(0, 0x9e4b17d3a25c68f1n ^ 0xaaab9a00f1a8aaf7n ^ 0x6b1e39d4a87c25f3n, true);
     u(8, bytes.length);
-    const nodes = c.tree.compoundNodes!;
+    const nodes = c.tree;
     bytes.set(new Uint8Array(nodes.buffer, nodes.byteOffset, 24), 12);
     u(36, nodes[6] & 0x80000000 ? 0 : nodes[7]);
     u(40, treeOffset);
-    u(44, c.tree.nodeCount);
+    u(44, nodes.length / TREE_NODE_WORDS);
     u(48, materialsOffset);
     u(52, c.materialCount);
     u(56, capsulesOffset);

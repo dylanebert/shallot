@@ -6,10 +6,9 @@ import type { World } from "../../../engine";
 
 import { SetType } from "../common/constants";
 import type { Mat3, Vec3, WorldTransform } from "../common/records";
-import type { BodySim } from "../world/body";
 import type { WorldState } from "../world/world";
 import { BODY_RECORD_STRIDE } from "./bodyrecords";
-import { BODY_ID, CENTER0, FLAGS, MIN_EXTENT, SIM_STRIDE, STATE_STRIDE } from "./columns";
+import { FLAGS, SIM_STRIDE, STATE_STRIDE } from "./columns";
 import { kernel } from "./kernel";
 import { KernelViews } from "./views";
 
@@ -90,14 +89,6 @@ export class BodyStore extends KernelViews {
         this.simU = new Uint32Array(buf, layout[B_SIM], cap * SIM_STRIDE);
     }
 
-    override captureCheckpoint() {
-        return { syncCount: this.syncCount };
-    }
-
-    override restoreCheckpoint(state: unknown): void {
-        this.syncCount = (state as ReturnType<BodyStore["captureCheckpoint"]>).syncCount;
-    }
-
     /** Stable views of the kernel's compact, ECS-tagged moved rows. */
     movedRows(): MovedRows {
         this.refreshViews();
@@ -163,138 +154,6 @@ export class BodyStore extends KernelViews {
 /** Create an empty body store for a new world. Its views are derived on the first refresh. */
 export function createBodyStore(world: World | undefined, worldId: number): BodyStore {
     return new BodyStore(world, worldId);
-}
-
-export function setSimField<K extends keyof BodySim>(
-    world: WorldState,
-    ref: number,
-    field: K,
-    value: BodySim[K],
-): void {
-    const store = world.bodyStore;
-    switch (field) {
-        case "center": {
-            const v = value as Vec3;
-            const f = store.memoryF;
-            const o = simOffset(world, ref);
-            f[o + 7] = v.x;
-            f[o + 8] = v.y;
-            f[o + 9] = v.z;
-            return;
-        }
-        case "center0": {
-            const v = value as Vec3;
-            const f = store.memoryF;
-            const o = simOffset(world, ref) + CENTER0;
-            f[o] = v.x;
-            f[o + 1] = v.y;
-            f[o + 2] = v.z;
-            return;
-        }
-        case "localCenter": {
-            const v = value as Vec3;
-            const f = store.memoryF;
-            const o = simOffset(world, ref);
-            f[o + 17] = v.x;
-            f[o + 18] = v.y;
-            f[o + 19] = v.z;
-            return;
-        }
-        case "force": {
-            const v = value as Vec3;
-            const sf = store.memoryF;
-            const so = simOffset(world, ref);
-            sf[so + 20] = v.x;
-            sf[so + 21] = v.y;
-            sf[so + 22] = v.z;
-            return;
-        }
-        case "torque": {
-            const v = value as Vec3;
-            const sf = store.memoryF;
-            const so = simOffset(world, ref);
-            sf[so + 23] = v.x;
-            sf[so + 24] = v.y;
-            sf[so + 25] = v.z;
-            return;
-        }
-        case "invMass": {
-            const v = value as number;
-            store.memoryF[simOffset(world, ref) + 26] = v;
-            return;
-        }
-        case "invInertiaLocal": {
-            const m = value as Mat3;
-            const f = store.memoryF;
-            const o = simOffset(world, ref) + 36;
-            f[o] = m.cx.x;
-            f[o + 1] = m.cx.y;
-            f[o + 2] = m.cx.z;
-            f[o + 3] = m.cy.x;
-            f[o + 4] = m.cy.y;
-            f[o + 5] = m.cy.z;
-            f[o + 6] = m.cz.x;
-            f[o + 7] = m.cz.y;
-            f[o + 8] = m.cz.z;
-            return;
-        }
-        case "invInertiaWorld": {
-            const m = value as Mat3;
-            const f = store.memoryF;
-            const o = simOffset(world, ref) + 45;
-            f[o] = m.cx.x;
-            f[o + 1] = m.cx.y;
-            f[o + 2] = m.cx.z;
-            f[o + 3] = m.cy.x;
-            f[o + 4] = m.cy.y;
-            f[o + 5] = m.cy.z;
-            f[o + 6] = m.cz.x;
-            f[o + 7] = m.cz.y;
-            f[o + 8] = m.cz.z;
-            return;
-        }
-        case "minExtent": {
-            const v = value as number;
-            store.memoryF[simOffset(world, ref) + MIN_EXTENT] = v;
-            return;
-        }
-        case "maxExtent": {
-            const v = value as Vec3;
-            const f = store.memoryF;
-            const o = simOffset(world, ref);
-            f[o + 55] = v.x;
-            f[o + 56] = v.y;
-            f[o + 57] = v.z;
-            return;
-        }
-        case "linearDamping": {
-            const v = value as number;
-            store.memoryF[simOffset(world, ref) + 58] = v;
-            return;
-        }
-        case "angularDamping": {
-            const v = value as number;
-            store.memoryF[simOffset(world, ref) + 59] = v;
-            return;
-        }
-        case "gravityScale": {
-            const v = value as number;
-            store.memoryF[simOffset(world, ref) + 60] = v;
-            return;
-        }
-        case "bodyId": {
-            const v = value as number;
-            store.memoryU[simOffset(world, ref) + BODY_ID] = v;
-            return;
-        }
-        case "flags": {
-            const v = value as number;
-            store.memoryU[simOffset(world, ref) + FLAGS] = v;
-            return;
-        }
-        default:
-            throw new Error("unknown body sim field");
-    }
 }
 
 /** `sf` may be a `bodyStore.memoryF` the caller read once, valid until its next kernel call that can allocate. */

@@ -7,7 +7,6 @@ export function updateBroadPhasePairs(world: WorldState): void {
     k.pairsBegin(world.worldId, threads(world.ecsState));
     if (advanceStep(world.ecsState) !== 0)
         throw new Error("physics: pair pass invoked a user callback");
-    world.broadPhase.store.refreshIfStale();
     world.manifoldStore.refreshViews();
     world.bodyStore.refreshViews();
 }

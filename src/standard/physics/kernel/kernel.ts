@@ -409,35 +409,9 @@ export type Kernel = {
     ): void;
     shapeMaterialCount(world: number, id: number): number;
 
-    // World-local tree pools, pair membership and moves. Pass zero to retain a capacity.
-    reserveBroad(capS: number, capK: number, capD: number, setCap: number): number;
     bodyShouldBodiesCollide(bodyA: number, bodyB: number): number;
     broadLayoutPtr(): number;
     broadTreeCap(i: number): number;
-    reserveTreeWork(depth: number, words: number): number;
-    treeCreateProxy(
-        index: number,
-        lx: number,
-        ly: number,
-        lz: number,
-        hx: number,
-        hy: number,
-        hz: number,
-        hi: number,
-        lo: number,
-        user: number,
-    ): number;
-    treeDestroyProxy(index: number, id: number): void;
-    treeEnlargeProxy(
-        index: number,
-        id: number,
-        lx: number,
-        ly: number,
-        lz: number,
-        hx: number,
-        hy: number,
-        hz: number,
-    ): void;
     broadBufferMove(key: number): void;
     broadIsMoved(key: number): number;
     treeMutateResident(
@@ -470,22 +444,6 @@ export type Kernel = {
         userHigh: number,
         limit: number,
     ): number;
-    treeQuery(
-        ptr: number,
-        cap: number,
-        root: number,
-        count: number,
-        lx: number,
-        ly: number,
-        lz: number,
-        hx: number,
-        hy: number,
-        hz: number,
-        mh: number,
-        ml: number,
-        all: number,
-        state: number,
-    ): void;
     broadCreateProxy(
         type: number,
         lx: number,
@@ -510,16 +468,6 @@ export type Kernel = {
         hy: number,
         hz: number,
     ): void;
-    broadEnlargeProxy(
-        key: number,
-        lx: number,
-        ly: number,
-        lz: number,
-        hx: number,
-        hy: number,
-        hz: number,
-    ): void;
-    broadEnsureSet(capacity: number): void;
     broadAddPair(a: number, b: number, child: number): number;
     broadRemovePair(a: number, b: number, child: number): number;
 
@@ -830,7 +778,6 @@ export type Kernel = {
     jointArrayPtr(key: number): number;
     jointReadWord(key: number, index: number, field: number): number;
     meshCacheCapacity(worldId: number): number;
-    freeMeshCache(contactId: number): void;
     dispatchContacts(count: number): void;
 
     // Solve columns are reserved while workers are parked. With no pool,

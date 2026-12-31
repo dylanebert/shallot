@@ -150,12 +150,12 @@ test("compound uploads use Box3D header, tree, material and child-blob offsets",
         );
         expect(u(2)).toBe(bytes.length);
         expect(u(10)).toBe(96);
-        expect(u(11)).toBe(compound.tree.nodeCount);
+        expect(u(11)).toBe(compound.tree.length / 8);
         expect(new Uint32Array(bytes.buffer, bytes.byteOffset + 12, 6)).toEqual(
-            compound.tree.compoundNodes!.slice(0, 6),
+            compound.tree.slice(0, 6),
         );
-        expect(u(9)).toBe(compound.tree.compoundNodes![7]);
-        expect(u(12)).toBe(96 + compound.tree.nodeCount * 32);
+        expect(u(9)).toBe(compound.tree[7]);
+        expect(u(12)).toBe(96 + (compound.tree.length / 8) * 32);
         expect(u(13)).toBe(compound.materialCount);
         expect(u(14)).toBe(u(12) + compound.materialCount * 40);
         expect(u(16) % 8).toBe(0);

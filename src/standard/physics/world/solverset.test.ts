@@ -2,9 +2,9 @@ import { expect, test } from "bun:test";
 import { restore, snapshot } from "../api/snapshot";
 import { SetType } from "../common/constants";
 import { BodyType } from "../common/types";
-import { bodySimSlot, setSimField, simBodyId } from "../kernel/bodycolumns";
+import { bodySimSlot, simBodyId } from "../kernel/bodycolumns";
 import { BodyField, bodyField } from "../kernel/bodyrecords";
-import { SIM_STRIDE } from "../kernel/columns";
+import { CENTER0, SIM_STRIDE } from "../kernel/columns";
 import { islandField } from "../kernel/islandcolumns";
 import { jointArrayCount, jointArrayKey, jointAt } from "../kernel/jointcolumns";
 import { JointField, jointCapacity, jointField } from "../kernel/jointrecords";
@@ -80,13 +80,11 @@ test("solver-set moves preserve all sim fields and fix body/island/joint slots t
                 position: { x: i * 10 + 1, y: i, z: 0 },
             });
             distanceJoint(world, a, b);
-            const slot = bodySimSlot(
-                bodyField(world, a, BodyField.setIndex),
-                bodyField(world, a, BodyField.localIndex),
-            );
-            setSimField(world, slot, "force", { x: i + 0.25, y: -i, z: 2 });
-            setSimField(world, slot, "torque", { x: 3, y: i + 0.5, z: -1 });
-            setSimField(world, slot, "center0", { x: 7, y: 8, z: i + 0.75 });
+            const sims = world.bodyStore.simColumns(bodyField(world, a, BodyField.setIndex)).simF;
+            const o = bodyField(world, a, BodyField.localIndex) * SIM_STRIDE;
+            // Force, torque and the start center.
+            sims.set([i + 0.25, -i, 2, 3, i + 0.5, -1], o + 20);
+            sims.set([7, 8, i + 0.75], o + CENTER0);
             return { a, b };
         });
         createTestBody(sibling, { type: BodyType.Static, position: { x: 99, y: 88, z: 77 } });

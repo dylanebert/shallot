@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { World } from "../../engine";
 import { restore, snapshot } from "./api/snapshot";
-import { isMoved } from "./collision/broadphase";
+import { isMoved, proxyCounts, proxyKey } from "./collision/broadphase.fixture";
 import { BodyType, defaultQueryFilter } from "./common/types";
 import { EventKind, eventCount } from "./kernel/eventbuffers";
 import { queryColumns } from "./kernel/querycolumns";
@@ -120,9 +120,9 @@ for (const filtered of [false, true]) {
     });
 }
 
-for (const claimed of [false, true]) {
+for (const populated of [false, true]) {
     for (const previouslyOwned of [false, true]) {
-        test(`snapshot reinstates resident initialization, proxies, moves, ray and tick hashes: ${claimed ? "claimed" : "unclaimed"}, ${previouslyOwned ? "previous owner" : "fresh kernel"}`, () => {
+        test(`snapshot reinstates proxies, moves, ray and tick hashes: ${populated ? "populated" : "empty"}, ${previouslyOwned ? "previous owner" : "fresh kernel"}`, () => {
             const owner = new World();
             if (previouslyOwned) {
                 const prior = createTestWorld({}, owner);
@@ -138,7 +138,7 @@ for (const claimed of [false, true]) {
                 { gravity: { x: 0, y: 0, z: 0 }, enableSleep: false },
                 owner,
             );
-            if (claimed) {
+            if (populated) {
                 const bodies = [0, 0.25, 4, 4.25].map((x) => {
                     const body = createTestBody(source, {
                         type: BodyType.Dynamic,
@@ -157,20 +157,20 @@ for (const claimed of [false, true]) {
                 });
             }
             const saved = snapshot(source);
-            const proxies = source.broadPhase.trees.map((tree) => tree.proxyCount);
+            const proxies = proxyCounts(source);
             const moved = Array.from({ length: proxies[2] }, (_, id) =>
-                isMoved(source.broadPhase, BodyType.Dynamic, id),
+                isMoved(source, proxyKey(id, BodyType.Dynamic)),
             );
-            expect(proxies).toEqual([0, 0, claimed ? 4 : 0]);
-            expect(moved).toEqual(claimed ? [true, true, true, true] : []);
+            expect(proxies).toEqual([0, 0, populated ? 4 : 0]);
+            expect(moved).toEqual(populated ? [true, true, true, true] : []);
             const expectedRay = castRayClosest(source, 0);
-            expect(expectedRay.hit).toBe(claimed);
+            expect(expectedRay.hit).toBe(populated);
             const expected: bigint[] = [];
             try {
                 for (let tick = 0; tick < 12; tick++) {
                     stepTestWorld(source, 1 / 60);
                     if (tick === 0)
-                        expect(eventCount(source, EventKind.ContactBegin)).toBe(claimed ? 1 : 0);
+                        expect(eventCount(source, EventKind.ContactBegin)).toBe(populated ? 1 : 0);
                     expected.push(hashWorldState(source));
                 }
             } finally {
@@ -179,10 +179,10 @@ for (const claimed of [false, true]) {
             const target = createTestWorld({}, owner);
             try {
                 restore(target, saved);
-                expect(target.broadPhase.trees.map((tree) => tree.proxyCount)).toEqual(proxies);
+                expect(proxyCounts(target)).toEqual(proxies);
                 expect(
                     Array.from({ length: proxies[2] }, (_, id) =>
-                        isMoved(target.broadPhase, BodyType.Dynamic, id),
+                        isMoved(target, proxyKey(id, BodyType.Dynamic)),
                     ),
                 ).toEqual(moved);
                 expect(castRayClosest(target, 0)).toEqual(expectedRay);
@@ -190,7 +190,7 @@ for (const claimed of [false, true]) {
                     stepTestWorld(target, 1 / 60);
                     expect(hashWorldState(target), `tick ${tick}`).toBe(expected[tick]);
                     if (tick === 0)
-                        expect(eventCount(target, EventKind.ContactBegin)).toBe(claimed ? 1 : 0);
+                        expect(eventCount(target, EventKind.ContactBegin)).toBe(populated ? 1 : 0);
                 }
             } finally {
                 destroyTestWorld(target);

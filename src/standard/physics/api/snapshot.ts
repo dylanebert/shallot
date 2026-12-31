@@ -1,6 +1,5 @@
 import { assertQueryWorld, kernel } from "../kernel/kernel";
 import { queryColumns } from "../kernel/querycolumns";
-import type { CheckpointStore } from "../kernel/views";
 import type { WorldState } from "../world/world";
 import { worldIsValid } from "../world/world";
 
@@ -15,15 +14,13 @@ export interface PhysicsSnapshot {
     readonly bytes: Uint8Array;
 }
 
-type StoreName = "body" | "shape" | "manifold" | "broadPhase" | "broadStore" | "query";
+type StoreName = "body" | "shape" | "manifold" | "query";
 type StoreMarker = { readonly snapshotStore: StoreName };
 
 const STORE_MARKERS: Record<StoreName, StoreMarker> = {
     body: Object.freeze({ snapshotStore: "body" }),
     shape: Object.freeze({ snapshotStore: "shape" }),
     manifold: Object.freeze({ snapshotStore: "manifold" }),
-    broadPhase: Object.freeze({ snapshotStore: "broadPhase" }),
-    broadStore: Object.freeze({ snapshotStore: "broadStore" }),
     query: Object.freeze({ snapshotStore: "query" }),
 };
 
@@ -32,8 +29,6 @@ function snapshotStores(state: WorldState): Map<object, StoreName> {
         [state.bodyStore, "body"],
         [state.shapeStore, "shape"],
         [state.manifoldStore, "manifold"],
-        [state.broadPhase, "broadPhase"],
-        [state.broadPhase.store, "broadStore"],
     ]);
     if (state.queryColumns) stores.set(state.queryColumns, "query");
     return stores;
@@ -162,7 +157,7 @@ function restoreClone<T>(
 
 type SnapshotState = {
     world: WorldState;
-    checkpoints: Partial<Record<StoreName, unknown>>;
+    syncCount: number;
     /** plain data an owner records beside the solver; {@link restore} ignores it */
     bindings?: unknown;
 };
@@ -178,15 +173,6 @@ export function snapshot(state: WorldState, bindings?: unknown): PhysicsSnapshot
     const stores = snapshotStores(state);
     const opaque = new WeakSet<object>();
     for (const data of state.geometryIdentityValues.values()) opaque.add(data);
-    const checkpoints: Partial<Record<StoreName, unknown>> = {};
-    for (const [store, name] of stores) {
-        checkpoints[name] = clone(
-            (store as CheckpointStore).captureCheckpoint(),
-            new Map(),
-            stores,
-            opaque,
-        );
-    }
     const seen = state.ecsState
         ? new Map<object, unknown>([[state.ecsState, null]])
         : new Map<object, unknown>();
@@ -194,7 +180,7 @@ export function snapshot(state: WorldState, bindings?: unknown): PhysicsSnapshot
         // The ECS owner is identity, not solver data; snapshots never clone or retain it.
         state: {
             world: clone(state, seen, stores, opaque),
-            checkpoints,
+            syncCount: state.bodyStore.syncCount,
             bindings,
         },
         bytes: new Uint8Array(k.memory.buffer, pointer, length).slice(),
@@ -229,12 +215,10 @@ export function restore(state: WorldState, snapshot: PhysicsSnapshot): void {
         maxCapacity: state.maxCapacity,
     };
     const saved = snapshot.state as SnapshotState;
-    const stores: Record<StoreName, CheckpointStore> = {
+    const stores: Record<StoreName, object> = {
         body: state.bodyStore,
         shape: state.shapeStore,
         manifold: state.manifoldStore,
-        broadPhase: state.broadPhase,
-        broadStore: state.broadPhase.store,
         query: queryColumns(state),
     };
     const opaque = new WeakSet<object>();
@@ -242,11 +226,7 @@ export function restore(state: WorldState, snapshot: PhysicsSnapshot): void {
     restoreClone(saved.world, new Map(), stores, state, opaque);
     // World identity and capacity belong to the target handle, not the snapshot's source handle.
     Object.assign(state, identity, { queryColumns: stores.query });
-    for (const name of Object.keys(saved.checkpoints) as StoreName[]) {
-        stores[name].restoreCheckpoint(
-            restoreClone(saved.checkpoints[name], new Map(), stores, undefined, opaque),
-        );
-    }
+    state.bodyStore.syncCount = saved.syncCount;
     const k = kernel(state.ecsState);
     const pointer = k.worldSnapshotBuffer(snapshot.bytes.byteLength) >>> 0;
     new Uint8Array(k.memory.buffer, pointer, snapshot.bytes.byteLength).set(snapshot.bytes);

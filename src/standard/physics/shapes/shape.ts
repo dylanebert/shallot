@@ -236,7 +236,6 @@ export function getShapeCentroid(
 }
 
 export function setShapeFilter(world: WorldState, shape: Shape, filter: Filter): void {
-    world.broadPhase.store.initialize();
     writeShapeFilterValue(world, shape, filter, true);
 }
 
@@ -328,7 +327,6 @@ function createShapeInternal(
     world.shapeStore.writeMaterials(world, shape, materials);
     k.shapeFinishGeometry(world.worldId, shape);
 
-    world.broadPhase.store.initialize();
     k.shapeFinishCreate(
         world.worldId,
         shape,

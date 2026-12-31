@@ -328,7 +328,6 @@ export function bodySetProperty(
 }
 export function bodySetType(world: WorldState, body: number, type: BodyType): void {
     world.locked = true;
-    world.broadPhase.store.initialize();
     kernel(world.ecsState).bodySetType(world.worldId, body, type);
     world.locked = false;
 }

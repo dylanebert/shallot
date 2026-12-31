@@ -162,8 +162,7 @@ test("every reachable WorldState in a stepped contact, sleeping-island and joint
         function visit(value: unknown): void {
             if (value === null || typeof value !== "object" || seen.has(value)) return;
             seen.add(value);
-            if ("bodyStore" in value && "broadPhase" in value && "worldId" in value)
-                expect(value).toBe(state);
+            if ("bodyStore" in value && "worldId" in value) expect(value).toBe(state);
             if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer) return;
             if (value instanceof Map)
                 for (const [key, item] of value) {

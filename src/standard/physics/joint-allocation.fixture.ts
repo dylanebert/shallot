@@ -1,4 +1,3 @@
-import { bufferMove } from "./collision/broadphase";
 import { contactCount } from "./collision/contact";
 import { updateBroadPhasePairs } from "./collision/pairs";
 import { BodyType } from "./common/types";
@@ -104,7 +103,9 @@ export function jointAllocationSubject(state: WorldState, control?: () => void):
                 throw new Error("joint allocation subject lost its internal event");
             destroyJointInternal(state, id, false);
         }
-        for (let i = 0; i < proxies.length; ++i) bufferMove(state.broadPhase, proxies[i]!);
+        const k = kernel(state.ecsState);
+        k.bodySetActiveWorld(state.worldId);
+        for (let i = 0; i < proxies.length; ++i) k.broadBufferMove(proxies[i]!);
         updateBroadPhasePairs(state);
         if (contactCount(state) !== 0)
             throw new Error("joint allocation subject lost its pair filtering");

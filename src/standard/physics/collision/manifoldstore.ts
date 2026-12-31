@@ -55,16 +55,6 @@ export class ManifoldStore extends KernelViews {
         this.worldId = worldId;
         this.guardViews();
     }
-    override captureCheckpoint() {
-        return null;
-    }
-    override restoreCheckpoint(_state: unknown): void {}
-    freeSlot(id: number): void {
-        const k = kernel(this.ecsState);
-        k.bodySetActiveWorld(this.worldId);
-        k.freeManifolds(id);
-        k.freeMeshCache(id);
-    }
     protected deriveViews(): void {
         const k = kernel(this.ecsState);
         const cap = k.contactRecordCapacity(this.worldId) >>> 0;

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { World } from "../../../engine";
+import type { World } from "../../../engine";
 import {
     type BodyDef,
     BodyType,
@@ -8,7 +8,6 @@ import {
     defaultWorldDef,
     type ShapeDef,
 } from "../common/types";
-import { kernel } from "../kernel/kernel";
 import { createSphereShape } from "../shapes/shape";
 import { createFilterJoint, defaultJointDef } from "../solver/joint";
 import { bodyGetLinearVelocity, bodySetLinearVelocity, createBody } from "../world/body";
@@ -110,23 +109,6 @@ test("restore refuses a destroyed target even when a sibling is the only live Wo
     } finally {
         destroyWorld(sibling);
         if (!targetDestroyed) destroyWorld(target);
-    }
-});
-
-test("restoring a snapshot rebinds tree views before another proxy mutation", () => {
-    const world = makeWorld(new World());
-    try {
-        makeSphere(world, makeBody(world, { type: BodyType.Dynamic }));
-        const saved = snapshot(world);
-        restore(world, saved);
-        const broad = world.broadPhase;
-        expect(broad.store.trees).toBe(broad.trees);
-        expect(broad.trees[BodyType.Dynamic].ni.buffer).toBe(kernel(world.ecsState).memory.buffer);
-        const second = makeBody(world, { type: BodyType.Dynamic, position: { x: 4, y: 0, z: 0 } });
-        makeSphere(world, second);
-        expect(broad.trees[BodyType.Dynamic].proxyCount).toBe(2);
-    } finally {
-        destroyWorld(world);
     }
 });
 

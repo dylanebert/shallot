@@ -26,12 +26,7 @@ function measure(leaves: number) {
         })),
     })!;
     // Author the retained image before attaching it; queries never mutate its tree.
-    const tree = compound.tree;
-    tree.root = 0;
-    tree.nodeCount = 2 * leaves;
-    tree.proxyCount = leaves;
-    tree.freeList = -1;
-    const nodes=tree.compoundNodes!;
+    const nodes = compound.tree;
     nodes.fill(0);
     const floats=new Float32Array(nodes.buffer);
     function node(index:number,lower:number[],upper:number[],flags:number,height:number) {

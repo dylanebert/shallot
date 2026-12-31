@@ -74,12 +74,6 @@ export class ShapeStore extends KernelViews {
     private readonly _ids = new Map<number, { low: number; high: number; value: bigint }>();
     private _layout = new Uint32Array(0);
 
-    // Shape/material lifecycle metadata and contents are entirely native region data.
-    captureCheckpoint(): null {
-        return null;
-    }
-    restoreCheckpoint(_state: unknown): void {}
-
     /** Re-derive the column views over the current region. No-op before the kernel first reserves
      * shapes, and when the buffer, offset and capacity are those the views were derived at. */
     protected deriveViews(): void {

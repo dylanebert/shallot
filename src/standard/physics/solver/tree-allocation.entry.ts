@@ -1,7 +1,6 @@
 import { createApp } from "@dylanebert/shallot";
 import { BodyType } from "../common/types";
 import { init, shutdown } from "../kernel/kernel";
-import * as tree from "../kernel/treecolumns";
 import { createSphereShape } from "../shapes/shape";
 import {
     createTestBody,
@@ -38,7 +37,6 @@ export default async function create() {
     }
     const position = { x: 0, y: 1, z: 0 };
     const rotation = { v: { x: 0, y: 0, z: 0 }, s: 1 };
-    const box = { lowerBound: { x: -10, y: -10, z: -10 }, upperBound: { x: -9, y: -9, z: -9 } };
     let frame = 0;
     const app = await createApp({
         defaults: false,
@@ -56,11 +54,6 @@ export default async function create() {
                                 position.z = Math.floor(i / 32) * 3;
                                 bodySetTransform(solver, bodies[i]!, position, rotation);
                             }
-                            const t = solver.broadPhase.trees[BodyType.Kinematic];
-                            const proxy = tree.createProxy(t, box, 0, 1, 0);
-                            tree.enlargeProxy(t, proxy, box);
-                            tree.destroyProxy(t, proxy);
-                            tree.rebuild(t, false);
                             stepTestWorld(solver, 1 / 60, 4);
                         },
                     },

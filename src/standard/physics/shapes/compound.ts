@@ -5,7 +5,7 @@
 import { ALL_BITS_HI, ALL_BITS_LO } from "../common/constants";
 import type { AABB, Transform, Vec3 } from "../common/records";
 import { cloneMaterial, ShapeType, type SurfaceMaterial } from "../common/types";
-import * as tree from "../kernel/treecolumns";
+import { buildTree } from "../kernel/treecolumns";
 import {
     type Capsule,
     computeCapsuleAABB,
@@ -58,7 +58,8 @@ export type CompoundSphere = { sphere: Sphere; materialIndex: number };
 
 /** Runtime data for a compound shape (b3CompoundData), as a struct of arrays. */
 export type CompoundData = {
-    tree: tree.DynamicTree;
+    /** The baked inner tree, eight words a node, root first. */
+    tree: Uint32Array;
     materials: SurfaceMaterial[];
     materialCount: number;
     capsules: CompoundCapsule[];
@@ -298,10 +299,8 @@ export function createCompound(def: CompoundDef): CompoundData | null {
         );
     }
 
-    const t = tree.buildTree(boxes, ALL_BITS_HI, ALL_BITS_LO);
-
     return {
-        tree: t,
+        tree: buildTree(boxes, ALL_BITS_HI, ALL_BITS_LO),
         materials,
         materialCount: materials.length,
         capsules,

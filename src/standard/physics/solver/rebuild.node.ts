@@ -1,6 +1,7 @@
 import { afterAll, expect, setDefaultTimeout, test } from "bun:test";
 import { TIMEOUT } from "@dylanebert/shallot/testing";
 import { bunChild } from "../../../../scripts/bun-child";
+import { proxyCounts } from "../collision/broadphase.fixture";
 import { contactCount } from "../collision/contact";
 import type { WorldTransform } from "../common/records";
 import { type BodyDef, BodyType } from "../common/types";
@@ -86,13 +87,11 @@ if (process.env.PHYSICS_REBUILD_BULLET) {
                 },
                 0.2,
             );
-            expect(state.broadPhase.trees[BodyType.Dynamic]!.root).toBe(0);
             const poses = [];
             for (let i = 0; i < 3; ++i) {
                 stepWorld(state, 1 / 60, 1);
                 expect(contactCount(state)).toBeLessThan(256 * 3);
-                expect(state.broadPhase.trees[BodyType.Dynamic]!.root).toBe(0);
-                expect(state.broadPhase.trees[BodyType.Dynamic]!.proxyCount).toBe(41);
+                expect(proxyCounts(state)[BodyType.Dynamic]).toBe(41);
                 if (i === 0) expect(bodyTransform(state, bullet).p.x).toBeLessThan(position.x);
                 poses.push(bodyTransform(state, bullet), bodyTransform(state, target));
             }

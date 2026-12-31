@@ -12,12 +12,6 @@ export function queryColumns(world: WorldState): QueryColumns {
 
 /** World-owned views and input upload for the kernel query ABI. */
 export class QueryColumns extends KernelViews {
-    // Queries leave no logical state between calls; these columns are shared scratch.
-    captureCheckpoint(): null {
-        return null;
-    }
-    restoreCheckpoint(_state: unknown): void {}
-
     readonly world: WorldState;
     headerU = new Uint32Array(0);
     headerF = new Float32Array(0);
@@ -49,7 +43,6 @@ export class QueryColumns extends KernelViews {
     prepare(origin: Pos, filter?: QueryFilter): Kernel {
         const world = this.world;
         assertQueryWorld(world.ecsState, world.worldId);
-        world.broadPhase.store.initialize();
         const k = kernel(world.ecsState);
         k.shapeSetActiveWorld(world.worldId);
         const category = filter?.categoryBits ?? DEFAULT_CATEGORY_BITS;

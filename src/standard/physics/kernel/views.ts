@@ -1,44 +1,10 @@
 import type { World } from "../../../engine";
 import { type KernelState, kernel, kernelState, kernelViewKey, kernelViewsCurrent } from "./kernel";
 
-type ViewOwner = { ensureViews(): void };
-type ViewFields = { viewOwner: ViewOwner; viewData: Record<string, unknown> };
-
-/** Accessors resolve kernel views through their live owner. */
-export function guardViews(target: object, owner: ViewOwner): void {
-    const fields = target as ViewFields;
-    fields.viewOwner = owner;
-    fields.viewData = {};
-    for (const name of Object.keys(target)) {
-        const value = Object.getOwnPropertyDescriptor(target, name)!.value;
-        if (
-            !ArrayBuffer.isView(value) &&
-            !(Array.isArray(value) && value.length > 0 && value.every(ArrayBuffer.isView))
-        )
-            continue;
-        fields.viewData[name] = value;
-        Object.defineProperty(target, name, {
-            enumerable: true,
-            configurable: true,
-            get: function (this: ViewFields) {
-                this.viewOwner.ensureViews();
-                return this.viewData[name];
-            },
-            set: function (this: ViewFields, value: unknown) {
-                this.viewData[name] = value;
-            },
-        });
-    }
-}
-
-export interface CheckpointStore {
-    captureCheckpoint(): unknown;
-    restoreCheckpoint(state: unknown): void;
-}
-
 /** Stores expose current views, not arrays retained across a kernel allocation or restore. */
 export abstract class KernelViews {
     readonly ecsState: World | undefined;
+    private readonly _views: Record<string, ArrayBufferView> = {};
     private _viewKey = -1;
     private _refreshing = false;
     private readonly _kernel: KernelState;
@@ -52,18 +18,23 @@ export abstract class KernelViews {
         this.deriveViews = this.deriveViews.bind(this);
     }
 
-    abstract captureCheckpoint(): unknown;
-    abstract restoreCheckpoint(state: unknown): void;
-
+    /** Makes each typed-array field an accessor that derives the views first when they are stale. */
     protected guardViews(): void {
-        guardViews(this, this);
-    }
-    refreshIfStale(): void {
-        this.ensureViews();
-    }
-
-    get stale(): boolean {
-        return this._viewKey !== kernelViewKey(this.ecsState);
+        for (const [name, value] of Object.entries(this)) {
+            if (!ArrayBuffer.isView(value)) continue;
+            this._views[name] = value;
+            Object.defineProperty(this, name, {
+                enumerable: true,
+                configurable: true,
+                get: function (this: KernelViews) {
+                    this.ensureViews();
+                    return this._views[name];
+                },
+                set: function (this: KernelViews, value: ArrayBufferView) {
+                    this._views[name] = value;
+                },
+            });
+        }
     }
 
     ensureViews(): void {
@@ -74,11 +45,6 @@ export abstract class KernelViews {
             return;
         if (!this._refreshing && this._viewKey !== kernelViewKey(this.ecsState, this._kernel))
             this.refreshViews();
-    }
-
-    /** Derives views at the next read, after a change to what they derive from that the kernel's view epoch does not track. */
-    protected invalidateViews(): void {
-        this._viewKey = -1;
     }
 
     refreshViews(): void {
