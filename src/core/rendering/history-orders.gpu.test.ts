@@ -88,7 +88,7 @@ test("placements made before the renderer starts are drawn where they stand", as
     for (const eid of [31, 32]) expect(rows[table.rowIndex(eid) * 12]).toBe(eid);
 });
 
-test("a dropped draw that also moved placements on either side keeps the tick a moving one is drawn from", async () => {
+test("a dropped draw that also moved placements on either side keeps the tick a moving one is drawn from, and a restore cuts it", async () => {
     const { world } = moved()[0]!;
     const table = globalTransformTable(world);
     const camera = world.create();
@@ -135,6 +135,12 @@ test("a dropped draw that also moved placements on either side keeps the tick a 
     world.step(0);
     const { bytes } = await probeBuffer(world, table.buffer, { size: table.buffer.size });
     expect(new Float32Array(bytes)[table.rowIndex(mover) * 12]).toBeCloseTo(1.5, 5);
+
+    // A restore cuts interpolation even where it leaves the placement as it was.
+    world.restore(world.snapshot());
+    world.step(0);
+    const restored = await probeBuffer(world, table.buffer, { size: table.buffer.size });
+    expect(new Float32Array(restored.bytes)[table.rowIndex(mover) * 12]).toBe(2);
 });
 
 test("cleanup", () => disposeGpuApps(subjects()));

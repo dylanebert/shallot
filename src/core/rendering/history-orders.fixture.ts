@@ -340,6 +340,8 @@ export async function playHistory(app: App, seed: number, steps: number, paths: 
             if (abort) expect(() => world.step(delta)).toThrow("abort this draw");
             else {
                 world.step(delta);
+                // A frame no one read in must still leave each reader what it drew.
+                if (draw(2)) for (const p of placed) if (p.cpu) read(p);
                 if (!table || !world.gpu.frame) continue;
                 const { bytes } = await probeBuffer(world, table.buffer, {
                     size: table.buffer.size,

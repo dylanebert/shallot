@@ -603,7 +603,6 @@ export function prepareGlobalTransformFrame(world: World, encoder?: GPUCommandEn
                 copyRows(world, encoder, current.buffer, at, buffer, at, current.rowBytes);
             }
     runtime.tickCount = 0;
-    runtime.cpuPrepared = false;
     runtime.ranges.fill(0);
     runtime.historyDiscarded = false;
     marks.fill(0);
