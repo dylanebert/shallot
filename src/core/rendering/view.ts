@@ -792,7 +792,7 @@ export function cameraView(world: World, eid: number): View | undefined {
 
 /**
  * Releases views whose camera despawned or lost Camera, including recycled eids before their first frame.
- * PrepareViewsSystem calls this before binding; retained references prevent a replacement camera from
+ * PrepareViewsSystem calls this before binding, and a restore once it has ended; retained references prevent a replacement camera from
  * inheriting the previous camera's canvas or texture.
  */
 export function pruneViews(world: World): void {

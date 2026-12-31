@@ -9,7 +9,6 @@ import {
     CameraMode,
     DepthPrepass,
     DirectionalLight,
-    detachView,
     PointLight,
     RenderContext,
     RenderLayers,
@@ -21,7 +20,7 @@ import {
     Views,
     VolumetricLight,
 } from "../../core/rendering";
-import { resetInterpolation, Transform } from "../../core/transform";
+import { Transform } from "../../core/transform";
 import { lookAtRotation, type World } from "../../engine";
 import { probeBuffer } from "../../engine/runtime";
 import { octDecodeNormal, srgbToLinear1 } from "../../engine/utils";
@@ -566,8 +565,6 @@ async function play(world: World, seed: number, warnings: string[]) {
             if (draw(2)) world.add(eid, RenderLayers, { mask: 1 + draw(3) });
             // A prepass binds the shadow maps before the shadow pass draws them.
             if (draw(2)) world.add(eid, DepthPrepass);
-            // Until the next frame, a restore leaves the view of a shadow camera it took the id from.
-            detachView(world, eid);
             attachTexture(world, eid, { width: pick([4, 8]), height: 4 });
             cameras.push(eid);
             image = undefined;
@@ -735,14 +732,11 @@ async function play(world: World, seed: number, warnings: string[]) {
                 world.resource(abort).next = false;
             }
             crowds();
-            // How a dropped draw interpolates is core's, held by its history orders.
-            for (const eid of [...cameras, ...lights]) resetInterpolation(world, eid);
         },
         async draw() {
             const slide = draw(4) === 0;
             if (slide) world.resource(gliders).push(...cameras, ...lights);
             world.step(slide ? 1.5 / 60 : 0);
-            world.resource(gliders).length = 0;
             crowds();
             if (slide && world.time.fixedAlpha > 0) reach("a draw falls between two ticks");
             for (const eid of cameras)

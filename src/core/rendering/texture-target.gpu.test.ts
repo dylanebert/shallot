@@ -136,6 +136,26 @@ test("a recycled camera eid neither inherits nor is refused its predecessor's te
     world.destroy(recycled);
 });
 
+test("a camera created after a restore, with the id and generation of one it removed, attaches its own texture", () => {
+    const { world } = subjects()[1];
+    const image = world.snapshot();
+    const spawn = () => {
+        const eid = world.create();
+        world.add(eid, Transform);
+        world.add(eid, Camera);
+        return eid;
+    };
+    const removed = spawn();
+    const ref = world.ref(removed);
+    const texture = attachTexture(world, removed, { width: 4, height: 4 });
+    using destroyed = spyOn(texture, "destroy");
+    world.restore(image);
+    expect(destroyed).toHaveBeenCalledTimes(1);
+    const camera = spawn();
+    expect(world.ref(camera)).toBe(ref);
+    expect(attachTexture(world, camera, { width: 8, height: 8 })).not.toBe(texture);
+});
+
 test("texture final frames capture tight RGBA and refuse missing presentation; owned targets release", async () => {
     const app = subjects()[0];
     const { world } = app;

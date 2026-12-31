@@ -662,7 +662,17 @@ export const RenderingPlugin: Plugin = {
         PresentationSystem,
         EndFrameSystem,
     ],
-    recovery: recoverGlobalTransformHistory,
+    recovery(world) {
+        const history = recoverGlobalTransformHistory(world);
+        return {
+            snapshot: history.snapshot,
+            restore() {
+                history.restore();
+                // The next entity created can take a removed camera's id and generation, so its view goes now.
+                pruneViews(world);
+            },
+        };
+    },
     components: [
         CameraViewport,
         Anchor,
