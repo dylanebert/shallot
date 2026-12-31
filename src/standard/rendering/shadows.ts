@@ -398,7 +398,8 @@ interface ShadowRuntime {
     cascadeRects: Float32Array;
     cascadeFar: Float32Array;
     cascadeCover: Float32Array;
-    cascadeDepth: Float32Array;
+    /** Where each cascade camera was last put; no input of its box changes without moving it. */
+    cascadeEye: Float32Array;
     sunBias: Float64Array;
     sunTowardLight: Float64Array;
     sunCascades: number;
@@ -432,7 +433,7 @@ const createShadowRuntime = (): ShadowRuntime => {
         cascadeRects: new Float32Array(MAX_CASCADES * 4),
         cascadeFar: new Float32Array(MAX_CASCADES),
         cascadeCover: new Float32Array(MAX_CASCADES),
-        cascadeDepth: new Float32Array(MAX_CASCADES),
+        cascadeEye: new Float32Array(MAX_CASCADES * 3),
         sunBias: new Float64Array(2),
         sunTowardLight: new Float64Array(3),
         sunCascades: 0,
@@ -709,15 +710,17 @@ export function updateCascades(world: World, main: number): void {
             break;
         }
     }
-    // a pooled camera whose size or far no longer reads back what this pass wrote was posed from outside
-    // it (or its eid was recycled under the pool), so the boxes are rebuilt even when the inputs agree
+    // a pooled camera that no longer reads back what this pass wrote was posed from outside it, as by
+    // World.restore of an image taken before its draw, so the boxes are rebuilt even when the inputs agree
     if (!changed) {
+        const { translation } = world.storage(GlobalTransform);
         for (let i = 0; i < n; i++) {
             const cam = shadow.cascadeEids[i];
             if (cam === undefined) continue;
             if (
-                world.storage(Camera).size.get(cam) !== shadow.cascadeCover[i] ||
-                world.storage(Camera).far.get(cam) !== shadow.cascadeDepth[i]
+                translation.x.get(cam) !== shadow.cascadeEye[i * 3] ||
+                translation.y.get(cam) !== shadow.cascadeEye[i * 3 + 1] ||
+                translation.z.get(cam) !== shadow.cascadeEye[i * 3 + 2]
             ) {
                 changed = true;
                 break;
@@ -794,7 +797,7 @@ export function updateCascades(world: World, main: number): void {
         shadow.cascadeMeta[i * 4] = i; // tile index = cascade index (the VS reads cascadeRects[meta.x])
         shadow.cascadeFar[i] = farBound;
         shadow.cascadeCover[i] = _fit.extent[0];
-        shadow.cascadeDepth[i] = _fit.extent[1];
+        shadow.cascadeEye.set(_fit.eye, i * 3);
         const cam = shadow.cascadeEids[i];
         if (cam !== undefined) poseCascade(world, cam, _fit);
     }
@@ -1220,7 +1223,7 @@ export function resetPointShadows(world: World): void {
     shadow.slotWarned = false;
 }
 
-/** @internal Queue the selected caster set when the point atlas has encoded its draw. */
+/** @internal Make this frame's casters the incumbents once its draw is submitted, an empty set included. */
 export function commitPointCastersOnSubmit(world: World): void {
     const shadow = shadows(world);
     if (shadow.casterSelectionPending) world.onFrameSubmit(shadow.commitCasters);

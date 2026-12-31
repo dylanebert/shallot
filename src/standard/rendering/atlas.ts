@@ -403,6 +403,14 @@ function clearPointParams(world: World): void {
         _atlasState.pointF32[k * POINT_CASTER_FLOATS + 3] = -1;
 }
 
+function publishNoPointShadows(world: World): void {
+    const state = world.resource(atlasStateKey);
+    if (state.pointCleared) return;
+    clearPointParams(world);
+    world.gpu.device.queue.writeBuffer(state.pointParams!, 0, state.pointBuf);
+    state.pointCleared = true;
+}
+
 // The shared color-pass shadow group, cached on resource identity.
 
 /**
@@ -689,7 +697,8 @@ export function ensureCascadeAtlas(world: World): void {
  * Each face/cone culls independently; re-gather concatenates those survivors with a combo index so
  * one indirect draw per casting mesh covers all its combos in one atlas pass. The atlas eids lane
  * must bind that gathered list, not the producer's original list.
- * Without casters, clears parameters and records no pass or atlas allocation.
+ * Without casters, clears parameters and records no pass or atlas allocation. Casters with nothing to
+ * draw clear them too, so every surface reads lit.
  */
 export function renderPointShadows(
     world: World,
@@ -701,16 +710,56 @@ export function renderPointShadows(
     const _pointRegather = world.resource(pointRegather);
 
     if (!_atlasState.shadowReady) return;
+    commitPointCastersOnSubmit(world);
     if (_atlasState.pointFrameCount === 0) {
-        if (!_atlasState.pointCleared) {
-            clearPointParams(world);
-            world.gpu.device.queue.writeBuffer(_atlasState.pointParams!, 0, _atlasState.pointBuf);
-            _atlasState.pointCleared = true;
-        }
+        publishNoPointShadows(world);
         return;
     }
     ensurePointAtlas(world);
     _pointRegather.ensure(pointCasters(world) * 6, capacity);
+
+    // the combo viewProjs the VS projects by + their (caster, face) meta (dense, CPU-side in updatePointShadows).
+    // A missing combo view (wiring bug) is skipped — comboViewSlots writes the survivors' slots + original
+    // indices so we compact faceVP/comboMeta to the new dense index space the re-gather's combo index uses
+    const combos = pointComboEids(world);
+    const C = comboViewSlots(world, combos, _atlasState.comboSlots, _atlasState.comboIndices);
+
+    // Point re-gather can consume only one indirect source; draws from other sources must be skipped.
+    let D = 0;
+    let drawArgs: GPUBuffer | null = null;
+    let pairCount = 0;
+    let batchDropped = 0;
+    for (let k = 0; k < frameCount; k++) {
+        const item = frameDraws[k];
+        const casts = item.r.t.point && item.r.g.point;
+        if (!casts) continue;
+        const buf = world.gpu.root.unwrap(item.draw.args.indirect);
+        if (!drawArgs) {
+            drawArgs = buf;
+            pairCount = Math.floor((item.draw.args.viewStride ?? 0) / SHADOW_ARG_STRIDE);
+        } else if (buf !== drawArgs) {
+            batchDropped++;
+            continue;
+        }
+        _atlasState.castDraws[D++] = item;
+    }
+    if (batchDropped > 0) {
+        if (!_atlasState.batchDropWarned) {
+            _atlasState.batchDropWarned = true;
+            console.warn(
+                `standard: ${batchDropped} point-shadow caster(s) dropped — their producer's indirect buffer differs from the first casting draw's, and renderPointShadows batches only one indirect-buffer source per frame`,
+            );
+        }
+    } else {
+        _atlasState.batchDropWarned = false;
+    }
+    const typedPacked = world.resource(MeshDrawBuffers).packedEids;
+    const packed = typedPacked ? world.gpu.root.unwrap(typedPacked) : undefined;
+    // With nothing to draw, the atlas keeps the depth of what last cast into it.
+    if (D === 0 || C === 0 || !drawArgs || !packed || pairCount === 0) {
+        publishNoPointShadows(world);
+        return;
+    }
 
     // the caster params the FS samples (pos + source eid, near + depth/normal bias, + the spot basis —
     // right.xyz/coneTanHalf, up.xyz, fwd.xyz; coneTanHalf 0 routes the FS to the cube-face path). The tile
@@ -748,11 +797,6 @@ export function renderPointShadows(
         0,
         tileRects.length,
     );
-    // the combo viewProjs the VS projects by + their (caster, face) meta (dense, CPU-side in updatePointShadows).
-    // A missing combo view (wiring bug) is skipped — comboViewSlots writes the survivors' slots + original
-    // indices so we compact faceVP/comboMeta to the new dense index space the re-gather's combo index uses
-    const combos = pointComboEids(world);
-    const C = comboViewSlots(world, combos, _atlasState.comboSlots, _atlasState.comboIndices);
     const faceVP = pointFaceVP(world);
     const comboMeta = pointComboMeta(world);
     // meta.z carries the atlas side the point VS scales its tile box by, since PointShadows.atlas sizes it live
@@ -797,38 +841,6 @@ export function renderPointShadows(
         );
     }
 
-    // Point re-gather can consume only one indirect source; draws from other sources must be skipped.
-    let D = 0;
-    let drawArgs: GPUBuffer | null = null;
-    let pairCount = 0;
-    let batchDropped = 0;
-    for (let k = 0; k < frameCount; k++) {
-        const item = frameDraws[k];
-        const casts = item.r.t.point && item.r.g.point;
-        if (!casts) continue;
-        const buf = world.gpu.root.unwrap(item.draw.args.indirect);
-        if (!drawArgs) {
-            drawArgs = buf;
-            pairCount = Math.floor((item.draw.args.viewStride ?? 0) / SHADOW_ARG_STRIDE);
-        } else if (buf !== drawArgs) {
-            batchDropped++;
-            continue;
-        }
-        _atlasState.castDraws[D++] = item;
-    }
-    if (batchDropped > 0) {
-        if (!_atlasState.batchDropWarned) {
-            _atlasState.batchDropWarned = true;
-            console.warn(
-                `standard: ${batchDropped} point-shadow caster(s) dropped — their producer's indirect buffer differs from the first casting draw's, and renderPointShadows batches only one indirect-buffer source per frame`,
-            );
-        }
-    } else {
-        _atlasState.batchDropWarned = false;
-    }
-    const typedPacked = world.resource(MeshDrawBuffers).packedEids;
-    const packed = typedPacked ? world.gpu.root.unwrap(typedPacked) : undefined;
-    if (D === 0 || C === 0 || !drawArgs || !packed || pairCount === 0) return;
     _pointRegather.reserve(D);
     const encoder = world.frameEncoder()!;
 
@@ -877,7 +889,6 @@ export function renderPointShadows(
     replayPass(world, pass, _atlasState.pointBundle, _atlasState.pointProgram, D);
     endRenderPass(pass);
     world.gpu.indirect?.("standard:pointshadow", D);
-    commitPointCastersOnSubmit(world);
 }
 
 /**

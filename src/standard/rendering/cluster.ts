@@ -404,7 +404,7 @@ export interface Clusters {
     /** Projection values encoded in the current draw, committed to `last` after submission. */
     pending: Float32Array;
     pendingUsed: number;
-    /** Projection values last acknowledged after a successful frame submission. */
+    /** Projection values last acknowledged after a successful frame submission; NaN from a rebuild's encoding to its submission. */
     last: Float32Array;
     /** Stable callback for the current draw's encoded grid rebuild. */
     commitOnSubmit?: () => void;
@@ -569,6 +569,9 @@ export const UpdateLightClustersSystem: System = {
             }
         }
         if (!changed) return;
+        // The write below reaches the queue even when the draw is dropped with its dispatch, so nothing is
+        // current again until a submission.
+        _clusters.last.fill(Number.NaN, 0, used);
         world.gpu.device.queue.writeBuffer(
             _clusters.views!,
             0,

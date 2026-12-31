@@ -440,8 +440,12 @@ export function initializeMeshPreprocess(world: World): void {
     };
     world.onDispose(
         world.observeMembership(MeshInstance, (eid, present) => {
-            if (present) seedDefault(eid);
-            else {
+            if (present) {
+                seedDefault(eid);
+                // A restore marks only values that changed, and pairs form from marks.
+                const { mesh } = world.storage(MeshInstance);
+                mesh.set(eid, mesh.get(eid));
+            } else {
                 const pair = world.resource(meshPairsKey).entities[eid];
                 if (pair) detachSource(world, pair);
                 removeMeshPair(world, eid);

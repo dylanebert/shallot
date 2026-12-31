@@ -26,7 +26,7 @@ import { MeshRenderPlugin } from "./mesh-render";
 import { MeshDrawBuffers } from "./preprocess";
 import { Draws } from "./registry";
 
-setDefaultTimeout(TIMEOUT.node);
+setDefaultTimeout(TIMEOUT.gpu);
 const config = { defaults: false, plugins: [StandardRenderingPlugin, MeshRenderPlugin] };
 
 const layered = gpuScene(import.meta.path, config, (world) => {

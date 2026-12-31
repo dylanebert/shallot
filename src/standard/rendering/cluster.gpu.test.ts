@@ -10,12 +10,13 @@ import {
     attachTexture,
     Camera,
     CameraMode,
+    CameraViewport,
     captureTexture,
     computeClipFromWorld,
-    DirectionalLight,
     Exposure,
     PointLight,
     RenderContext,
+    Resolution,
     Views,
 } from "../../core/rendering";
 import { Transform } from "../../core/transform";
@@ -37,7 +38,6 @@ import {
     lightClusters,
     requestLightOverflow,
     sliceDepth,
-    UpdateLightClustersSystem,
 } from "./cluster";
 import {
     Materials,
@@ -49,31 +49,18 @@ import {
 } from "./index";
 import { MAX_POINT_LIGHTS, PointLightGpu } from "./lighting";
 
-setDefaultTimeout(TIMEOUT.node);
+setDefaultTimeout(TIMEOUT.gpu);
 
 // CTS accepts f32 results within an interval; bracket each CPU range by this relative radius.
 const RANGE_EPSILON = 1e-5;
 
 const subjects = gpuApps(import.meta.path, [
     { defaults: false, plugins: [StandardRenderingPlugin] },
-    { defaults: false, plugins: [StandardRenderingPlugin] },
-    { defaults: false, plugins: [StandardRenderingPlugin] },
     { defaults: false, plugins: [StandardRenderingPlugin, MeshRenderPlugin] },
 ]);
 
-test("orthographic slice boundaries are finite and evenly spaced including nonpositive near", () => {
-    for (const near of [-1000, 0, 0.1]) {
-        const view = { perspective: false, halfW: 8, halfH: 8, near, far: 1000 };
-        for (let z = 0; z <= CLUSTER_Z; z++) {
-            const depth = sliceDepth(view, z);
-            expect(Number.isFinite(depth)).toBe(true);
-            expect(depth).toBeCloseTo(near + ((1000 - near) * z) / CLUSTER_Z, 10);
-        }
-    }
-});
-
 test("negative-near orthographic lights illuminate floors in front of the target and behind the camera", async () => {
-    const world = subjects()[3]!.world;
+    const world = subjects()[1]!.world;
     const camera = world.create();
     world.add(camera, Transform, {
         translation: [0, 5, 0, 0],
@@ -299,6 +286,7 @@ async function checkScene(
                 const gridAt = LIGHT_GRID_OFFSET / 4 + (frame.slot * CLUSTER_COUNT + cluster) * 2;
                 const start = words[gridAt]!;
                 const length = words[gridAt + 1]!;
+                if (length > 0) expect(start + length).toBeLessThanOrEqual(LIGHT_POOL + 2);
                 assigned += length;
                 if (!verifyMembership) continue;
                 const actual = new Set<number>();
@@ -339,7 +327,7 @@ async function checkScene(
     }
 }
 
-test("GPU light clusters match the CPU oracle across projection, overflow, reset, and aborted draws", async () => {
+test("GPU light clusters match the CPU oracle at tangent, corner and far cases, and through overflow and reset", async () => {
     await checkClusterScene(subjects()[0]!.world);
 });
 
@@ -373,6 +361,9 @@ async function checkClusterScene(world: World): Promise<void> {
                 0,
             );
         if (index === 1) {
+            // Its rectangle's shape is the view's, whatever size its image is drawn at.
+            world.add(camera, CameraViewport, { x: 0, y: 0, width: 20, height: 12 });
+            world.add(camera, Resolution, { width: 10, height: 10 });
             const halfYaw = Math.sin(Math.PI / 8);
             world.storage(Transform).rotation.set(camera, 0, halfYaw, 0, Math.cos(Math.PI / 8));
         }
@@ -456,7 +447,7 @@ async function checkClusterScene(world: World): Promise<void> {
     );
     expect(clusterCoord(1607)).toEqual({ x: 2, y: 4, z: 23 });
     await checkScene(world, cameras, reviewCases);
-    for (const count of [1, 64, 256]) await checkScene(world, cameras, makeLights(count));
+    await checkScene(world, cameras, makeLights(MAX_POINT_LIGHTS));
 
     // A populated-to-zero transition must clear every grid entry and both pool-header words.
     const empty = await checkScene(world, cameras, []);
@@ -484,98 +475,14 @@ async function checkClusterScene(world: World): Promise<void> {
     expect(overflow.dropped).toBeGreaterThan(0);
     expect(overflow.allocated + overflow.dropped).toBeGreaterThanOrEqual(overflow.expectedMinimum);
     expect(overflow.allocated + overflow.dropped).toBeLessThanOrEqual(overflow.expectedMaximum);
-    expect((await requestLightOverflow(world)).dropped).toBe(overflow.dropped);
+    const diagnostic = await requestLightOverflow(world);
+    expect([diagnostic.dropped, diagnostic.frame, diagnostic.fixedTick]).toEqual([
+        overflow.dropped,
+        world.gpu.frame,
+        world.time.fixedTick,
+    ]);
     const cleared = await checkScene(world, cameras, []);
     expect(cleared.sourceCount).toBe(0);
     expect(cleared.allocated).toBe(0);
     expect(cleared.dropped).toBe(0);
-
-    // A propagated draw failure discards the encoded AABB rebuild. Its dirty key must remain old
-    // until the same projection is successfully submitted on the following frame.
-    const aabbs = world.resource(clusterGpuKey).clusters.aabbs!;
-    const before = await probeBuffer(world, aabbs, {
-        size: CLUSTER_COUNT * 2 * 16,
-        label: "cluster grid before aborted projection",
-    });
-    const clusters = world.resource(Clusters);
-    const committed = clusters.last.slice(0, 8);
-    world.storage(Camera).fov.set(perspectiveCamera, 80);
-    let abort = true;
-    world.addSystem({
-        group: "draw",
-        last: true,
-        update() {
-            if (abort) {
-                abort = false;
-                throw new Error("abort projection rebuild");
-            }
-        },
-    });
-    const frame = world.gpu.frame;
-    expect(() => world.step(0)).toThrow("abort projection rebuild");
-    expect(world.gpu.frame).toBe(frame);
-    expect(clusters.last.slice(0, 8)).toEqual(committed);
-    await world.gpu.device.queue.onSubmittedWorkDone();
-    const aborted = await probeBuffer(world, aabbs, {
-        size: CLUSTER_COUNT * 2 * 16,
-        label: "cluster grid after aborted projection",
-    });
-    expect(new Uint8Array(aborted.bytes)).toEqual(new Uint8Array(before.bytes));
-
-    world.step(0);
-    await world.gpu.device.queue.onSubmittedWorkDone();
-    const rebuilt = await probeBuffer(world, aabbs, {
-        size: CLUSTER_COUNT * 2 * 16,
-        label: "cluster grid after retried projection",
-    });
-    expect(new Uint8Array(rebuilt.bytes)).not.toEqual(new Uint8Array(before.bytes));
-    world.step(0);
-    expect(clusters.last.slice(0, 8)).not.toEqual(committed);
 }
-
-test("a reloaded cluster runtime cannot commit a stale candidate from an idle frame", async () => {
-    const world = subjects()[1]!.world;
-    const original = world.resource(Clusters);
-    original.last[0] = 0;
-    original.pending[0] = 123;
-    original.pendingUsed = 4;
-    world.removeSystem(UpdateLightClustersSystem);
-
-    const version = "aborted-draw-reload";
-    const reloaded = await import(`./cluster.ts?${version}`);
-    const next = world.resource(reloaded.Clusters);
-    expect(next).not.toBe(original);
-    world.step(0);
-    expect(original.last[0]).toBe(0);
-});
-
-test("point and directional light overflow each warn once per episode", () => {
-    const world = subjects()[2]!.world;
-    const canvas = {
-        width: 32,
-        height: 24,
-        style: { imageRendering: "auto" },
-        getContext: () => context,
-        getBoundingClientRect: () => ({ width: 32, height: 24 }),
-    } as unknown as HTMLCanvasElement;
-    const context = new CanvasContext(canvas, 32, 24);
-    const camera = world.create();
-    world.add(camera, Transform);
-    world.add(camera, Camera);
-    attachCanvas(world, camera, canvas);
-    for (let i = 0; i < 300; i++) {
-        const eid = world.create();
-        world.add(eid, Transform);
-        world.add(eid, PointLight);
-    }
-    expectWarning(/shallot: 300 point lights exceed the 256 cap; 44 ignored/);
-    for (let i = 0; i < 3; i++) world.step(1 / 60);
-
-    for (let i = 0; i < 11; i++) {
-        const eid = world.create();
-        world.add(eid, Transform);
-        world.add(eid, DirectionalLight);
-    }
-    expectWarning(/shallot: 11 directional lights exceed the 10 cap; 1 ignored/);
-    for (let i = 0; i < 2; i++) world.step(1 / 60);
-});

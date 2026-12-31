@@ -20,7 +20,7 @@ import { Materials, MeshMaterial, StandardMaterial } from "./material";
 import { MeshRenderPlugin } from "./mesh-render";
 import { DirectionalLightShadowMap, PointShadows } from "./shadows";
 
-setDefaultTimeout(TIMEOUT.node);
+setDefaultTimeout(TIMEOUT.gpu);
 const config = { defaults: false, plugins: [StandardRenderingPlugin, MeshRenderPlugin] };
 const directionalSubject = gpuScene(import.meta.path, config, (world) =>
     makeScene(world, "directional"),
