@@ -43,7 +43,8 @@ export function acquireFlyPublishLock(project: string): () => void {
                 renameSync(staging, lock);
                 return () => removeHolder(lock, holder);
             } catch (error) {
-                if (!["EEXIST", "ENOTEMPTY", "EPERM"].includes(code(error) ?? "")) throw error;
+                if (!["EEXIST", "ENOTEMPTY", "ENOTDIR", "EPERM"].includes(code(error) ?? ""))
+                    throw error;
             }
             let entries: string[];
             try {
