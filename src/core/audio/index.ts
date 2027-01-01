@@ -16,7 +16,9 @@ export const Clips: Resource<Clip[]> = {
 
 /** Playback data, with no voice or device state.
  * On restore, a once Sound survives only when its same runtime voice is still playing; otherwise
- * it is discarded. A once Sound created after the restore plays normally.
+ * it is discarded. A once Sound created after the restore plays normally, except that the same
+ * entity playing the same clip again before the next frame carries on with the voice still
+ * playing, so a tick replayed after a restore does not restart its sounds.
  */
 export const Sound = component(
     "Sound",
