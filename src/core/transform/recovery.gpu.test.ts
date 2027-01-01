@@ -6,7 +6,7 @@ import { attachCanvas, Camera, RenderingPlugin } from "../../core/rendering";
 import { CanvasContext } from "../../engine/app/canvas.fixture";
 import { GlobalTransform, globalTransformTable, probeBuffer, Time, Transform } from "../../index";
 
-setDefaultTimeout(TIMEOUT.node);
+setDefaultTimeout(TIMEOUT.gpu);
 await setupGlobals();
 
 test("built world recovery publishes restored fields and discards old interpolation without altering pacing or GPU frame", async () => {

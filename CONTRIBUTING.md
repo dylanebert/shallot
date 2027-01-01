@@ -50,7 +50,7 @@ Only `scripts/lavapipe.sh` needs Docker, running amd64 containers natively or un
 bun run build
 bun check                       # or bun check <changed source paths>
 bun test src/core/input/devices.test.ts # selected cheap subject
-bun test src/core/mesh/attributes.gpu.test.ts # selected GPU subject
+bun test src/core/mesh/mesh.gpu.test.ts # selected GPU subject
 cargo fmt --check
 cargo test -p shallot-physics
 bunx playwright test -c examples/minimal # selected browser subject
@@ -243,7 +243,7 @@ bun test ./src/standard/physics/solver/step.gold.node.ts ./diagnostics/box3d-par
 |---|---|
 | Kernel speedup, unchanged behavior | Kernel; `diagnostics/box3d-parity/ab.ts` on the claim |
 | Kernel behavior or native boundary | Kernel; the affected `diagnostics/box3d-parity` oracles |
-| TypeScript API, ECS bridge, world or pool ownership | Common; the non-allocation `*.node.ts` under `src/core/physics` and `src/standard/physics`; `src/engine/app/plugins.node.ts`; `src/core/transform/{recovery,composition}.node.ts`; `src/core/rendering/{global-transform,physics-interpolation}.node.ts` |
+| TypeScript API, ECS bridge, world or pool ownership | Common; the non-allocation `*.node.ts` under `src/standard/physics`; `src/engine/app/plugins.node.ts`; `src/core/transform/{recovery,composition}.gpu.test.ts`; `src/core/rendering/{global-transform,physics-interpolation}.node.ts` |
 | Allocation or lifecycle | Common; the affected `*allocation.node.ts` under `src/standard/physics` |
 | Character or Player | Common; `src/standard/physics/character-allocation.node.ts`; `examples/first-person/src/*.node.ts` |
 | Checks or documentation only | The changed checks; `bun check`; `bun run lint` |

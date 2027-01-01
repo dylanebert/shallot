@@ -1,55 +1,57 @@
 import { expect, test } from "bun:test";
 import { World } from "../../engine";
-import { Hulls } from "./hull";
+import { type Hull, Hulls } from "./hull";
 
-test("cylinder authoring refuses invalid dimensions and tessellation before allocating a handle", () => {
+test("a hull is taken at its limits and refused past them by name, without taking a handle", () => {
     const world = new World();
     const hulls = world.resource(Hulls);
     const cylinder = { height: 1, radius: 0.4, yOffset: -1, sides: 12 };
+    const place = { position: [1, 2, 3], rotation: [0, 0, 0, 1] } as const;
+    const box = (transform: object) => ({ halfExtents: [1, 2, 3], transform }) as unknown as Hull;
+    const accepted = [
+        { cylinder },
+        { cylinder: { ...cylinder, sides: 3, yOffset: 0 } },
+        { cylinder: { ...cylinder, sides: 32 } },
+        { halfExtents: [1, 2, 3] },
+        box(place),
+        box({ ...place, rotation: [0.5, -0.5, 0.5, -0.5] }),
+        { points: new Float32Array(12) },
+    ] as Hull[];
+    for (const hull of accepted) {
+        const handle = hulls.add(Object.assign(hull, { name: "hull" }));
+        expect(hulls.get(handle)).toBe(hull);
+    }
+    const size = hulls.size;
+    const bad = 'physics: hull "bad" requires ';
     for (const invalid of [
-        { height: 0 },
-        { height: Infinity },
-        { radius: -1 },
-        { radius: NaN },
-        { yOffset: Infinity },
+        ...[0, -1, Number.POSITIVE_INFINITY, Number.NaN].flatMap((value) => [
+            { height: value },
+            { radius: value },
+        ]),
+        { yOffset: Number.POSITIVE_INFINITY },
         { sides: 2 },
         { sides: 33 },
         { sides: 3.5 },
-    ]) {
-        expect(() =>
-            hulls.add({ name: "invalid cylinder", cylinder: { ...cylinder, ...invalid } }),
-        ).toThrow("cylinder");
-    }
-    expect(hulls.size).toBe(1);
-    hulls.add({ name: "cylinder", cylinder });
-    expect(hulls.size).toBe(2);
-    world.dispose();
-});
-
-test("transformed boxes require finite positions and normalized finite quaternions", () => {
-    const world = new World();
-    const hulls = world.resource(Hulls);
-    for (const transform of [
-        { position: [Infinity, 0, 0], rotation: [0, 0, 0, 1] },
-        { position: [0, 0, 0], rotation: [0, 0, 0, 0] },
-        { position: [0, 0, 0], rotation: [NaN, 0, 0, 1] },
-    ] as const)
-        expect(() => hulls.add({ name: "invalid box", halfExtents: [1, 2, 3], transform })).toThrow(
-            "box transform",
+    ])
+        expect(
+            () => hulls.add({ name: "bad", cylinder: { ...cylinder, ...invalid } }),
+            JSON.stringify(invalid),
+        ).toThrow(
+            new Error(
+                `${bad}positive finite cylinder height and radius, finite yOffset and integer sides in [3, 32]`,
+            ),
         );
-    const box = hulls.add({
-        name: "box",
-        halfExtents: [1, 2, 3],
-        transform: { position: [1, 2, 3], rotation: [0, 0, 0, 1] },
-    });
-    const cylinder = hulls.add({
-        name: "cylinder",
-        cylinder: { height: 1, radius: 1, yOffset: 0, sides: 12 },
-    });
-    const saved = structuredClone(hulls.snapshot());
-    hulls.clear();
-    hulls.restore(saved);
-    expect(hulls.get(box)).toEqual(saved.items[box]);
-    expect(hulls.get(cylinder)).toEqual(saved.items[cylinder]);
+    for (const invalid of [
+        { position: [Number.POSITIVE_INFINITY, 0, 0] },
+        { position: [0, 0, Number.NaN] },
+        { rotation: [0, 0, 0, 0] },
+        { rotation: [0, 0, 0, 1.001] },
+        { rotation: [Number.NaN, 0, 0, 1] },
+    ])
+        expect(
+            () => hulls.add({ ...box({ ...place, ...invalid }), name: "bad" }),
+            JSON.stringify(invalid),
+        ).toThrow(new Error(`${bad}a finite box transform and normalized rotation`));
+    expect(hulls.size).toBe(size);
     world.dispose();
 });

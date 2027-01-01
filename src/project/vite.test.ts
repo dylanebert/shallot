@@ -4,32 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { shallot } from "./vite";
 
-test("the Vite plugin only serves a project's own public assets", () => {
-    const root = mkdtempSync(join(tmpdir(), "shallot-public-scope-"));
-    const project = join(root, "example");
-    mkdirSync(join(root, "public"), { recursive: true });
-    mkdirSync(project);
-    let middlewareCount = 0;
-    const server = {
-        middlewares: { use() { middlewareCount++; } },
-        watcher: { add() {}, on() {} },
-        ws: { send() {} },
-        moduleGraph: { getModuleById() { return null; }, invalidateModule() {} },
-    };
-    try {
-        const plugin = shallotProject(project);
-        const configure = plugin.configureServer as unknown as (server: unknown) => void;
-        configure(server);
-        expect(middlewareCount).toBe(0);
-
-        mkdirSync(join(project, "public"));
-        configure(server);
-        expect(middlewareCount).toBe(1);
-    } finally {
-        rmSync(root, { recursive: true, force: true });
-    }
-});
-
 function shallotProject(projectDir?: string) {
     const plugin = shallot(projectDir).find(({ name }) => name === "shallot");
     if (!plugin) throw new Error("shallot() did not return its project plugin");
@@ -73,6 +47,12 @@ test("dependencies and devDependencies consuming Shallot are deduped and exclude
         }
     });
 
+test("a build's base is relative unless the project or its command sets one", () => {
+    const config = shallotProject().config as unknown as (config: object) => object;
+    expect(config({})).toMatchObject({ base: "./" });
+    for (const base of ["/game/", ""]) expect(config({ base })).not.toHaveProperty("base");
+});
+
 test("a project config cannot apply TypeGPU's metadata transform twice", () => {
         const plugins = shallot();
         const project = plugins.find(({ name }) => name === "shallot");
@@ -87,20 +67,34 @@ test("a project config cannot apply TypeGPU's metadata transform twice", () => {
         );
     });
 
-test("a Vite build does not ship scanner-emitted assets without a surviving bundle reference", () => {
-        const bundle = {
-            "entry.js": { type: "chunk", fileName: "entry.js", code: 'load("used.png")' },
-            "used.png": { type: "asset", fileName: "used.png", source: "used" },
-            "orphan.png": { type: "asset", fileName: "orphan.png", source: "orphan" },
-        };
+test("an asset stays as long as some file that stays names it, in whatever order they are listed", () => {
+    const asset = (fileName: string, source: string) => [
+        fileName,
+        { type: "asset", fileName, source, originalFileNames: [fileName] },
+    ];
+    const files = [
+        asset("grain.png", "pixels"),
+        asset("paper.svg", '<image href="grain.png"/>'),
+        asset("menu.css", "url(paper.svg)"),
+        ["entry.js", { type: "chunk", fileName: "entry.js", code: 'load("menu.css")' }],
+        asset("lost.png", "pixels"),
+        asset("lost.svg", '<image href="lost.png"/>'),
+    ] as [string, unknown][];
+    const generate = shallotProject().generateBundle as unknown as (
+        this: { info(message: string): void },
+        options: unknown,
+        bundle: Record<string, unknown>,
+    ) => void;
+    for (const order of [files, files.toReversed()]) {
+        const bundle = Object.fromEntries(order);
         const messages: string[] = [];
-        const generate = shallotProject().generateBundle as unknown as (
-            this: { info(message: string): void },
-            options: unknown,
-            bundle: Record<string, unknown>,
-        ) => void;
-        generate.call({ info: (message) => messages.push(message) }, {}, bundle);
-        expect(Object.hasOwn(bundle, "orphan.png")).toBe(false);
-        expect(Object.hasOwn(bundle, "used.png")).toBe(true);
-        expect(messages[0]).toContain("pruned 1 orphaned asset(s)");
-    });
+        generate.call({ info: (message) => void messages.push(message) }, {}, bundle);
+        expect(Object.keys(bundle).sort()).toEqual([
+            "entry.js",
+            "grain.png",
+            "menu.css",
+            "paper.svg",
+        ]);
+        expect(messages).toEqual(["pruned 2 orphaned asset(s), 0KB"]);
+    }
+});

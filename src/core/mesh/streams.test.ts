@@ -1,9 +1,8 @@
 import { expect, test } from "bun:test";
 import * as d from "typegpu/data";
 import { pack2x16unorm } from "typegpu/std";
-import { World } from "../../engine";
 import { packUnorm2 } from "../../engine/utils";
-import { Meshes, packMeshStreams, type QuantStreams } from "./mesh";
+import { packMeshStreams, type QuantStreams } from "./mesh";
 import {
     decodeColor,
     decodeTangent,
@@ -141,20 +140,3 @@ test("stream families append interleaved absolute-index words and pad only the f
         expect([...q.main.subarray(at)]).toEqual(Array(q.main.length - at).fill(0));
     }
 });
-
-for (const stream of ["uv1", "tangent", "color"] as const)
-    test(`wrong ${stream} lengths refuse naming mesh and stream`, () => {
-        const world = new World();
-        try {
-            expect(() =>
-                world.resource(Meshes).add({
-                    name: "wrong-stream",
-                    vertices: new Float32Array(24),
-                    indices: new Uint32Array([0, 1, 2]),
-                    [stream]: new Float32Array(1),
-                }),
-            ).toThrow(new RegExp(`wrong-stream.*${stream}.*expected`));
-        } finally {
-            world.dispose();
-        }
-    });

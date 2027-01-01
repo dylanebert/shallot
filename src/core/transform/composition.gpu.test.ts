@@ -6,7 +6,7 @@ import { PhysicsPlugin } from "../physics";
 import { globalTransformTable, RenderingPlugin } from "../rendering";
 import { GlobalTransform, Transform, TransformPlugin } from "./index";
 
-setDefaultTimeout(TIMEOUT.node);
+setDefaultTimeout(TIMEOUT.gpu);
 await setupGlobals();
 
 test("placement without rendering refuses placement GPU residency", async () => {

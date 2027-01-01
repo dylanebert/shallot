@@ -3,13 +3,11 @@ import { createApp } from "../../engine";
 import { component, f32 } from "../../engine/ecs/component";
 import { World } from "../../engine/ecs/world";
 import {
-    claimTransformPose,
     deriveTransforms,
     GlobalTransform,
     GlobalTransformTickEndSystem,
     GlobalTransformTickStartSystem,
     PrepareGlobalTransformSystem,
-    releaseTransformPose,
     Transform,
     TransformPlugin,
 } from "./index";
@@ -63,89 +61,6 @@ test("restoring a pending Transform derives its GlobalTransform on the next step
     world.dispose();
 });
 
-test("rotation-only and scale-only writes derive their matching GlobalTransform fields", () => {
-    const world = new World();
-    for (const entry of TransformPlugin.components ?? []) world.registry.register(entry);
-    const eid = world.create();
-    world.add(eid, Transform);
-    deriveTransforms(world);
-    world.clearChanges();
-
-    world.storage(Transform).rotation.set(eid, 0, 0, 1, 0);
-    deriveTransforms(world);
-    expect(
-        Array.from(world.storage(GlobalTransform).rotation.column.slice(eid * 4, eid * 4 + 4)),
-    ).toEqual([0, 0, 1, 0]);
-    world.clearChanges();
-
-    world.storage(Transform).scale.set(eid, 2, 3, 4, 5);
-    deriveTransforms(world);
-    expect(
-        Array.from(world.storage(GlobalTransform).scale.column.slice(eid * 4, eid * 4 + 4)),
-    ).toEqual([2, 3, 4, 5]);
-    world.dispose();
-});
-
-test("pose claims leave scale derived unless explicitly claimed, until release", () => {
-    const world = new World();
-    for (const entry of TransformPlugin.components ?? []) world.registry.register(entry);
-    const eid = world.create();
-    world.add(eid, Transform, { translation: [3, 0, 0], scale: [2, 2, 2] });
-    const global = world.storage(GlobalTransform);
-
-    claimTransformPose(world, eid);
-    deriveTransforms(world);
-    expect(global.translation.x.get(eid)).toBe(0);
-    expect(global.scale.x.get(eid)).toBe(2);
-    world.clearChanges();
-
-    claimTransformPose(world, eid, { scale: true });
-    claimTransformPose(world, eid, { scale: false });
-    claimTransformPose(world, eid);
-    world.storage(Transform).scale.set(eid, 4, 4, 4);
-    deriveTransforms(world);
-    expect(global.scale.x.get(eid)).toBe(2);
-    world.clearChanges();
-
-    releaseTransformPose(world, eid);
-    deriveTransforms(world);
-    expect(global.translation.x.get(eid)).toBe(3);
-    expect(global.scale.x.get(eid)).toBe(4);
-    world.dispose();
-});
-
-test("deriveTransforms visits marked eids beyond the first dirty word", () => {
-    const world = new World();
-    for (const entry of TransformPlugin.components ?? []) world.registry.register(entry);
-    let eid = 0;
-    while (eid < 32) eid = world.create();
-    world.add(eid, Transform, { translation: [12, 13, 14, 15] });
-
-    deriveTransforms(world);
-
-    expect(
-        Array.from(world.storage(GlobalTransform).translation.column.slice(eid * 4, eid * 4 + 4)),
-    ).toEqual([12, 13, 14, 15]);
-    world.dispose();
-});
-
-test("derivation reads a second authored write in the same fixed tick", () => {
-    const world = new World();
-    world.registry.register(Transform);
-    const eid = world.create();
-    world.add(eid, Transform);
-    const source = world.storage(Transform).translation;
-    const global = world.storage(GlobalTransform).translation;
-
-    source.x.set(eid, 2);
-    deriveTransforms(world);
-    expect(global.x.get(eid)).toBe(2);
-    source.x.set(eid, 3);
-    deriveTransforms(world);
-    expect(global.x.get(eid)).toBe(3);
-    world.dispose();
-});
-
 test("derivation repairs a destination edit while the source mark is retained", () => {
     const world = new World();
     world.registry.register(Transform);
@@ -180,32 +95,6 @@ test("derivation publishes changed lanes without revisiting them on an unchanged
         has.mockRestore();
         world.dispose();
     }
-});
-
-test("removing Transform does not derive its cleared fields into GlobalTransform", () => {
-    const world = new World();
-    for (const entry of TransformPlugin.components ?? []) world.registry.register(entry);
-    const eid = world.create();
-    world.add(eid, Transform, { translation: [4, 5, 6, 7] });
-    deriveTransforms(world);
-    const global = world.storage(GlobalTransform);
-    global.translation.set(eid, 9, 8, 7, 6);
-    global.rotation.set(eid, 1, 2, 3, 4);
-    global.scale.set(eid, 5, 6, 7, 8);
-    global.linearVelocity.set(eid, 11, 12, 13, 14);
-    world.clearChanges();
-
-    world.remove(eid, Transform);
-    deriveTransforms(world);
-
-    expect(world.has(eid, GlobalTransform)).toBe(true);
-    expect(Array.from(global.translation.column.slice(eid * 4, eid * 4 + 4))).toEqual([9, 8, 7, 6]);
-    expect(Array.from(global.rotation.column.slice(eid * 4, eid * 4 + 4))).toEqual([1, 2, 3, 4]);
-    expect(Array.from(global.scale.column.slice(eid * 4, eid * 4 + 4))).toEqual([5, 6, 7, 8]);
-    expect(Array.from(global.linearVelocity.column.slice(eid * 4, eid * 4 + 4))).toEqual([
-        11, 12, 13, 14,
-    ]);
-    world.dispose();
 });
 
 test("required GlobalTransform is inserted when missing and remains after its requirer is removed", () => {

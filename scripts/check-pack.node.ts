@@ -177,7 +177,7 @@ test("the npm package contains only declared files and required consumers", asyn
         "src/extras/text/Inter-OFL.txt",
         "dist/cli/shallot.js",
         "src/cli/skill.md",
-        "src/project/assets.js",
+        "src/project/isolation.js",
         "src/project/testing.js",
         "src/project/vite.js",
         "examples/minimal/index.html",

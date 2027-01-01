@@ -1,8 +1,4 @@
-import { expect, setDefaultTimeout, test } from "bun:test";
-import { TIMEOUT } from "@dylanebert/shallot/testing";
-
-setDefaultTimeout(TIMEOUT.node);
-
+import { expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { removeTestDirectory } from "../../../scripts/test-directory";

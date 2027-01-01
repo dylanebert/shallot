@@ -92,7 +92,7 @@ test("Node project tooling stays outside the browser and Bun engine graph", asyn
     expect(edgesOf(metafile).filter((path) => path.startsWith("bun:"))).toEqual([]);
     const inputs = Object.keys(metafile.inputs);
     expect(inputs.some((path) => path.endsWith("src/project/vite.js"))).toBe(true);
-    expect(inputs.some((path) => path.endsWith("src/project/assets.js"))).toBe(true);
+    expect(inputs.some((path) => path.endsWith("src/project/isolation.js"))).toBe(true);
     expect(inputs.some((path) => path.endsWith("src/project/testing.js"))).toBe(true);
     expect(
         inputs.filter((path) => /src\/(?:engine|core|standard|extras|dom)\//.test(path)),

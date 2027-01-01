@@ -1,4 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
+import type { World } from "@dylanebert/shallot";
 import { create } from "webgpu";
 import { TIMEOUT } from "@dylanebert/shallot/testing";
 import { openGpuApp } from "@dylanebert/shallot/testing/gpu";
@@ -31,3 +32,25 @@ for (const missing of [false, true]) {
         }
     });
 }
+
+test("the GPU opener keeps the adapter's own notice and refuses any other warning, disposing the app", async () => {
+    const disposed: string[] = [];
+    const plugin = (warning?: string) => ({
+        name: "GpuCheck",
+        gpu: {},
+        initialize(world: World) {
+            world.onDispose(() => void disposed.push(warning ?? "quiet"));
+            if (warning) console.warn(warning, 1);
+        },
+    });
+    const { warn } = console;
+    const app = await openGpuApp({ defaults: false, plugins: [plugin()] });
+    expect(app.world.gpu.device).toBeDefined();
+    expect(disposed).toEqual([]);
+    app.dispose();
+    await expect(openGpuApp({ defaults: false, plugins: [plugin("late")] })).rejects.toThrow(
+        /^Expected adapter notices \[.*\], observed \[.*"late 1".*\]$/,
+    );
+    expect(disposed).toEqual(["quiet", "late"]);
+    expect(console.warn).toBe(warn);
+});
