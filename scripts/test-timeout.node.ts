@@ -33,7 +33,7 @@ test("the test script rejects an over-budget cheap test after the first file", (
             [runtime, command, ...args, "./first.test.ts", "./slow.test.ts"],
             {
                 cwd: fixture,
-                env: { ...process.env, CI: "" },
+                env: { ...process.env, AGENT: "", CI: "" },
                 stdout: "pipe",
                 stderr: "pipe",
             },

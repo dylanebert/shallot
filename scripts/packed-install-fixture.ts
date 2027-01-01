@@ -47,7 +47,14 @@ export function run(command: string[], cwd: string, label: string, argv0?: strin
     if (command[0] === "bun" && command[1] === "install") {
         return runPackedInstall(command.slice(1), cwd, label);
     }
-    const result = Bun.spawnSync(command, { cwd, stdout: "pipe", stderr: "pipe", argv0 });
+    const result = Bun.spawnSync(command, {
+        cwd,
+        // Bun names no passing test under AGENT, and a caller reads them.
+        env: { ...process.env, AGENT: "" },
+        stdout: "pipe",
+        stderr: "pipe",
+        argv0,
+    });
     const output = `${result.stdout.toString()}${result.stderr.toString()}`;
     if (result.exitCode !== 0) throw new Error(`${label} failed:\n${output}`);
     return output;
