@@ -60,7 +60,7 @@ const spriteFillMask = tgpu
         } else if (mode === 2) {
             t = 1 - uv.y;
         }
-        return std.select(d.f32(0), d.f32(1), t <= amount);
+        return std.select(d.f32(0), d.f32(1), t < amount || amount >= 1);
     })
     .$name("spriteFillMask");
 

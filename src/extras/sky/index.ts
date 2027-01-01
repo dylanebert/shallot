@@ -105,8 +105,9 @@ const SkySystem: System = {
         const sky = skyState(world);
         if (!sky.buffer) return;
         const eid = world.only(skyTerms);
-        if (eid < 0) return;
-        packSky(world, eid, sky.staging);
+        // A zero brightness draws black, as before the scene has a Sky.
+        if (eid < 0) sky.staging.fill(0);
+        else packSky(world, eid, sky.staging);
         device.queue.writeBuffer(sky.buffer, 0, sky.staging as Float32Array<ArrayBuffer>);
     },
 };

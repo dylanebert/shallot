@@ -489,28 +489,42 @@ class DiagnosticsRecorder {
     }
 }
 
-function texelBytes(format: string): number {
-    if (format.startsWith("rgba32")) return 16;
-    if (format.startsWith("rgba16")) return 8;
-    if (format.startsWith("rgba8") || format.startsWith("bgra8")) return 4;
-    if (format.startsWith("rg32")) return 8;
-    if (format.startsWith("rg16")) return 4;
-    if (format.startsWith("rg8")) return 2;
-    if (format.startsWith("r32")) return 4;
-    if (format.startsWith("r16")) return 2;
-    if (format.startsWith("r8")) return 1;
-    return 4;
+const CHANNELS: Readonly<Record<string, number>> = { r: 1, rg: 2, rgba: 4, bgra: 4 };
+const TEXEL_BYTES: Readonly<Record<string, number>> = {
+    stencil8: 1,
+    depth16unorm: 2,
+    "depth32float-stencil8": 5,
+};
+
+/** One format's block: its width and height in texels, and its bytes. */
+function texelBlock(format: string): [number, number, number] {
+    const astc = /^astc-(\d+)x(\d+)/.exec(format);
+    if (astc) return [Number(astc[1]), Number(astc[2]), 16];
+    if (/^(bc|etc2|eac)/.test(format))
+        return [4, 4, /^(bc1|bc4|etc2-rgb8(a1)?unorm|eac-r11)/.test(format) ? 8 : 16];
+    const sized = /^(rgba|bgra|rg|r)(8|16|32)(?=unorm|snorm|uint|sint|float)/.exec(format);
+    // The rest, such as rgb10a2unorm and depth24plus, pack a texel in 4 bytes.
+    return [
+        1,
+        1,
+        sized ? (CHANNELS[sized[1]!]! * Number(sized[2])) / 8 : (TEXEL_BYTES[format] ?? 4),
+    ];
 }
 
-function textureByteSize(desc: GPUTextureDescriptor): number {
-    const [w, h, d] = normalizeSize(desc.size);
-    const bpp = texelBytes(desc.format);
-    const mips = desc.mipLevelCount ?? 1;
+/** The bytes a texture's texels take, over its mips, layers and samples. @internal */
+export function textureByteSize(desc: GPUTextureDescriptor): number {
+    const [width, height, layers] = normalizeSize(desc.size);
+    const [blockWidth, blockHeight, bytes] = texelBlock(desc.format);
     let total = 0;
-    for (let i = 0; i < mips; i++) {
-        total += Math.max(1, w >> i) * Math.max(1, h >> i) * d * bpp;
+    for (let mip = 0; mip < (desc.mipLevelCount ?? 1); mip++) {
+        const depth = desc.dimension === "3d" ? Math.max(1, layers >> mip) : layers;
+        total +=
+            Math.ceil(Math.max(1, width >> mip) / blockWidth) *
+            Math.ceil(Math.max(1, height >> mip) / blockHeight) *
+            depth *
+            bytes;
     }
-    return total;
+    return total * (desc.sampleCount ?? 1);
 }
 
 function normalizeSize(size: GPUExtent3DStrict): [number, number, number] {
@@ -569,7 +583,12 @@ export function* diagnosticEntries(
 ): IterableIterator<[string, number]> {
     for (const diagnostic of store.iter()) {
         const path = diagnostic.path.path;
-        if (path.startsWith(prefix) && path.endsWith(field)) {
+        // compile/elapsed, the total, overlaps the prefix and field of its rows.
+        if (
+            path.length >= prefix.length + field.length &&
+            path.startsWith(prefix) &&
+            path.endsWith(field)
+        ) {
             const value = diagnostic.smoothed();
             if (value !== undefined && (!field.startsWith("/elapsed_") || value >= TIMING_FLOOR_MS))
                 yield [decodeLabel(path.slice(prefix.length, -field.length)), value];

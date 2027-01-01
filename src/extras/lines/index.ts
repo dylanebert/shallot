@@ -186,8 +186,8 @@ interface InstanceUpload {
 }
 const lineRendererKey = {
     create: () => ({
-        single: null as ReturnType<typeof createLinePipeline> | null,
-        multisample: null as ReturnType<typeof createLinePipeline> | null,
+        /** By sample count. */
+        pipelines: new Map<number, ReturnType<typeof createLinePipeline>>(),
         // Both by the view's ViewUniforms buffer, which it keeps while its slot changes.
         viewGroups: new Map<GPUBuffer, GPUBindGroup>(),
         instances: new Map<GPUBuffer, InstanceUpload>(),
@@ -303,6 +303,17 @@ function prepareLines(
     );
 }
 
+/** The pipeline of a sample count, made late for one no camera began with. */
+function linePipeline(world: World, samples: number) {
+    const { pipelines } = world.resource(lineRendererKey);
+    let pipeline = pipelines.get(samples);
+    if (!pipeline) {
+        pipeline = createLinePipeline(world, world.resource(RenderContext).format, samples);
+        pipelines.set(samples, pipeline);
+    }
+    return pipeline;
+}
+
 function drawLines(
     world: World,
     eid: number,
@@ -322,12 +333,7 @@ function drawLines(
     const group = batch ? asset?.group : state.segmentGroup;
     const count = batch ? asset?.asset.segments.count : lineCount(world);
     if (!viewGroup || !instances?.group || !group || !count) return;
-    const key = world.storage(Camera).antialias.get(eid) ? "multisample" : "single";
-    const pipeline = (state[key] ??= createLinePipeline(
-        world,
-        world.resource(RenderContext).format,
-        key === "single" ? 1 : 4,
-    ));
+    const pipeline = linePipeline(world, world.storage(Camera).antialias.get(eid) ? 4 : 1);
     setRenderPipeline(pass, world.gpu.root.unwrap(pipeline));
     setRenderBindGroup(pass, 0, viewGroup);
     setRenderBindGroup(pass, 1, group);
@@ -369,15 +375,8 @@ export const LinesPlugin: Plugin = {
     },
     warm(world) {
         warmSegments(world);
-        const format = world.resource(RenderContext).format;
-        const state = world.resource(lineRendererKey);
         precompile(world, "lines-prepare", () => {
-            for (const samples of initialViewSampleCounts(world))
-                state[samples === 1 ? "single" : "multisample"] = createLinePipeline(
-                    world,
-                    format,
-                    samples,
-                );
+            for (const samples of initialViewSampleCounts(world)) linePipeline(world, samples);
             return [];
         });
     },
@@ -390,6 +389,6 @@ export const LinesPlugin: Plugin = {
         state.viewGroups.clear();
         state.segmentBuffer = null;
         state.segmentGroup = null;
-        state.single = state.multisample = null;
+        state.pipelines.clear();
     },
 };

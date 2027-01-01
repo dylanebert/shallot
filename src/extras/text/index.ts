@@ -147,7 +147,6 @@ interface TextLabelDraw {
     count: number;
     centerX: number;
     centerY: number;
-    ref: number;
     atlas: GlyphAtlas | null;
     anchored: boolean;
     seen: boolean;
@@ -159,6 +158,7 @@ interface TextInstances {
     starts: Uint32Array;
     counts: Uint32Array;
     bindGroups: (GPUBindGroup | null)[];
+    /** What a group binds that can change under it; the glyphs grow only as these instances do. */
     bindKeys: (object[] | null)[];
 }
 
@@ -179,10 +179,8 @@ interface TextState {
     lastViewGroup: GPUBindGroup | null;
     lastFontGroup: GPUBindGroup | null;
     transformScratch: Float32Array;
-    colorPipelines: {
-        single: import("typegpu").TgpuRenderPipeline | null;
-        multisample: import("typegpu").TgpuRenderPipeline | null;
-    };
+    /** By sample count. */
+    colorPipelines: Map<number, import("typegpu").TgpuRenderPipeline>;
     /** By the view's ViewUniforms buffer, which it keeps while its slot changes. */
     instances: Map<GPUBuffer, TextInstances>;
     /** By the view's ViewUniforms buffer. */
@@ -210,7 +208,7 @@ function createTextState(): TextState {
         lastViewGroup: null,
         lastFontGroup: null,
         transformScratch: new Float32Array(16),
-        colorPipelines: { single: null, multisample: null },
+        colorPipelines: new Map(),
         instances: new Map(),
         viewGroups: new Map(),
     };
@@ -317,11 +315,10 @@ function updateLabels(world: World): void {
         const atlas = state.atlases[font] ?? null;
         const anchored = world.has(eid, Anchor);
         let label = state.labels.get(eid);
-        const fresh = !label || label.ref !== world.ref(eid);
+        const fresh = !label;
         if (!label) {
             label = {
                 eid,
-                ref: world.ref(eid),
                 font,
                 atlas,
                 anchored,
@@ -352,7 +349,6 @@ function updateLabels(world: World): void {
                 bit) !==
                 0
         ) {
-            label.ref = world.ref(eid);
             label.font = font;
             label.atlas = atlas;
             label.anchored = anchored;
@@ -492,12 +488,10 @@ function ensureTextFontGroup(
         !previous ||
         previous[0] !== mesh.vertices ||
         previous[1] !== mesh.quant ||
-        previous[2] !== instances.buffer ||
-        previous[3] !== table.typed ||
-        previous[4] !== rows ||
-        previous[5] !== atlas.texture ||
-        previous[6] !== state.sampler ||
-        previous[7] !== state.glyphBuf
+        previous[2] !== table.typed ||
+        previous[3] !== rows ||
+        previous[4] !== atlas.texture ||
+        previous[5] !== state.sampler
     ) {
         group = world.gpu.root.unwrap(
             world.gpu.root.createBindGroup(textLayout, {
@@ -515,12 +509,10 @@ function ensureTextFontGroup(
         instances.bindKeys[font] = [
             mesh.vertices,
             mesh.quant,
-            instances.buffer,
             table.typed,
             rows,
             atlas.texture,
             state.sampler!,
-            state.glyphBuf,
         ];
     }
     return group;
@@ -528,7 +520,7 @@ function ensureTextFontGroup(
 
 function prepareText(
     world: World,
-    eid: number,
+    _eid: number,
     view: View,
     phase: TransparentPhase,
     renderer: number,
@@ -538,12 +530,6 @@ function prepareText(
     state.lastPipeline = null;
     state.lastViewGroup = null;
     state.lastFontGroup = null;
-    const key = world.storage(Camera).antialias.get(eid) ? "multisample" : "single";
-    state.colorPipelines[key] ??= createTextPipeline(
-        world,
-        world.resource(RenderContext).format,
-        key === "single" ? 1 : 4,
-    );
     const capacity = Math.max(32, 2 ** Math.ceil(Math.log2(phase.length || 1)));
     const viewBuffer = world.resource(RenderContext).viewBuffers[view.slot]!;
     let instances = state.instances.get(viewBuffer);
@@ -589,6 +575,17 @@ function prepareText(
         );
 }
 
+/** The pipeline of a sample count, made late for one no camera began with. */
+function colorPipeline(world: World, samples: number) {
+    const { colorPipelines } = world.resource(textStateKey);
+    let pipeline = colorPipelines.get(samples);
+    if (!pipeline) {
+        pipeline = createTextPipeline(world, world.resource(RenderContext).format, samples);
+        colorPipelines.set(samples, pipeline);
+    }
+    return pipeline;
+}
+
 function drawText(
     world: World,
     eid: number,
@@ -604,12 +601,7 @@ function drawText(
     if (!viewGroup || !state.quad) return;
     const mesh = world.resource(Meshes).get(state.quad);
     if (!mesh) return;
-    const key = world.storage(Camera).antialias.get(eid) ? "multisample" : "single";
-    const pipeline = (state.colorPipelines[key] ??= createTextPipeline(
-        world,
-        world.resource(RenderContext).format,
-        key === "single" ? 1 : 4,
-    ));
+    const pipeline = colorPipeline(world, world.storage(Camera).antialias.get(eid) ? 4 : 1);
     const previous = start > 0 ? phase.item(start - 1) : undefined;
     if (previous?.renderer !== renderer) {
         state.lastPipeline = null;
@@ -718,11 +710,8 @@ export const TextPlugin: Plugin = {
             .createBuffer(d.arrayOf(Glyph, INITIAL))
             .$usage("storage")
             .$name("shallot-text-glyphs");
-        const format = world.resource(RenderContext).format;
         precompile(world, "text-prepare", () => {
-            for (const samples of initialViewSampleCounts(world))
-                _textState.colorPipelines[samples === 1 ? "single" : "multisample"] =
-                    createTextPipeline(world, format, samples);
+            for (const samples of initialViewSampleCounts(world)) colorPipeline(world, samples);
             return [];
         });
         _textState.viewGroups.clear();
@@ -745,6 +734,6 @@ export const TextPlugin: Plugin = {
         for (const instances of _textState.instances.values()) instances.buffer.destroy();
         _textState.instances.clear();
         _textState.viewGroups.clear();
-        _textState.colorPipelines = { single: null, multisample: null };
+        _textState.colorPipelines.clear();
     },
 };

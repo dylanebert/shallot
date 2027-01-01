@@ -26,6 +26,10 @@ function u8(r: Reader): number {
     return r.data.getUint8(r.offset++);
 }
 
+function i8(r: Reader): number {
+    return r.data.getInt8(r.offset++);
+}
+
 function i16(r: Reader): number {
     const v = r.data.getInt16(r.offset);
     r.offset += 2;
@@ -245,8 +249,9 @@ function parseKern(r: Reader, table: TableEntry): Map<number, number> {
     if (version === 0) {
         const numSubtables = u16(r);
         for (let t = 0; t < numSubtables; t++) {
+            const start = r.offset;
             u16(r);
-            u16(r);
+            const length = u16(r);
             const coverage = u16(r);
             const format = coverage >> 8;
 
@@ -262,14 +267,18 @@ function parseKern(r: Reader, table: TableEntry): Map<number, number> {
                     const value = i16(r);
                     kerning.set((left << 16) | right, value);
                 }
+            } else {
+                seek(r, start + length);
             }
         }
     } else if (version === 1) {
         u16(r);
         const numSubtables = u32(r);
         for (let t = 0; t < numSubtables; t++) {
-            const subtableLength = u32(r);
+            const start = r.offset;
+            const length = u32(r);
             const coverage = u16(r);
+            u16(r);
             const format = coverage & 0xff;
 
             if (format === 0) {
@@ -285,7 +294,7 @@ function parseKern(r: Reader, table: TableEntry): Map<number, number> {
                     kerning.set((left << 16) | right, value);
                 }
             } else {
-                seek(r, r.offset + subtableLength - 8);
+                seek(r, start + length);
             }
         }
     }
@@ -318,7 +327,8 @@ function parseGlyph(
     const yMax = i16(r);
 
     if (numContours < 0) {
-        return parseCompositeGlyph(r, glyfOffset, loca);
+        const path = parseCompositeGlyph(r, glyfOffset, loca);
+        return path === "" ? null : { path, bounds: [xMin, yMin, xMax, yMax] };
     }
 
     const endPts: number[] = [];
@@ -387,8 +397,8 @@ function parseGlyph(
 
         if (firstOn === points.length) {
             const mid = {
-                x: (points[0].x + points[1].x) / 2,
-                y: (points[0].y + points[1].y) / 2,
+                x: (points[points.length - 1].x + points[0].x) / 2,
+                y: (points[points.length - 1].y + points[0].y) / 2,
                 on: true,
             };
             points.unshift(mid);
@@ -418,11 +428,6 @@ function parseGlyph(
             }
         }
 
-        if (!reordered[reordered.length - 1].on) {
-            const last = reordered[reordered.length - 1];
-            path += `Q${last.x},${last.y},${reordered[0].x},${reordered[0].y}`;
-        }
-
         path += "Z";
         contourStart = contourEnd + 1;
     }
@@ -430,83 +435,49 @@ function parseGlyph(
     return { path, bounds: [xMin, yMin, xMax, yMax] };
 }
 
-function parseCompositeGlyph(
-    r: Reader,
-    glyfOffset: number,
-    loca: Uint32Array,
-): { path: string; bounds: [number, number, number, number] } | null {
+/** The joined outlines of a composite's components, each through its own 2×2 matrix and offset. */
+function parseCompositeGlyph(r: Reader, glyfOffset: number, loca: Uint32Array): string {
     let path = "";
-    let xMin = Infinity,
-        yMin = Infinity,
-        xMax = -Infinity,
-        yMax = -Infinity;
     let hasMore = true;
 
     while (hasMore) {
         const flags = u16(r);
         const glyphIndex = u16(r);
+        const words = (flags & 1) !== 0;
+        const dx = words ? i16(r) : i8(r);
+        const dy = words ? i16(r) : i8(r);
 
-        let dx = 0,
-            dy = 0;
-        let a = 1,
-            b = 0,
-            c = 0,
-            d = 1;
-
-        if (flags & 1) {
-            dx = i16(r);
-            dy = i16(r);
-        } else {
-            dx = (r.data.getInt8(r.offset++) + r.data.getInt8(r.offset++)) / 2;
-            dy = 0;
-        }
-
+        let xx = 1,
+            yx = 0,
+            xy = 0,
+            yy = 1;
         if (flags & 8) {
-            a = d = i16(r) / 16384;
+            xx = yy = i16(r) / 16384;
         } else if (flags & 64) {
-            a = i16(r) / 16384;
-            d = i16(r) / 16384;
+            xx = i16(r) / 16384;
+            yy = i16(r) / 16384;
         } else if (flags & 128) {
-            a = i16(r) / 16384;
-            b = i16(r) / 16384;
-            c = i16(r) / 16384;
-            d = i16(r) / 16384;
+            xx = i16(r) / 16384;
+            yx = i16(r) / 16384;
+            xy = i16(r) / 16384;
+            yy = i16(r) / 16384;
         }
 
         const savedOffset = r.offset;
         const component = parseGlyph(r, glyfOffset, loca, glyphIndex);
         r.offset = savedOffset;
 
-        if (component) {
-            const transformed = transformPath(component.path, a, b, c, d, dx, dy);
-            path += transformed;
-            xMin = Math.min(xMin, component.bounds[0] * a + component.bounds[1] * b + dx);
-            yMin = Math.min(yMin, component.bounds[0] * c + component.bounds[1] * d + dy);
-            xMax = Math.max(xMax, component.bounds[2] * a + component.bounds[3] * b + dx);
-            yMax = Math.max(yMax, component.bounds[2] * c + component.bounds[3] * d + dy);
-        }
+        if (component)
+            path += component.path.replace(/([^MLQZ,]+),([^MLQZ,]+)/g, (_, px, py) => {
+                const x = Number(px);
+                const y = Number(py);
+                return `${x * xx + y * xy + dx},${x * yx + y * yy + dy}`;
+            });
 
-        hasMore = !!(flags & 32);
+        hasMore = (flags & 32) !== 0;
     }
 
-    if (path === "") return null;
-    return { path, bounds: [xMin, yMin, xMax, yMax] };
-}
-
-function transformPath(
-    path: string,
-    a: number,
-    b: number,
-    c: number,
-    d: number,
-    dx: number,
-    dy: number,
-): string {
-    return path.replace(/(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/g, (_, x, y) => {
-        const nx = parseFloat(x) * a + parseFloat(y) * b + dx;
-        const ny = parseFloat(x) * c + parseFloat(y) * d + dy;
-        return `${nx},${ny}`;
-    });
+    return path;
 }
 
 export function parseFont(buffer: ArrayBuffer): Font {

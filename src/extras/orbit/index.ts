@@ -43,7 +43,7 @@ export const Orbit = component(
     {
         /** horizontal orbit angle around the target, radians */
         yaw: f32,
-        /** vertical orbit angle, radians; clamped to min/maxPitch */
+        /** vertical orbit angle, radians; Free clamps it to min/maxPitch each frame */
         pitch: f32,
         /** camera distance from the target, world units (perspective zoom) */
         distance: f32,
@@ -193,7 +193,6 @@ function modifiedButton(modifiers: number, button: number): boolean {
 }
 
 const orbitAdd = [Orbit, not(OrbitSmooth)];
-const orbitRemove = [not(Orbit), OrbitSmooth];
 const orbitPose = [Orbit, OrbitSmooth, Transform];
 const orbitState = {
     create: () => ({
@@ -244,6 +243,7 @@ const OrbitSystem: System = {
             smooth.pan.y.set(eid, orbit.pan.y.get(eid));
             smooth.pan.z.set(eid, orbit.pan.z.get(eid));
             smooth.panImpulse.set(eid, 0, 0, 0);
+            smooth.panGlide.set(eid, 0, 0, 0);
             smooth.panTarget.set(eid, orbit.target.get(eid));
             smooth.touchStopped.set(eid, 0);
             smooth.zoomDistanceImpulse.set(eid, 0);
@@ -265,10 +265,6 @@ const OrbitSystem: System = {
                     `[orbit] entity ${eid} has Orbit but no Transform — add Transform or it won't move`,
                 );
             }
-        }
-
-        for (const eid of world.query(orbitRemove)) {
-            world.remove(eid, OrbitSmooth);
         }
 
         for (const eid of world.query(orbitPose)) {
@@ -465,13 +461,17 @@ const OrbitSystem: System = {
             const authoredX = orbit.pan.x.get(eid);
             const authoredY = orbit.pan.y.get(eid);
             const authoredZ = orbit.pan.z.get(eid);
-            const resetPan =
-                manual ||
-                !input.enabled ||
+            const authoredPan =
                 orbit.target.get(eid) !== smooth.panTarget.get(eid) ||
                 authoredX !== smooth.pan.x.get(eid) ||
                 authoredY !== smooth.pan.y.get(eid) ||
                 authoredZ !== smooth.pan.z.get(eid);
+            const resetPan = manual || !input.enabled || authoredPan;
+            // The rest of a recenter's way from where pan was to where Orbit.pan already is.
+            const resetGlide = authoredPan || flying;
+            let glideX = resetGlide ? 0 : smooth.panGlide.x.get(eid);
+            let glideY = resetGlide ? 0 : smooth.panGlide.y.get(eid);
+            let glideZ = resetGlide ? 0 : smooth.panGlide.z.get(eid);
             let impulseX = (resetPan ? 0 : smooth.panImpulse.x.get(eid)) + panX - authoredX;
             let impulseY = (resetPan ? 0 : smooth.panImpulse.y.get(eid)) + panY - authoredY;
             let impulseZ = (resetPan ? 0 : smooth.panImpulse.z.get(eid)) + panZ - authoredZ;
@@ -526,16 +526,19 @@ const OrbitSystem: System = {
                 }
             }
 
-            if (
+            const recentering =
                 orbit.recenter.get(eid) !== 0 &&
                 !locked &&
                 !flying &&
-                input.keys.pressed.has("KeyC")
-            ) {
+                input.keys.pressed.has("KeyC");
+            if (recentering) {
                 yawO = smooth.homeYaw.get(eid);
                 pitchO = smooth.homePitch.get(eid);
                 distO = smooth.homeDistance.get(eid);
                 sizeO = smooth.homeSize.get(eid);
+                glideX += panX - smooth.homePan.x.get(eid);
+                glideY += panY - smooth.homePan.y.get(eid);
+                glideZ += panZ - smooth.homePan.z.get(eid);
                 panX = smooth.homePan.x.get(eid);
                 panY = smooth.homePan.y.get(eid);
                 panZ = smooth.homePan.z.get(eid);
@@ -551,6 +554,9 @@ const OrbitSystem: System = {
             // Publish through typed columns: uninlined numeric setter calls box double arguments.
             const t = smoothLerp(smoothness, dt);
             const tLook = flying ? smoothLerp(orbit.flySmoothness.get(eid), dt) : t;
+            glideX *= 1 - t;
+            glideY *= 1 - t;
+            glideZ *= 1 - t;
             yawS += angleDiff(yawS, yawO) * tLook;
             pitchS += (pitchO - pitchS) * tLook;
             const zoomResponse = orbit.zoomSmoothness.get(eid);
@@ -644,26 +650,35 @@ const OrbitSystem: System = {
                         entityTargetY = followPosition(world, eid, targetEid, 1);
                         entityTargetZ = followPosition(world, eid, targetEid, 2);
                     }
-                    panX =
+                    const flownX =
                         global.translation.x.get(eid) -
                         distS * Math.cos(pitchS) * Math.sin(yawS) -
                         entityTargetX +
                         panDeltaX;
-                    panY =
+                    const flownY =
                         global.translation.y.get(eid) -
                         distS * Math.sin(pitchS) -
                         entityTargetY +
                         panDeltaY;
-                    panZ =
+                    const flownZ =
                         global.translation.z.get(eid) -
                         distS * Math.cos(pitchS) * Math.cos(yawS) -
                         entityTargetZ +
                         panDeltaZ;
+                    if (recentering) {
+                        glideX = (flownX - panX) * (1 - t);
+                        glideY = (flownY - panY) * (1 - t);
+                        glideZ = (flownZ - panZ) * (1 - t);
+                    } else {
+                        panX = flownX;
+                        panY = flownY;
+                        panZ = flownZ;
+                    }
                 }
 
-                let targetX = panX;
-                let targetY = panY;
-                let targetZ = panZ;
+                let targetX = panX + glideX;
+                let targetY = panY + glideY;
+                let targetZ = panZ + glideZ;
                 const targetEid = orbit.target.get(eid);
                 if (targetEid > 0 && world.has(targetEid, GlobalTransform)) {
                     targetX += followPosition(world, eid, targetEid, 0);
@@ -716,6 +731,9 @@ const OrbitSystem: System = {
             smooth.panImpulse.x.set(eid, impulseX);
             smooth.panImpulse.y.set(eid, impulseY);
             smooth.panImpulse.z.set(eid, impulseZ);
+            smooth.panGlide.x.set(eid, glideX);
+            smooth.panGlide.y.set(eid, glideY);
+            smooth.panGlide.z.set(eid, glideZ);
             smooth.touchStopped.set(eid, touchStopped);
             smooth.zoomDistanceImpulse.set(eid, distanceImpulse);
             smooth.zoomSizeImpulse.set(eid, sizeImpulse);
@@ -748,4 +766,11 @@ export const OrbitPlugin: Plugin = {
     components: [Orbit],
 
     dependencies: [InputPlugin, TransformPlugin, OrbitFollowPlugin],
+    initialize(world) {
+        world.onDispose(
+            world.observeMembership(Orbit, (eid, present) => {
+                if (!present && world.has(eid, OrbitSmooth)) world.remove(eid, OrbitSmooth);
+            }),
+        );
+    },
 };

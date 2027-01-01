@@ -1,34 +1,20 @@
 import { expect, test } from "bun:test";
 import { World } from "../../engine";
 import { SEGMENT_FLOATS } from "./pipeline";
-import {
-    drawArrow,
-    drawLine,
-    drawWireBox,
-    GizmoAsset,
-    initializeSegmentState,
-    lineStableIds,
-    lineStableParts,
-    push,
-    segmentState,
-} from "./segments";
+import { drawArrow, drawLine, drawWireBox, GizmoAsset, push, segmentState } from "./segments";
 
-test("line stable identities survive segment staging growth", () => {
+test("segments staged before growth keep their bytes and layers", () => {
     const world = new World();
     try {
-        initializeSegmentState(world);
+        const state = segmentState(world);
         const count = 17_000;
-        for (let part = 0; part < count; part++)
-            push(segmentState(world), 0, 0, 0, 1, 0, 0, 1, 0xffffffff, 123, part);
-        const stableIds = lineStableIds(world);
-        const stableParts = lineStableParts(world);
-        expect(stableIds.length).toBeGreaterThan(count);
-        expect(stableIds[0]).toBe(123);
-        expect(stableIds[16_383]).toBe(123);
-        expect(stableIds[count - 1]).toBe(123);
-        expect(stableParts[0]).toBe(0);
-        expect(stableParts[16_383]).toBe(16_383);
-        expect(stableParts[count - 1]).toBe(count - 1);
+        for (let i = 0; i < count; i++) push(state, i, 0, 0, 1, 0, 0, 1, i, 0, i);
+        expect(state.capacity).toBeGreaterThan(count);
+        for (const i of [0, 16_383, count - 1]) {
+            expect(state.f32[i * SEGMENT_FLOATS]).toBe(i);
+            expect(state.u32[i * SEGMENT_FLOATS + 7]).toBe(i);
+            expect(state.layers[i]).toBe(i);
+        }
     } finally {
         world.dispose();
     }

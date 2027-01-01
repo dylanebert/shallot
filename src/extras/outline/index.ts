@@ -288,13 +288,15 @@ interface OutlineState {
     targets: Map<number, Targets>;
     composites: Map<number, CompositeEntry>;
     masks: Map<number, Map<number, MaskEntry>>;
+    /** By dense mesh row, which a removed mesh's successor reuses. */
     binsByMesh: Map<number, MeshBin>;
     bins: MeshBin[];
     binCount: number;
     groups: Group[];
 }
 
-const outlineStateKey = { create: () => createOutlineState() };
+/** @internal */
+export const outlineStateKey = { create: () => createOutlineState() };
 const createOutlineState = (): OutlineState => ({
     gpu: {
         maskPlain: null,
@@ -555,6 +557,7 @@ const OutlineSystem: System = {
         if (!_outlineState.gpu.maskPlain) return;
         _outlineState.targets.forEach(releaseStaleTargets, world);
         const instances = world.storage(MeshInstance);
+        const rows = world.resource(meshResourcesKey).meshes;
         const bins = _outlineState.bins;
         for (let i = 0; i < _outlineState.binCount; i++) bins[i]!.count = 0;
         let binCount = 0;
@@ -563,12 +566,17 @@ const OutlineSystem: System = {
         // Keep their storage across frames so stable outlines do not allocate.
         for (const eid of world.query(OUTLINE_MESH_QUERY)) {
             const meshId = instances.mesh.get(eid);
-            let bin = _outlineState.binsByMesh.get(meshId);
+            const row = rows.index(meshId);
+            if (row === undefined) continue;
+            let bin = _outlineState.binsByMesh.get(row);
             if (!bin) {
                 bin = { meshId, eids: [], count: 0 };
-                _outlineState.binsByMesh.set(meshId, bin);
+                _outlineState.binsByMesh.set(row, bin);
             }
-            if (bin.count === 0) bins[binCount++] = bin;
+            if (bin.count === 0) {
+                bin.meshId = meshId;
+                bins[binCount++] = bin;
+            }
             bin.eids[bin.count++] = eid;
             n++;
         }
@@ -601,7 +609,7 @@ const OutlineSystem: System = {
                 const bin = bins[i]!;
                 const meshId = bin.meshId;
                 const mesh = _meshes.get(meshId as MeshHandle);
-                // mesh deleted / unregistered, or an un-quantized producer — nothing to outline
+                // An unquantized producer has nothing to outline.
                 if (!mesh?.position || !mesh.quant) continue;
                 const first = cursor;
                 for (let j = 0; j < bin.count; j++) {

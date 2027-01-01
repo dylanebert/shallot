@@ -13,8 +13,6 @@ export interface SegmentState {
     staging: ArrayBuffer;
     f32: Float32Array;
     u32: Uint32Array;
-    stableIds: Uint32Array;
-    stableParts: Uint32Array;
     layers: Uint32Array;
     capacity: number;
     count: number;
@@ -31,8 +29,6 @@ function createSegmentState(capacity = INITIAL): SegmentState {
         staging,
         f32: new Float32Array(staging),
         u32: new Uint32Array(staging),
-        stableIds: new Uint32Array(capacity),
-        stableParts: new Uint32Array(capacity),
         layers: new Uint32Array(capacity),
         capacity,
         count: 0,
@@ -68,18 +64,12 @@ export function grow(state: SegmentState, min: number): void {
     while (cap < min) cap *= 2;
     const next = new ArrayBuffer(cap * SEGMENT_BYTES);
     new Uint8Array(next).set(new Uint8Array(state.staging, 0, state.count * SEGMENT_BYTES));
-    const stableIds = new Uint32Array(cap);
-    const stableParts = new Uint32Array(cap);
-    stableIds.set(state.stableIds.subarray(0, state.count));
-    stableParts.set(state.stableParts.subarray(0, state.count));
     const layers = new Uint32Array(cap);
     layers.set(state.layers.subarray(0, state.count));
     state.layers = layers;
     state.staging = next;
     state.f32 = new Float32Array(next);
     state.u32 = new Uint32Array(next);
-    state.stableIds = stableIds;
-    state.stableParts = stableParts;
     state.capacity = cap;
 }
 
@@ -93,8 +83,6 @@ export function push(
     bz: number,
     width: number,
     color: number,
-    stableId = 0,
-    stablePart?: number,
     depthBias = 0,
     renderLayers = 1,
 ): void {
@@ -114,8 +102,6 @@ export function push(
     state.layers[index] = renderLayers;
     state.u32[o + 13] = renderLayers;
     state.revision++;
-    state.stableIds[index] = stableId;
-    state.stableParts[index] = stablePart ?? index;
     state.count++;
 }
 
@@ -166,8 +152,6 @@ export function head(state: SegmentState, tipLength: number, normal: ArrayLike<n
     state.layers[index] = state.layers[index - 1];
     state.u32[o + 13] = state.layers[index];
     state.revision++;
-    state.stableIds[index] = state.stableIds[index - 1];
-    state.stableParts[index] = state.stableParts[index - 1] + 1;
     state.f32[o + 8] = tx - dx * back - sx;
     state.f32[o + 9] = ty - dy * back - sy;
     state.f32[o + 10] = tz - dz * back - sz;
@@ -218,8 +202,6 @@ export function drawLine(
         b[2],
         world instanceof GizmoAsset ? 0 : (options.width ?? 1),
         packColor(color, 1),
-        0,
-        undefined,
         world instanceof GizmoAsset ? 0 : (options.depthBias ?? 0),
         options.renderLayers ?? 1,
     );
@@ -270,8 +252,6 @@ export function drawWireBox(
             b & 4 ? z1 : z0,
             width,
             c,
-            0,
-            undefined,
             depthBias,
             options.renderLayers ?? 1,
         );
@@ -321,8 +301,6 @@ export function drawArrow(
         b[2],
         world instanceof GizmoAsset ? 0 : (options.width ?? 1),
         c,
-        0,
-        undefined,
         world instanceof GizmoAsset ? 0 : (options.depthBias ?? 0),
         options.renderLayers ?? 1,
     );
@@ -344,16 +322,6 @@ export function lineCount(world: World): number {
     return segmentState(world).publishedCount;
 }
 
-/** Stable owner eids for the currently published segment indices. */
-export function lineStableIds(world: World): Uint32Array {
-    return segmentState(world).stableIds;
-}
-
-/** Stable per-owner segment indices for the currently published segment indices. */
-export function lineStableParts(world: World): Uint32Array {
-    return segmentState(world).stableParts;
-}
-
 /** reset the segment count without touching the GPU buffers (reload-safe pre-warm init) */
 export function resetCount(world: World): void {
     segmentState(world).count = 0;
@@ -366,8 +334,6 @@ export function warmSegments(world: World): void {
     segmentState(world).staging = new ArrayBuffer(INITIAL * SEGMENT_BYTES);
     segmentState(world).f32 = new Float32Array(segmentState(world).staging);
     segmentState(world).u32 = new Uint32Array(segmentState(world).staging);
-    segmentState(world).stableIds = new Uint32Array(INITIAL);
-    segmentState(world).stableParts = new Uint32Array(INITIAL);
     segmentState(world).layers = new Uint32Array(INITIAL);
     segmentState(world).count = 0;
     segmentState(world).publishedCount = 0;

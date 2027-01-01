@@ -14,15 +14,17 @@ interface BlendSettings {
 }
 // Bevy bloom/mod.rs::compute_blend_factor; mip 0 blends the top mip into the original.
 export function blendFactor(bloom: BlendSettings, mip: number, maxMip: number): number {
+    // Bevy divides 0 by 0 for a chain of one mip or a high pass at 0, and JavaScript's 1 ** Infinity is NaN.
+    const angle = mip === 0 ? 0 : mip / maxMip;
     let boost =
-        (1 - (1 - mip / maxMip) ** (1 / (1 - bloom.lowFrequencyBoostCurvature))) *
-        bloom.lowFrequencyBoost;
+        angle === 0
+            ? 0
+            : (1 - (1 - angle) ** (1 / (1 - bloom.lowFrequencyBoostCurvature))) *
+              bloom.lowFrequencyBoost;
     const highPass =
-        1 -
-        Math.min(
-            Math.max((mip / maxMip - bloom.highPassFrequency) / bloom.highPassFrequency, 0),
-            1,
-        );
+        angle <= bloom.highPassFrequency
+            ? 1
+            : 1 - Math.min((angle - bloom.highPassFrequency) / bloom.highPassFrequency, 1);
     boost *= bloom.compositeMode === BloomCompositeMode.EnergyConserving ? 1 - bloom.intensity : 1;
     return (bloom.intensity + boost) * highPass;
 }

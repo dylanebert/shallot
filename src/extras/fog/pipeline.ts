@@ -820,7 +820,7 @@ export const fogFilterKernel = tgpu
         // Neither HDRP's 3×3 nor Godot's 7-tap fog filter is depth-aware; blend continuously at the surface.
         // A tap past its own column's surface holds air beside it that some neighbor sees, not this column's,
         // and is left out: lit from a ray up to a column and a half away, it would carry that offset three
-        // columns, and the haze above a pillar's edge rose 0.0007 against silhouette.node.ts's 0.0005.
+        // columns, and the haze above a pillar's edge rose 0.0007 against silhouette.gpu.test.ts's 0.0005.
         if (weight <= 0) {
             std.textureStore(
                 fogFilterLayout.$.output,

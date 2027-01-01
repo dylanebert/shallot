@@ -184,6 +184,11 @@ export interface LayoutResult {
     height: number;
 }
 
+// Lines break at whitespace other than the no-break spaces.
+const SPACE = "[^\\S\\n\\u00a0\\u202f\\ufeff]";
+const WORDS = new RegExp(`${SPACE}*[\\S\\u00a0\\u202f\\ufeff]+|${SPACE}+$`, "gu");
+const LEADING = new RegExp(`^${SPACE}+`, "u");
+
 export function layoutText(
     text: string,
     atlas: GlyphAtlas,
@@ -196,11 +201,14 @@ export function layoutText(
     const lines: LayoutResult[] = [];
     for (const paragraph of text.split("\n")) {
         let line = "";
-        for (const part of paragraph.match(/[^\S\n]*\S+|[^\S\n]+$/gu) ?? []) {
+        for (const part of paragraph.match(WORDS) ?? []) {
             const candidate = line + part;
             if (line && layoutLine(candidate, atlas, fontSize).width > maxWidth) {
+                const word = part.replace(LEADING, "");
+                // Spaces that end a paragraph past the width start no line of their own.
+                if (!word) break;
                 lines.push(layoutLine(line, atlas, fontSize));
-                line = part.trimStart();
+                line = word;
             } else line = candidate;
         }
         lines.push(layoutLine(line, atlas, fontSize));

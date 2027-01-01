@@ -29,28 +29,10 @@ function pointOnQuadraticBezier(
     };
 }
 
-function pointOnCubicBezier(
-    x0: number,
-    y0: number,
-    x1: number,
-    y1: number,
-    x2: number,
-    y2: number,
-    x3: number,
-    y3: number,
-    t: number,
-): { x: number; y: number } {
-    const t2 = 1 - t;
-    return {
-        x: t2 * t2 * t2 * x0 + 3 * t2 * t2 * t * x1 + 3 * t2 * t * t * x2 + t * t * t * x3,
-        y: t2 * t2 * t2 * y0 + 3 * t2 * t2 * t * y1 + 3 * t2 * t * t * y2 + t * t * t * y3,
-    };
-}
-
-/** Flatten an SVG outline path into line segments, `curvePoints` per curve. @internal */
+/** Flatten a glyph's outline path into line segments, `curvePoints` per curve. @internal */
 export function segmentPath(pathString: string, curvePoints = 16): LineSegment[] {
     const segments: LineSegment[] = [];
-    const segmentRE = /([MLQCZ])([^MLQCZ]*)/g;
+    const segmentRE = /([MLQZ])([^MLQZ]*)/g;
     let match: RegExpExecArray | null;
     let firstX = 0,
         firstY = 0,
@@ -95,29 +77,6 @@ export function segmentPath(pathString: string, curvePoints = 16): LineSegment[]
                 }
                 prevX = args[2];
                 prevY = args[3];
-                break;
-            }
-            case "C": {
-                let curveX = prevX;
-                let curveY = prevY;
-                for (let i = 1; i < curvePoints; i++) {
-                    const pt = pointOnCubicBezier(
-                        prevX,
-                        prevY,
-                        args[0],
-                        args[1],
-                        args[2],
-                        args[3],
-                        args[4],
-                        args[5],
-                        i / (curvePoints - 1),
-                    );
-                    segments.push({ x1: curveX, y1: curveY, x2: pt.x, y2: pt.y });
-                    curveX = pt.x;
-                    curveY = pt.y;
-                }
-                prevX = args[4];
-                prevY = args[5];
                 break;
             }
             case "Z":

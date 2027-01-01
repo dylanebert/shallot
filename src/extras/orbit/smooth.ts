@@ -11,6 +11,7 @@ export const OrbitSmooth = {
     flyActive: u8,
     panImpulse: vec3,
     pan: vec3,
+    panGlide: vec3,
     panTarget: entity,
     touchStopped: u8,
     zoomDistanceImpulse: f32,
