@@ -356,3 +356,97 @@ test("a drag across the same share of the viewport's height turns the same angle
     expect(turns[0]!).toBeCloseTo(turns[1]!, 5);
     expect(turns[0]!).toBeCloseTo(3.8 / 4, 5);
 });
+
+test("C glides a moved pan home with the rest of the pose, from a fly's last place too, until pan is authored", async () => {
+    for (const start of ["panned", "flown"] as const) {
+        const { app, w, camera } = await subject(CameraMode.Perspective);
+        try {
+            const orbit = w.storage(Orbit);
+            const x = () => w.storage(Transform).translation.x.get(camera);
+            orbit.yaw.set(camera, 0);
+            orbit.pitch.set(camera, 0);
+            for (let i = 0; i < 60; i++) w.step(Time.FIXED_DT);
+            if (start === "panned") {
+                pressButton(w, "middle");
+                pointerMove(w, 200, 0, 200, 0);
+                releaseButton(w, "middle");
+                w.step(Time.FIXED_DT);
+            } else {
+                pressButton(w, "right");
+                pressKey(w, "KeyA");
+                for (let i = 0; i < 60; i++) w.step(Time.FIXED_DT);
+                releaseButton(w, "right");
+                releaseKey(w, "KeyA");
+            }
+            let previous = x();
+            expect(previous).toBeLessThan(-4);
+            pressKey(w, "KeyC");
+            for (let i = 0; i < 8; i++) {
+                w.step(Time.FIXED_DT);
+                releaseKey(w, "KeyC");
+                expect(orbit.pan.x.get(camera)).toBe(0);
+                // The default smoothness halves what is left each 60 Hz frame.
+                expect(x() / previous).toBeCloseTo(0.5, 3);
+                previous = x();
+            }
+            pressKey(w, "KeyC");
+            orbit.pan.x.set(camera, 5);
+            w.step(Time.FIXED_DT);
+            expect(x()).toBeCloseTo(5, 5);
+        } finally {
+            app.dispose();
+        }
+    }
+});
+
+test("an Orbit removed and added again within a frame starts at its own pose", async () => {
+    const { app, w, camera } = await subject(CameraMode.Perspective, "left");
+    try {
+        pointerMove(w, 40, 20, 40, 20);
+        pressKey(w, "ArrowLeft");
+        w.step(Time.FIXED_DT);
+        releaseKey(w, "ArrowLeft");
+        releaseButton(w, "left");
+        w.remove(camera, Orbit);
+        w.add(camera, Orbit, { yaw: 0, pitch: 0, distance: 3, pan: [1, 2, 0] });
+        w.step(Time.FIXED_DT);
+        expect(pose(w, camera)).toEqual([1, 2, 3, 0, 0, 0, 1]);
+    } finally {
+        app.dispose();
+    }
+});
+
+test("leaving a fly keeps the camera where it flew, around a target and during a recenter", async () => {
+    const { app, w, camera } = await subject(CameraMode.Perspective);
+    try {
+        const orbit = w.storage(Orbit);
+        const pivot = w.create();
+        w.add(pivot, Transform, { translation: [3, 4, 5] });
+        orbit.target.set(camera, pivot);
+        orbit.pan.set(camera, 9, 8, 7);
+        w.step(Time.FIXED_DT);
+        orbit.pan.set(camera, 0, 0, 0);
+        w.step(Time.FIXED_DT);
+        pressButton(w, "middle");
+        pointerMove(w, 200, 90, 200, 90);
+        releaseButton(w, "middle");
+        w.step(Time.FIXED_DT);
+        pressKey(w, "KeyC");
+        w.step(Time.FIXED_DT);
+        releaseKey(w, "KeyC");
+        pressButton(w, "right");
+        pressKey(w, "KeyW");
+        for (let i = 0; i < 10; i++) w.step(Time.FIXED_DT);
+        releaseKey(w, "KeyW");
+        releaseButton(w, "right");
+        const flown = pose(w, camera);
+        for (let i = 0; i < 3; i++) {
+            w.step(Time.FIXED_DT);
+            pose(w, camera).forEach((value, k) => {
+                expect(value).toBeCloseTo(flown[k]!, 4);
+            });
+        }
+    } finally {
+        app.dispose();
+    }
+});

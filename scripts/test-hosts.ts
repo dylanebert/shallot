@@ -11,16 +11,16 @@ export const ONLY: Readonly<Record<string, readonly NodeJS.Platform[]>> = {
     // Converged fog images fail alike on every adapter, and Metal runs them in a fifth of llvmpipe's time and a
     // ninth of WARP's. The software adapters' float class stays held there by fog's other files, targets.node.ts
     // and examples/particles/src/motes.node.ts.
-    "src/extras/fog/filter.node.ts": ["darwin"],
-    "src/extras/fog/flicker.node.ts": ["darwin"],
-    "src/extras/fog/fog-motion.node.ts": ["darwin"],
-    "src/extras/fog/fog.node.ts": ["darwin"],
-    "src/extras/fog/hall.node.ts": ["darwin"],
-    "src/extras/fog/in-scatter.node.ts": ["darwin"],
-    "src/extras/fog/lamp.node.ts": ["darwin"],
-    "src/extras/fog/leak.node.ts": ["darwin"],
-    "src/extras/fog/lighting.node.ts": ["darwin"],
-    "src/extras/fog/silhouette.node.ts": ["darwin"],
+    "src/extras/fog/filter.gpu.test.ts": ["darwin"],
+    "src/extras/fog/flicker.gpu.test.ts": ["darwin"],
+    "src/extras/fog/fog-motion.gpu.test.ts": ["darwin"],
+    "src/extras/fog/fog.gpu.test.ts": ["darwin"],
+    "src/extras/fog/hall.gpu.test.ts": ["darwin"],
+    "src/extras/fog/in-scatter.gpu.test.ts": ["darwin"],
+    "src/extras/fog/lamp.gpu.test.ts": ["darwin"],
+    "src/extras/fog/leak.gpu.test.ts": ["darwin"],
+    "src/extras/fog/lighting.gpu.test.ts": ["darwin"],
+    "src/extras/fog/silhouette.gpu.test.ts": ["darwin"],
     "examples/volumetric-fog/src/motes-fog.node.ts": ["darwin"],
     // These browser subjects' claims fail alike on every adapter, and hosted macOS's Chromium, on the Apple
     // Paravirtual device, runs each fastest. The subjects every host keeps hold the software adapters' browser

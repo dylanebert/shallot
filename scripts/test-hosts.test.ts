@@ -10,8 +10,8 @@ test("every host-limited test file exists", () => {
 });
 
 const FILES = [
-    "./src/extras/fog/temporal.node.ts",
-    ".\\src\\extras\\fog\\fog.node.ts",
+    "./src/extras/fog/temporal.gpu.test.ts",
+    ".\\src\\extras\\fog\\fog.gpu.test.ts",
     "./scripts/publish-browser-session.node.ts",
     "examples/interact",
     "examples/gltf",

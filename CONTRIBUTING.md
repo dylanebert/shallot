@@ -202,7 +202,7 @@ sh scripts/lavapipe.sh HEAD bunx playwright test -c examples/embedded-scene --wo
 sh scripts/lavapipe.sh HEAD sh scripts/browser.sh
 ```
 
-- Under Rosetta the container's llvmpipe matches hosted Ubuntu's values except in fog's local-light in-scatter, where `src/extras/fog/temporal.node.ts` reads none. It, `in-scatter.node.ts`'s wall test and `lighting.node.ts`'s three range tests fail there on an unchanged tree; hosted Ubuntu passes `temporal.node.ts`
+- Under Rosetta the container's llvmpipe matches hosted Ubuntu's values except in fog's local-light in-scatter, where `src/extras/fog/temporal.gpu.test.ts` reads none. It, `in-scatter.gpu.test.ts`'s wall test and `lighting.gpu.test.ts`'s three range tests fail there on an unchanged tree; hosted Ubuntu passes `temporal.gpu.test.ts`. `fog.gpu.test.ts` and `filter.gpu.test.ts`, which CI runs on no software adapter, outlast the GPU ceiling there
 - A built-in composition change adds an exact native-pipeline count; compile durations are reported by `scripts/compile.oracle.ts` and `scripts/gpu-compile.oracle.ts`, never asserted
 - Performance: the [shared transparent-phase oracle](src/core/rendering/shared-transparent.oracle.ts) measures CPU work, the [render allocation oracle](diagnostics/readback-allocation/render.oracle.ts) heap, and the [first-person allocation oracle](diagnostics/first-person-allocation/allocation.oracle.ts) the browser loop of the first-person example without its profiler. Their assertions own the measured scopes and admitted allocations
 - glTF pose speed: `bun diagnostics/gltf-pose/ab.ts` with `gltf.wasm.ts` variants while iterating; the [skinning frame oracle](diagnostics/skinning/frame.performance.oracle.ts) checks the final candidate's `cpu-path-fits`

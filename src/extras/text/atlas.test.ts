@@ -18,9 +18,9 @@ const metrics = {
 const layoutAtlas = {
     font: { unitsPerEm: 10, lineHeight: 15, kerning: () => 0 },
     glyphs: new Map(
-        [..."abcdef "].map((char) => [
+        [..."abcdef \u00a0\u202f"].map((char) => [
             char,
-            char === " " ? { ...metrics, glyphWidth: 0 } : metrics,
+            char.trim() === "" ? { ...metrics, glyphWidth: 0 } : metrics,
         ]),
     ),
 } as unknown as GlyphAtlas;
@@ -37,6 +37,37 @@ test("words wrap at spaces into lines within the width", () => {
         [1, 0],
     ]);
     expect(result.height).toBe(2.5);
+});
+
+test("lines break at spaces alone, and spaces past the width at a paragraph's end start none", () => {
+    for (const [text, width, rows] of [
+        ["ab\u00a0cd ef", 5, "ab\u00a0cd|ef"],
+        ["ab cd\u202fef", 5, "ab|cd\u202fef"],
+        ["a \u00a0b", 2, "a|\u00a0b"],
+        ["ab ", 2, "ab"],
+        ["ab   ", 4, "ab"],
+        ["ab  \ncd", 2, "ab|cd"],
+        ["ab ", 3, "ab "],
+        ["  ab", 9, "  ab"],
+        ["ab  cd", 3, "ab|cd"],
+        ["ab cd", 0, "ab|cd"],
+        ["", 3, ""],
+    ] as const) {
+        const result = layoutText(text, layoutAtlas, 1, width);
+        const lines = rows.split("|");
+        const want = lines.flatMap((line, i) =>
+            [...line].flatMap((char, x) =>
+                char.trim() ? [[x, (lines.length - 1 - i) * 1.5]] : [],
+            ),
+        );
+        expect(
+            result.glyphs.map((g) => [g.x, g.y]),
+            JSON.stringify([text, width]),
+        ).toEqual(want);
+        expect(result.width, JSON.stringify([text, width])).toBe(
+            Math.max(width, ...lines.map((line) => line.length)),
+        );
+    }
 });
 
 test("an overlong word stands alone without splitting", () => {

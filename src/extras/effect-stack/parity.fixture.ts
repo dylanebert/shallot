@@ -1,6 +1,7 @@
 import {
     attachTexture,
     Camera,
+    detachView,
     EffectPasses,
     imageTextures,
     TonemappingSystem,
@@ -71,6 +72,11 @@ export const cases = [
             color: 0x4080c0,
         },
     },
+    {
+        name: "vignette-portrait",
+        portrait: true,
+        vignette: { ...vignette, radius: 0.5, edgeCompensation: 0.6 },
+    },
     { name: "all-default", lens, aberration, vignette },
 ];
 export type Case = (typeof cases)[number];
@@ -90,8 +96,12 @@ export function texture(world: World, format: GPUTextureFormat, w = width, h = h
     world.own(t);
     return t;
 }
-export function inputTexture(world: World): GPUTexture {
-    const t = texture(world, "rgba16float");
+/** The size a case is drawn at, turned on its side for a portrait one. */
+export function sizeOf(c: Case): [width: number, height: number] {
+    return "portrait" in c ? [height, width] : [width, height];
+}
+export function inputTexture(world: World, width: number, height: number): GPUTexture {
+    const t = texture(world, "rgba16float", width, height);
     const data = new Uint16Array(width * height * 4);
     // Sharp HDR bars and a near-floor checkerboard, including distinct last-row texels.
     for (let y = 0; y < height; y++)
@@ -123,6 +133,7 @@ export function parityCapture(): {
     render: (world: World, c: Case) => Promise<Uint16Array>;
 } {
     let camera = -1;
+    let shape = "";
     let input: GPUTexture;
     let output: GPUTexture;
     return {
@@ -152,9 +163,14 @@ export function parityCapture(): {
                 camera = world.create();
                 world.add(camera, Transform);
                 world.add(camera, Camera);
+            }
+            const [width, height] = sizeOf(c);
+            if (shape !== `${width}x${height}`) {
+                shape = `${width}x${height}`;
+                detachView(world, camera);
                 attachTexture(world, camera, { width, height });
-                input = inputTexture(world);
-                output = texture(world, "rgba16float");
+                input = inputTexture(world, width, height);
+                output = texture(world, "rgba16float", width, height);
             }
             for (const effect of [LensDistortion, ChromaticAberration, Vignette])
                 world.remove(camera, effect);
