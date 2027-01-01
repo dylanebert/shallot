@@ -78,7 +78,7 @@ function installResume(runtime: WebAudio): void {
     if (
         runtime.resume ||
         !runtime.context ||
-        runtime.context.state !== "suspended" ||
+        stateOf(runtime.context.state) !== "suspended" ||
         typeof document === "undefined"
     )
         return;
@@ -235,14 +235,17 @@ export async function disposeAudio(
         node.onprocessorerror = null;
         node.disconnect();
     }
-    if (context) await context.close();
+    // Forgotten before the wait, since a World disposed during it comes here again.
     runtime.context = null;
     runtime.node = null;
     voices.output = null;
     resetAudioTransport(voices);
     output.context = null;
     output.bus = null;
-    if (context) devices.audio.context = "closed";
+    if (context) {
+        devices.audio.context = "closed";
+        if (context.state !== "closed") await context.close();
+    }
 }
 
 export async function decodeClip(world: World, url: string): Promise<number> {

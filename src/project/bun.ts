@@ -63,6 +63,7 @@ export function shallot({ root }: Options): BunPlugin {
         name: "shallot",
         async setup(build) {
             if (projectTypegpuManifestPath && projectTypegpuRoot && projectVersion) {
+                let resolving = false;
                 // Bun reports linked TypeGPU's internal JS imports as relative paths from their real importer,
                 // so redirect those along with the package entrypoints.
                 build.onResolve({ filter: /typegpu|\.js$/ }, ({ path, importer }) => {
@@ -81,7 +82,14 @@ export function shallot({ root }: Options): BunPlugin {
                     }
 
                     if (path === "typegpu" || path.startsWith("typegpu/")) {
-                        return { path: Bun.resolveSync(path, projectRoot) };
+                        // Bun asks this plugin again for a file that is not code, such as the manifest.
+                        if (resolving) return;
+                        resolving = true;
+                        try {
+                            return { path: Bun.resolveSync(path, projectRoot) };
+                        } finally {
+                            resolving = false;
+                        }
                     }
 
                     const sourceRoot = typegpuRootFrom(path);

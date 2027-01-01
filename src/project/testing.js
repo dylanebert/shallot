@@ -125,7 +125,12 @@ export async function holdFrames(page, ready) {
                                     const callback = held.get(id);
                                     if (!callback) continue;
                                     held.delete(id);
-                                    callback(time);
+                                    // As in a browser's own frame, one callback's error stops no other.
+                                    try {
+                                        callback(time);
+                                    } catch (error) {
+                                        reportError(error);
+                                    }
                                 }
                                 resolve(undefined);
                             }),

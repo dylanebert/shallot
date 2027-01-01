@@ -450,6 +450,12 @@ export function macInfoPlist(opts: {
     helper: boolean;
     icon: boolean;
 }): string {
+    // A project directory's name may hold what XML reserves.
+    const [executable, identifier, bundleName] = [
+        opts.executable,
+        opts.identifier,
+        opts.bundleName,
+    ].map((name) => name.replaceAll("&", "&amp;").replaceAll("<", "&lt;"));
     const iconKey = opts.icon ? "\n    <key>CFBundleIconFile</key>\n    <string>app</string>" : "";
     // LSUIElement keeps helper processes out of the Dock and Cmd+Tab.
     const uiElement = opts.helper ? "\n    <key>LSUIElement</key>\n    <true/>" : "";
@@ -458,11 +464,11 @@ export function macInfoPlist(opts: {
 <plist version="1.0">
 <dict>
     <key>CFBundleExecutable</key>
-    <string>${opts.executable}</string>
+    <string>${executable}</string>
     <key>CFBundleIdentifier</key>
-    <string>${opts.identifier}</string>
+    <string>${identifier}</string>
     <key>CFBundleName</key>
-    <string>${opts.bundleName}</string>
+    <string>${bundleName}</string>
     <key>CFBundleVersion</key>
     <string>1.0</string>
     <key>CFBundlePackageType</key>

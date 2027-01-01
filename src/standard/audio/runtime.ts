@@ -2,7 +2,6 @@ import { decodeClip, startAudio } from "#audio-host";
 import { AudioPlugin, Clips, Listener, Sound } from "../../core/audio";
 import { Devices } from "../../core/input";
 import {
-    composeRenderGlobalTransform,
     observeRenderTransformHistory,
     RenderTransformHistoryPlugin,
     readRenderGlobalTransform,
@@ -12,7 +11,7 @@ import type { EntityRef, Plugin, Resource, System, World } from "../../engine";
 import { FINISHED_OFFSET, MAX_VOICES, PAUSE, PLAY, STOP, STRIDE, UPDATE } from "./worklet";
 
 const BUFFER_LENGTH = FINISHED_OFFSET + MAX_VOICES;
-const MATRIX = new Float32Array(16);
+const LISTENER_POSE = new Float32Array(12);
 const SPATIAL_POSE = new Float32Array(12);
 const SOUND_QUERY = [Sound];
 const LISTENER_QUERY = [Listener, GlobalTransform];
@@ -113,7 +112,7 @@ function discardRestoredOnceSounds(world: World, runtime: Runtime): void {
     }
 }
 
-// A suspended context cannot play a once sound, so it is discarded rather than started late.
+// A context that is not running cannot play a once sound, so it is discarded rather than started late.
 export function discardOnceSounds(world: World): void {
     for (const eid of world.query(SOUND_QUERY)) {
         if (world.storage(Sound).loop.get(eid) === 0) world.destroy(eid);
@@ -173,14 +172,22 @@ function polar(
     buffer: Float64Array,
     offset: number,
 ): void {
-    const listenerMatrix = composeRenderGlobalTransform(world, listener, MATRIX);
+    readRenderGlobalTransform(world, listener, LISTENER_POSE);
     readRenderGlobalTransform(world, eid, SPATIAL_POSE);
-    const dx = SPATIAL_POSE[0] - listenerMatrix[12];
-    const dy = SPATIAL_POSE[1] - listenerMatrix[13];
-    const dz = SPATIAL_POSE[2] - listenerMatrix[14];
-    const x = dx * listenerMatrix[0] + dy * listenerMatrix[1] + dz * listenerMatrix[2];
-    const y = dx * listenerMatrix[4] + dy * listenerMatrix[5] + dz * listenerMatrix[6];
-    const z = dx * listenerMatrix[8] + dy * listenerMatrix[9] + dz * listenerMatrix[10];
+    const dx = SPATIAL_POSE[0] - LISTENER_POSE[0];
+    const dy = SPATIAL_POSE[1] - LISTENER_POSE[1];
+    const dz = SPATIAL_POSE[2] - LISTENER_POSE[2];
+    // The offset turned by the listener's inverse rotation; its scale does not reach the direction.
+    const qx = -LISTENER_POSE[4];
+    const qy = -LISTENER_POSE[5];
+    const qz = -LISTENER_POSE[6];
+    const qw = LISTENER_POSE[7];
+    const tx = 2 * (qy * dz - qz * dy);
+    const ty = 2 * (qz * dx - qx * dz);
+    const tz = 2 * (qx * dy - qy * dx);
+    const x = dx + qw * tx + qy * tz - qz * ty;
+    const y = dy + qw * ty + qz * tx - qx * tz;
+    const z = dz + qw * tz + qx * ty - qy * tx;
     const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
     buffer[offset] = Math.atan2(x, z);
     buffer[offset + 1] = distance > 0.001 ? Math.asin(Math.max(-1, Math.min(1, y / distance))) : 0;
@@ -277,9 +284,8 @@ function stealOldest(world: World, runtime: Runtime, buffer: Float64Array, count
 /** Reconcile presentation voices against current ECS data; run after derived transforms each draw. */
 export function reconcileAudio(world: World): void {
     const runtime = world.resource(AudioRuntime);
-    const state = world.resource(Devices).audio.context;
-    if (state !== "running") {
-        if (state === "suspended") discardOnceSounds(world);
+    if (world.resource(Devices).audio.context !== "running") {
+        discardOnceSounds(world);
         return;
     }
     if (!runtime.output || !runtime.buffer) return;
@@ -316,6 +322,8 @@ export function reconcileAudio(world: World): void {
     }
 
     const sounds = world.storage(Sound);
+    let fading = 0;
+    for (let slot = 0; slot < MAX_VOICES; slot++) if (runtime.slots[slot]?.stopping) fading++;
     let stoleOneShot = false;
     for (const eid of world.query(SOUND_QUERY)) {
         const ref = world.ref(eid);
@@ -326,7 +334,9 @@ export function reconcileAudio(world: World): void {
         if (sounds.paused.get(eid) !== 0) continue;
         const voice = allocate(runtime, eid, ref, clip, loop, soundVolume(world, eid));
         if (!voice) {
-            if (!stoleOneShot) {
+            // A voice already fading out frees its slot for this sound.
+            if (fading > 0) fading--;
+            else if (!stoleOneShot) {
                 const next = stealOldest(world, runtime, buffer, count);
                 stoleOneShot = next !== count;
                 count = next;
@@ -356,8 +366,7 @@ function releaseFinished(world: World, runtime: Runtime, handle: number): void {
         !voice.loop &&
         world.has(eid, Sound) &&
         world.storage(Sound).clip.get(eid) === voice.clip &&
-        world.storage(Sound).loop.get(eid) === 0 &&
-        world.storage(Sound).paused.get(eid) === 0
+        world.storage(Sound).loop.get(eid) === 0
     ) {
         world.destroy(eid);
     }
@@ -377,17 +386,6 @@ export function receiveAudioMessage(world: World, data: any, ownedRuntime?: Runt
     } else if (data?.type === "error" || data?.type === "init-error") {
         console.error(`audio worklet error: ${data.message}`);
     }
-}
-
-/** Build a returned-buffer event for a host test without a browser processor. */
-export function returnAudioBuffer(
-    world: World,
-    buffer: Float64Array,
-    finished: readonly number[] = [],
-): void {
-    buffer[1] = Math.min(finished.length, MAX_VOICES);
-    for (let i = 0; i < buffer[1]; i++) buffer[FINISHED_OFFSET + i] = finished[i];
-    receiveAudioMessage(world, { type: "recycle", buffer });
 }
 
 const AudioFrameSystem: System = {

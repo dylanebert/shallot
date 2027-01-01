@@ -55,6 +55,8 @@ class ShallotAudioProcessor extends AudioWorkletProcessor {
                 if (this.wasm) this.applyBatch();
             } else if (message.type === "reset" && this.wasm) {
                 this.wasm.audio_reset();
+                // The runtime has forgotten every voice, so none may play on.
+                for (let voice = 0; voice < MAX_VOICES; voice++) this.wasm.audio_voice_active(voice, 0);
                 this.watched.fill(0);
             }
         };
@@ -91,14 +93,14 @@ class ShallotAudioProcessor extends AudioWorkletProcessor {
                 const gain = buffer[offset + 4];
                 this.wasm.audio_play_clip(voice, clip, loop, gain);
                 this.setSpatial(buffer, offset, voice);
-                this.watched[voice] = loop === 0 ? handle : 0;
+                this.watched[voice] = handle;
             } else if (op === UPDATE || op === PAUSE) {
                 this.wasm.audio_set_clip_paused(voice, op === PAUSE ? 1 : 0);
                 const loop = buffer[offset + 3];
                 this.wasm.audio_set_clip_gain(voice, buffer[offset + 4]);
                 this.wasm.audio_set_clip_loop(voice, loop);
                 this.setSpatial(buffer, offset, voice);
-                this.watched[voice] = loop === 0 ? handle : 0;
+                this.watched[voice] = handle;
             } else if (op === STOP) {
                 this.wasm.audio_stop_clip(voice);
                 this.watched[voice] = handle;

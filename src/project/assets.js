@@ -1,11 +1,7 @@
-// Static-asset readers shared by project tooling.
-
 import { existsSync, statSync } from "node:fs";
 import { join, sep } from "node:path";
 
-// MIME for project public assets. Without it `res.end(data)` sends no Content-Type, so an SVG served
-// at `/icon.svg` (a project's icon) is rejected as a favicon and the tab falls back to a generic
-// icon. Covers the asset types a project's public/ holds.
+// The types a built site's files need named: an SVG icon served without one is refused as a favicon.
 /** @type {Record<string, string>} */
 const MIME = {
     svg: "image/svg+xml",

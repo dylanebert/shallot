@@ -52,12 +52,14 @@ export class PhysicsAssets<T> implements Iterable<T> {
         return this._order.length;
     }
 
+    /** Over a copy of the order, so removing an asset while visiting it skips none. */
     *entries(): IterableIterator<[number, T]> {
-        for (const handle of this._order) yield [handle, this.get(handle)!];
+        for (const handle of this._order.slice())
+            if (this.has(handle)) yield [handle, this.get(handle)!];
     }
 
     *values(): IterableIterator<T> {
-        for (const handle of this._order) yield this.get(handle)!;
+        for (const [, value] of this.entries()) yield value;
     }
 
     [Symbol.iterator](): IterableIterator<T> {

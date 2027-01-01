@@ -2,9 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import typegpu from "unplugin-typegpu/vite";
-import { contentType, resolveAssetPath } from "./assets.js";
 import { CROSS_ORIGIN_ISOLATION } from "./isolation.js";
-
 
 /** Installed dependencies that consume Shallot must share the project's engine instance.
  * @param {string} projectDir
@@ -27,38 +25,9 @@ function pluginPackages(projectDir) {
     });
 }
 
-/** @param {string} projectDir @returns {string[]} */
-function findPublicDirs(projectDir) {
-    const own = join(projectDir, "public");
-    return existsSync(own) ? [own] : [];
-}
-
-/** @param {import("vite").ViteDevServer} server @param {string} projectDir */
-function configureServer(server, projectDir) {
-    const publicDirs = findPublicDirs(resolve(projectDir));
-    if (publicDirs.length === 0) return;
-
-    server.middlewares.use((req, res, next) => {
-        if (req.url) {
-            const pathname = new URL(req.url, "http://localhost").pathname;
-            for (const dir of publicDirs) {
-                const filePath = resolveAssetPath(dir, pathname);
-                if (!filePath) continue;
-                const data = readFileSync(filePath);
-                const mime = contentType(filePath);
-                if (mime) res.setHeader("Content-Type", mime);
-                // Reloads must read changed asset bytes rather than a cached response.
-                res.setHeader("Cache-Control", "no-store");
-                res.end(data);
-                return;
-            }
-        }
-        next();
-    });
-}
-
 /**
- * Returns emitted assets without a surviving bundle reference.
+ * Returns the assets a module's URL emitted that no surviving file names, as tree shaking leaves them. One a plugin
+ * or the bundler writes itself, such as a source map or a manifest, comes from no source file and is kept.
  * @param {Record<string, any>} bundle
  * @returns {string[]}
  */
@@ -92,7 +61,9 @@ function orphanedAssets(bundle) {
             }
         }
     }
-    return assets.filter((asset) => !kept.has(asset)).map((asset) => asset.fileName);
+    return assets
+        .filter((asset) => !kept.has(asset) && asset.originalFileNames.length > 0)
+        .map((asset) => asset.fileName);
 }
 
 /**
@@ -129,9 +100,6 @@ export function shallot(projectDir) {
                     "shallot() includes the TypeGPU transform; remove the separate typegpu() plugin",
                 );
             }
-        },
-        configureServer(server) {
-            configureServer(server, absProjectDir);
         },
         generateBundle(_options, bundle) {
             const orphans = orphanedAssets(/** @type {Record<string, any>} */ (bundle));

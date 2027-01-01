@@ -98,7 +98,9 @@ export function extractTarGz(archivePath: string, destDir: string): void {
     mkdirSync(destDir, { recursive: true });
     // Check entry names before extraction to catch malformed archive paths.
     // This is not a sandbox for an untrusted publisher; the archive contains executable code.
-    const entries = execSync(`tar -tzf "${archivePath}"`, { encoding: "utf8" })
+    // Named from the directory it fills: GNU tar, which Git for Windows puts first, reads `C:` as a remote host.
+    const archive = normalizePath(relative(destDir, archivePath));
+    const entries = execSync(`tar -tzf "${archive}"`, { cwd: destDir, encoding: "utf8" })
         .split("\n")
         .filter(Boolean);
     for (const entry of entries) {
@@ -109,7 +111,7 @@ export function extractTarGz(archivePath: string, destDir: string): void {
             throw new Error(`archive entry escapes dest dir: ${entry}`);
         }
     }
-    execSync(`tar -xzf "${archivePath}" -C "${destDir}"`, { stdio: "pipe" });
+    execSync(`tar -xzf "${archive}"`, { cwd: destDir, stdio: "pipe" });
 }
 
 class PrebuiltFetchError extends Error {
@@ -199,10 +201,11 @@ export async function tryPrebuilt(
     const cacheDir = prebuiltCacheDir(version, target, mode);
     const binaryName = target.includes("windows") ? "shallot-native.exe" : "shallot-native";
     const binaryPath = resolve(cacheDir, binaryName);
-    // Binary existence alone does not prove extraction completed; require the completion marker.
+    // The binary alone does not prove extraction completed, and the marker outlives a binary that
+    // antivirus software removed.
     const completeMarker = resolve(cacheDir, ".complete");
 
-    if (existsSync(completeMarker)) {
+    if (existsSync(completeMarker) && existsSync(binaryPath)) {
         const d = resolvePrebuiltDecision(version, true, null);
         console.log(`  prebuilt: ${d.reason}`);
         return buildPrebuiltResult(cacheDir, binaryPath, target, portable);

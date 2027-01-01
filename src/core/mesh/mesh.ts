@@ -202,12 +202,16 @@ class MeshRegistryImpl implements MeshRegistry {
         return this._handlesByIndex[index];
     }
 
+    /** Over a copy of the order, so removing a mesh while visiting it skips none. */
     *entries(): IterableIterator<[MeshHandle, Mesh]> {
-        for (const handle of this._order) yield [handle, this._meshesByIndex[this.index(handle)!]!];
+        for (const handle of this._order.slice()) {
+            const mesh = this.get(handle);
+            if (mesh) yield [handle, mesh];
+        }
     }
 
     *values(): IterableIterator<Mesh> {
-        for (const handle of this._order) yield this._meshesByIndex[this.index(handle)!]!;
+        for (const [, mesh] of this.entries()) yield mesh;
     }
 
     [Symbol.iterator](): IterableIterator<Mesh> {
@@ -625,12 +629,13 @@ function packFamily(world: World, staged: PendingMesh[]): void {
     const packed = packMeshes(staged);
     const q = quantizeMeshes(packed.vertices, packed.slices);
     const streams = packMeshStreams(staged, q);
+    // A family of empty meshes still binds its buffers, which cannot be empty.
     const vertices = world.gpu.root
-        .createBuffer(d.arrayOf(d.vec4u, q.main.length / 4))
+        .createBuffer(d.arrayOf(d.vec4u, Math.max(1, q.main.length / 4)))
         .$usage("storage")
         .$name("shallot-mesh-main");
     const position = world.gpu.root
-        .createBuffer(d.arrayOf(d.vec2u, q.position.length / 2))
+        .createBuffer(d.arrayOf(d.vec2u, Math.max(1, q.position.length / 2)))
         .$usage("storage")
         .$name("shallot-mesh-pos");
     const quant = world.gpu.root
@@ -638,7 +643,7 @@ function packFamily(world: World, staged: PendingMesh[]): void {
         .$usage("storage")
         .$name("shallot-mesh-quant");
     const indices = world.gpu.root
-        .createBuffer(d.arrayOf(d.u32, packed.indices.length))
+        .createBuffer(d.arrayOf(d.u32, Math.max(1, packed.indices.length)))
         .$usage("storage", "index")
         .$name("shallot-mesh-indices");
     vertices.write(q.main.buffer as ArrayBuffer);
@@ -657,7 +662,7 @@ function packFamily(world: World, staged: PendingMesh[]): void {
             offset += data.byteLength;
         }
         const buffer = world.gpu.root
-            .createBuffer(d.arrayOf(stream.element, bytes.length / stride))
+            .createBuffer(d.arrayOf(stream.element, Math.max(1, bytes.length / stride)))
             .$usage("storage")
             .$name(`shallot-mesh-attribute-${name}`);
         buffer.write(bytes.buffer);
