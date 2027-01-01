@@ -73,6 +73,8 @@ setDefaultTimeout(TIMEOUT.gpu);
 const WORLDS = Number(process.env.MATERIAL_ORDERS ?? 16);
 const FIRST = Number(process.env.MATERIAL_ORDERS_FROM ?? 1);
 const STEPS = 120;
+/** A world is played over this many tests, since a software GPU takes seconds over it. */
+const PARTS = 3;
 
 type Rgba = [number, number, number, number];
 const Tint = d.struct({ value: d.vec4f });
@@ -927,23 +929,33 @@ async function play(world: World, seed: number, fogged: boolean, warnings: strin
         ...{ snapshot: 1, restore: 1, drop: 1, late: 6, frame: 5 },
     };
     const order = Object.entries(often).flatMap(([name, times]) => Array(times).fill(name));
-    for (let step = 0; step < STEPS; step++) {
-        const name = pick(order);
-        log.push(name);
-        await events[name]!();
-    }
-    log.push("frame");
-    await frame();
+    let step = 0;
+    /** Plays on to a step, from wherever an earlier part stopped. */
+    return async (until: number) => {
+        for (; step < until; step++) {
+            const name = pick(order);
+            log.push(name);
+            await events[name]!();
+        }
+        if (step < STEPS) return;
+        log.push("frame");
+        await frame();
+    };
 }
 
-for (let index = 0; index < WORLDS; index++)
-    test(`each frame shows its materials as their last upload holds them: ${index + 1} of ${WORLDS}`, async () => {
-        const warnings: string[] = [];
-        using _warn = spyOn(console, "warn").mockImplementation((...said: unknown[]) => {
-            warnings.push(said.join(" "));
+for (let index = 0; index < WORLDS; index++) {
+    const warnings: string[] = [];
+    let world: ReturnType<typeof play> | undefined;
+    for (let part = 1; part <= PARTS; part++)
+        test(`each frame shows its materials as their last upload holds them: ${index + 1} of ${WORLDS}, part ${part}`, async () => {
+            using _warn = spyOn(console, "warn").mockImplementation((...said: unknown[]) => {
+                warnings.push(said.join(" "));
+            });
+            const seed = FIRST + index;
+            world ??= play(subjects()[index]!.world, seed, seed % 2 === 1, warnings);
+            await (await world)((STEPS * part) / PARTS);
         });
-        await play(subjects()[index]!.world, FIRST + index, (FIRST + index) % 2 === 1, warnings);
-    });
+}
 
 test("the generated orders reach each path they are for", () => {
     for (const path of PATHS) expect(reached[path] ?? 0, path).toBeGreaterThan(0);
