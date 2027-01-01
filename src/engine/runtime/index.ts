@@ -50,7 +50,6 @@ export {
     rawDevice,
     requestGPU,
     retire,
-    type ShaderArtifact,
     stampAdapter,
     tgslCanary,
     UnsupportedError,

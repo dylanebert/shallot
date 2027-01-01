@@ -88,7 +88,6 @@ export {
     readFile,
     requestFrame,
     requestGPU,
-    type ShaderArtifact,
     stampAdapter,
     type TextureProbe,
     type TextureProbeOptions,

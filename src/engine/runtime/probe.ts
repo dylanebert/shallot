@@ -247,7 +247,7 @@ export async function probeBuffer(
 }
 
 /**
- * capture one single-sample, uncompressed color or copyable depth/stencil texture region after an
+ * capture one single-sample, uncompressed color texture region, or whole copyable depth or stencil mip, after an
  * optional encoded trigger. WebGPU row padding is stripped from the owned result.
  */
 export async function probeTexture(
@@ -309,6 +309,11 @@ export async function probeTexture(
     }
 
     const { aspect, bytesPerTexel } = copyAspect(source.format, options.aspect);
+    if (
+        aspect !== "all" &&
+        (origin.x > 0 || origin.y > 0 || size.width < mipWidth || size.height < mipHeight)
+    )
+        throw new RangeError(`probeTexture: ${source.format} is copied a whole mip at a time`);
     const bytesPerRow = size.width * bytesPerTexel;
     const paddedBytesPerRow = alignUp(bytesPerRow, ROW_ALIGNMENT);
     const stagingSize = paddedBytesPerRow * size.height * size.depthOrArrayLayers;

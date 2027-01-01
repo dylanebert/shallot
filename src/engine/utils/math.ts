@@ -74,8 +74,10 @@ export function slerp(
 
     let s0: number, s1: number;
     if (dot > 0.9995) {
-        s0 = 1 - t;
-        s1 = t;
+        // A chord, whose middle falls short of unit length.
+        const length = Math.sqrt(1 - 2 * t * (1 - t) * (1 - dot));
+        s0 = (1 - t) / length;
+        s1 = t / length;
     } else {
         const theta0 = Math.acos(dot);
         const sinTheta0 = Math.sqrt(1 - dot * dot);

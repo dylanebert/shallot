@@ -53,13 +53,13 @@ export interface Plugin {
     readonly gpu?: GpuRequirements;
     /** @internal Observes the World-owned GPU context at acquisition, before plugin initialization. */
     readonly prepareGpu?: (world: World, gpu: import("../runtime").WorldGpu) => void;
-    /** Initial setup, run before warm-up. Nothing paints while this hook runs synchronously, until it awaits. Split long setup into awaited slices and report each through `onProgress`. */
+    /** Initial setup, run before warm-up. Nothing paints while this hook runs synchronously, until it awaits. Split long setup into awaited slices and report each through `onProgress`, as this hook's share done from 0 to 1. */
     readonly initialize?: (
         world: World,
         onProgress?: (progress: number) => void,
     ) => void | Promise<void>;
     /**
-     * GPU setup and derived spawns after initialization. Nothing paints while this hook runs synchronously, until it awaits. Split long setup into awaited slices and report each through `onProgress`.
+     * GPU setup and derived spawns after initialization. Nothing paints while this hook runs synchronously, until it awaits. Split long setup into awaited slices and report each through `onProgress`, as this hook's share done from 0 to 1.
      * Tie external effects to the World via `world.onDispose` / `world.signal`
      * so they unwind at disposal; entity storage is already World-owned.
      */
@@ -143,7 +143,7 @@ export async function warmPlugins(
                     await withPipelineOwner(device, plugin.name, () =>
                         withPluginHookTiming(plugin, "warm", () =>
                             plugin.warm!(world, (p) => {
-                                perPlugin[i] = Math.max(perPlugin[i], p);
+                                perPlugin[i] = Math.max(perPlugin[i], hookProgress(p));
                                 report();
                             }),
                         ),
@@ -177,6 +177,9 @@ export async function warmPlugins(
     if (device) await validateGpu(device, "pipeline warm", warm);
     else await warm();
 }
+
+/** A hook's reported progress, held to its own share of the build. */
+const hookProgress = (progress: number): number => (progress > 0 ? Math.min(progress, 1) : 0);
 
 function pluginHookError(plugin: Plugin, hook: "initialize" | "warm", error: unknown): Error {
     const detail = error instanceof Error ? error.message : String(error);
@@ -266,8 +269,18 @@ async function buildNow(config: AppConfig): Promise<App> {
     let loading: Loading | undefined;
     let cleanup: (() => void) | undefined;
     const initialized: Plugin[] = [];
+    // A hook may report out of order, or from work that outlives it; the screen only moves forward, then ends.
+    let shown = 0;
+    const report = (progress: number): void => {
+        if (shown >= 1) return;
+        shown = Math.max(shown, progress);
+        loading?.update(shown);
+    };
 
     try {
+        loading = config.loading ?? _defaultLoading?.();
+        cleanup = loading?.show() ?? undefined;
+
         const useDefaults = config.defaults !== false;
         const excluded = new Set(config.exclude ?? []);
         const pluginSet = new Set<Plugin>();
@@ -276,7 +289,7 @@ async function buildNow(config: AppConfig): Promise<App> {
         }
         for (const plugin of config.plugins) pluginSet.add(plugin);
 
-        // Expand dependencies here so public selections are complete while resolvePlugins stays strict.
+        // resolvePlugins reports a dependency left out; here every one joins, so none is missing.
         const requested = [...pluginSet];
         for (let i = 0; i < requested.length; i++) {
             for (const dependency of requested[i].dependencies ?? []) {
@@ -287,18 +300,8 @@ async function buildNow(config: AppConfig): Promise<App> {
             }
         }
 
-        const composition = resolvePlugins([...pluginSet]);
-        if (composition.missing.length > 0) {
-            const edges = composition.missing.map(
-                ({ plugin, dependency }) => `${plugin.name} requires ${dependency.name}`,
-            );
-            throw new Error(`Missing plugin dependencies:\n${edges.join("\n")}`);
-        }
-
-        const sorted = composition.plugins;
+        const sorted = resolvePlugins([...pluginSet]).plugins;
         world = new World({ pixelRatio: config.pixelRatio });
-        loading = config.loading ?? _defaultLoading?.();
-        cleanup = loading?.show() ?? undefined;
 
         const requirements = sorted.flatMap((plugin) =>
             plugin.gpu ? [{ plugin: plugin.name, ...plugin.gpu }] : [],
@@ -352,10 +355,7 @@ async function buildNow(config: AppConfig): Promise<App> {
         config.setup?.(world);
 
         for (let i = 0; i < sorted.length; i++) {
-            const currentLoading = loading;
-            const onProgress = currentLoading
-                ? (progress: number) => currentLoading.update((i + progress) / total)
-                : undefined;
+            const onProgress = (progress: number) => report((i + hookProgress(progress)) / total);
             initialized.push(sorted[i]);
             try {
                 await withPipelineOwner(world.gpuIfAvailable?.device, sorted[i].name, () =>
@@ -368,15 +368,15 @@ async function buildNow(config: AppConfig): Promise<App> {
             } catch (error) {
                 throw pluginHookError(sorted[i], "initialize", error);
             }
-            loading?.update((i + 1) / total);
+            report((i + 1) / total);
         }
 
         const warmBase = sorted.length;
         await warmPlugins(world.gpuIfAvailable?.device, world, warmable, (progress) => {
-            loading?.update((warmBase + progress) / total);
+            report((warmBase + progress) / total);
         });
 
-        loading?.update(1);
+        report(1);
         await loading?.complete?.();
         if (cleanup) {
             await new Promise<void>((r) => requestFrame(() => r()));
@@ -406,6 +406,7 @@ async function buildNow(config: AppConfig): Promise<App> {
             },
         };
     } catch (cause) {
+        shown = 1;
         // A lost device fails whatever the build was awaiting; its observer names the loss.
         const device = world?.gpuIfAvailable?.device;
         const e =
@@ -452,7 +453,6 @@ export async function runApp(config: AppConfig): Promise<App> {
         const gpu = world.gpuIfAvailable;
         const device = gpu?.device;
         const pending = gpu?.pending;
-        const sync = gpu?.sync;
         let disposed = false;
         let startupReported = false;
         const failure = device && observeDevice(device);
@@ -489,12 +489,7 @@ export async function runApp(config: AppConfig): Promise<App> {
         // build's profile still names the frame loop.
         const loop = {
             frame(timestamp?: number): void {
-                if (
-                    disposed ||
-                    failure?.stopped ||
-                    (device !== undefined && deviceLost(device)) ||
-                    world.gpuIfAvailable?.sync !== sync
-                )
+                if (disposed || failure?.stopped || (device !== undefined && deviceLost(device)))
                     return;
                 // Register the next callback before GPU work, while the browser's paint deadline is open.
                 requestFrame(loop.frame);

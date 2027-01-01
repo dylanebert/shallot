@@ -66,6 +66,7 @@ export class Diagnostic {
      * Must be followed by a full history window of individual samples before observation.
      */
     foldZeroMeasurements(sample: Readonly<Float64Array>): void {
+        if (!this.isEnabled) return;
         const ema = this._ema;
         this._sample[0] = sample[0];
         this._sample[1] = 0;
