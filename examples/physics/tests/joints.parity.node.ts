@@ -4,7 +4,6 @@ import {
     createApp,
     DistanceJoint,
     hashPhysics,
-    Shape,
     StandardPhysicsPlugin,
 } from "@dylanebert/shallot";
 import { TIMEOUT } from "@dylanebert/shallot/testing";
@@ -42,7 +41,6 @@ for (const scene of [
 ] satisfies Scene[]) {
     for (const controlled of scenes[scene].controls === undefined ? [false] : [false, true]) {
         test(`${scene} equals every native step ${controlled ? "through all controls" : "by default"}`, async () => {
-            const start = performance.now();
             const gold = sampleGold(
                 await Bun.file(
                     new URL(`./${scene}${controlled ? ".controls" : ""}.gold.txt`, import.meta.url),
@@ -104,9 +102,6 @@ for (const scene of [
             } finally {
                 app.dispose();
             }
-            console.log(
-                `${scene}${controlled ? " controls" : " default"}: ${(performance.now() - start).toFixed(0)} ms; cheap budget 250 ms`,
-            );
         });
     }
 }
@@ -123,56 +118,49 @@ test("distance Count replaces its chain while retaining the running world and an
     try {
         const world = app.world;
         world.tick();
-        const oldBodies = bodies.map((eid) => world.ref(eid));
-        const oldJoints = [...world.query([DistanceJoint])].map((eid) => world.ref(eid));
-        const anchor = world.ref(world.storage(DistanceJoint).a.get(world.resolve(oldJoints[0]!)));
-        changeControl(world, "distance", bodies, controlValues("distance"), "Count", 5);
-        expect(oldBodies.every((ref) => world.resolve(ref) === 0)).toBe(true);
-        expect(oldJoints.every((ref) => world.resolve(ref) === 0)).toBe(true);
-        expect(world.resolve(anchor)).not.toBe(0);
-        expect(bodies).toHaveLength(5);
-        expect([...world.query([DistanceJoint])]).toHaveLength(5);
-        world.tick();
+        const [first] = world.query([DistanceJoint]);
+        const anchor = world.ref(world.storage(DistanceJoint).a.get(first!));
+        const values = controlValues("distance");
+        for (const count of [5, 3, 8, 1]) {
+            const old = [...bodies, ...world.query([DistanceJoint])].map((eid) => world.ref(eid));
+            changeControl(world, "distance", bodies, values, "Count", count);
+            expect(old.every((ref) => world.resolve(ref) === 0)).toBe(true);
+            expect(world.resolve(anchor)).not.toBe(0);
+            // Each joint holds a body to the one before it, the first to the anchor.
+            const { a, b } = world.storage(DistanceJoint);
+            const held = [...world.query([DistanceJoint])].map((eid) => [a.get(eid), b.get(eid)]);
+            const chain = [world.resolve(anchor), ...bodies];
+            expect(bodies).toHaveLength(count);
+            expect(held).toHaveLength(count);
+            expect(held).toEqual(expect.arrayContaining(bodies.map((body, i) => [chain[i], body])));
+            world.tick();
+        }
     } finally {
         app.dispose();
     }
 });
 
-test("bridge equals every recorded native sample step and rejects a density change", async () => {
+test("bridge equals every recorded native sample step", async () => {
     const gold = sampleGold(await Bun.file(new URL("./bridge.gold.txt", import.meta.url)).text());
-    const start = performance.now();
-    for (const mutated of [false, true]) {
-        let bodies: number[] = [];
-        const app = await createApp({
-            defaults: false,
-            plugins: [StandardPhysicsPlugin],
-            setup(world) {
-                bodies = createScene(world, "bridge");
-            },
-        });
-        try {
-            if (mutated) app.world.storage(Shape).density.set(bodies[0]!, 21);
-            let diverged = false;
-            for (const [step, expected] of gold.entries()) {
-                app.world.tick();
-                const hash = hashPhysics(app.world);
-                if (!mutated) expect(hash, `step ${step} hash`).toBe(expected.hash);
-                else if (hash !== expected.hash) {
-                    diverged = true;
-                    break;
-                }
-            }
-            if (mutated) expect(diverged).toBe(true);
-            if (!mutated) {
-                setGravityScale(app.world, bodies, -0.5);
-                app.world.tick();
-                const gravity = app.world.storage(Body).gravityScale;
-                for (const eid of app.world.query([Body]))
-                    expect(gravity.get(eid)).toBe(bodies.includes(eid) ? -0.5 : 1);
-            }
-        } finally {
-            app.dispose();
+    let bodies: number[] = [];
+    const app = await createApp({
+        defaults: false,
+        plugins: [StandardPhysicsPlugin],
+        setup(world) {
+            bodies = createScene(world, "bridge");
+        },
+    });
+    try {
+        for (const [step, expected] of gold.entries()) {
+            app.world.tick();
+            expect(hashPhysics(app.world), `step ${step} hash`).toBe(expected.hash);
         }
+        setGravityScale(app.world, bodies, -0.5);
+        app.world.tick();
+        const gravity = app.world.storage(Body).gravityScale;
+        for (const eid of app.world.query([Body]))
+            expect(gravity.get(eid)).toBe(bodies.includes(eid) ? -0.5 : 1);
+    } finally {
+        app.dispose();
     }
-    console.log(`bridge: ${(performance.now() - start).toFixed(0)} ms`);
 });

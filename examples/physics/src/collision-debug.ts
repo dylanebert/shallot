@@ -127,7 +127,12 @@ export function debugQuery(world: World): void {
         const debug = s.scene === "distanceDebug";
         s.pointsA = debug ? box(40, 1, 40) : points(s.typeA, false);
         s.pointsB = debug ? box(0.5, 10, 0.5, 10) : points(s.typeB, false);
-        if (!s.useCache || debug) s.cache.count = 0;
+        // Box3D reads a cached vertex past a smaller shape's last; shapeDistance refuses it.
+        const { cache } = s;
+        for (let i = 0; i < cache.count; i++)
+            if (cache.indexA[i]! >= s.pointsA.length || cache.indexB[i]! >= s.pointsB.length)
+                cache.count = 0;
+        if (!s.useCache || debug) cache.count = 0;
         s.distance = shapeDistance(
             world,
             {
@@ -136,7 +141,7 @@ export function debugQuery(world: World): void {
                 transform: s.transform,
                 useRadii: !debug && (s.radiusA > 0 || s.radiusB > 0),
             },
-            s.cache,
+            cache,
             debug ? 32 : 20,
         );
     }

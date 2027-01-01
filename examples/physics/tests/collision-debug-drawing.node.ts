@@ -152,3 +152,35 @@ test("Shape Cast Debug's full query remains inside its camera's clipping and orb
         app.dispose();
     }
 });
+
+test("Shape Distance keeps measuring with its cache on through every change of shape", async () => {
+    const app = await createApp({
+        defaults: false,
+        plugins: [CollisionDebugPlugin],
+        setup: (world) => void createScene(world, "shapeDistance"),
+    });
+    try {
+        const { world } = app;
+        const values = controlValues("shapeDistance");
+        const change = (name: string, value: number) =>
+            changeControl(world, "shapeDistance", [], values, name, value);
+        const read = () => scenes.shapeDistance.controls!["Distance, m"]!.read!(world);
+        const pairs = [0, 1, 2, 3].flatMap((a) => [0, 1, 2, 3].map((b) => [a, b] as const));
+        const distances = (cached: number) => {
+            change("use cache", cached);
+            return [...pairs, ...pairs.toReversed()].map(([a, b]) => {
+                change("shape A", a);
+                world.tick();
+                change("shape B", b);
+                world.tick();
+                return read() as number;
+            });
+        };
+        const fresh = distances(0);
+        expect(new Set(fresh).size).toBeGreaterThan(3);
+        for (const [i, distance] of distances(1).entries())
+            expect(distance).toBeCloseTo(fresh[i]!, 5);
+    } finally {
+        app.dispose();
+    }
+});

@@ -271,8 +271,9 @@ distanceControls.Count = {
     max: 20,
     step: 1,
     set(world, bodies, value, values) {
-        const [joint] = world.query([DistanceJoint]);
-        const anchor = world.storage(DistanceJoint).a.get(joint!);
+        const { a, b } = world.storage(DistanceJoint);
+        const first = [...world.query([DistanceJoint])].find((eid) => b.get(eid) === bodies[0]);
+        const anchor = a.get(first!);
         for (const eid of world.query([DistanceJoint])) world.destroy(eid);
         for (const eid of bodies) world.destroy(eid);
         (bodies as number[]).splice(

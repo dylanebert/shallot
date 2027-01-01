@@ -219,7 +219,8 @@ const UpdateGrab: System = {
             collision === "overlapWorld"
         )
             return;
-        if (!grab.held) {
+        // Destroying the held body clears its joint's end.
+        if (!grab.held || (grab.joint && !world.storage(MotorJoint).b.get(grab.joint))) {
             release(world);
             return;
         }
