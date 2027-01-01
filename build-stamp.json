@@ -1,0 +1,162 @@
+{
+    "recipe": 2,
+    "buildId": "3677ee9742760ade4eb88ff8503387f78c53217891426f41aab4366dd97b8119",
+    "mode": {
+        "kind": "prod",
+        "version": "0.11.3"
+    },
+    "demos": {
+        "ambient-occlusion": "a508a32785e13b99f8c119c393aab52e",
+        "bloom": "08c1e4617287c44f241e3b8462588b2d",
+        "city": "c183d30d3344529d42c788bbf99a330e",
+        "color-grading": "8441d51dd0a99a55f17272964f2d9f9a",
+        "day-night-cycle": "2185563f42323b68889a7519a20ab77c",
+        "embedded-scene": "fd309f8071fd0b3e75139d09da43e4c5",
+        "first-person": "bddb8fe7d1cdda8dfe14c622d2a2aa7e",
+        "gltf": "5c55277600d60585b7ffe64e4a640eeb",
+        "hud": "91b65c6d7c6b8bfe5cbef8e0eab82d66",
+        "interact": "335f43e545a8b2a73c9e35d507045e87",
+        "isometric": "12a2b96046bb710ba00e1ed2ace98fe1",
+        "lit-interior": "851e215f030a640f66668b562bd6ebcd",
+        "loading-screen": "9a0f9d3da453aba30bf4262a67444cd3",
+        "low-res": "bf2e649276eabb7e2d4a0d3a077d1352",
+        "materials": "b33320ea8f4ccd262cd64ac681c1f28c",
+        "minimal": "d9cd73f2a44168ca3f1619a6c5ce304f",
+        "minimap": "df0a503713938ae56ba8ae1ff335ad9f",
+        "multiplayer": "fb3ab725e55a513b23812a892f56b8da",
+        "particles": "bfbf7eae6e75b4e600f4a5f0583a3082",
+        "physics": "abeda9d4d81f2a873a8e402f0aec7cbb",
+        "post-processing": "3cc357eeb167db1a6d2b2be4dd0b50be",
+        "rooms": "f5320e2a847f86d2447bcd0a0bd2b3fa",
+        "save-and-load": "ed3ef0a78e6e97a156088dfccc620b4f",
+        "snow-trails": "9c2bf9ebc8b63ab8c0060c1cc13cd96b",
+        "sound": "84b36affb4641875fa271d9afbd4f899",
+        "tonemapping": "91608104e1d015239a77e808a2d3cbc7",
+        "view-model": "a921eb6cd6e3e16a173d178810a29ecb",
+        "volumetric-fog": "5650a2d2047516ac2bfed72679df2250",
+        "voxel": "d83340b58360c38b5159a053f3c6a9ac",
+        "world-ui": "a75730ad9edea217c92a4bf012bc45cf"
+    },
+    "shallot": {
+        "ambient-occlusion": {
+            "version": "0.11.3",
+            "contentHash": "271baa726a8f25a1864c79011cb1a7f953727a020c215a702beca3e0d06107d0"
+        },
+        "bloom": {
+            "version": "0.11.3",
+            "contentHash": "271baa726a8f25a1864c79011cb1a7f953727a020c215a702beca3e0d06107d0"
+        },
+        "city": {
+            "version": "0.11.3",
+            "contentHash": "271baa726a8f25a1864c79011cb1a7f953727a020c215a702beca3e0d06107d0"
+        },
+        "color-grading": {
+            "version": "0.11.3",
+            "contentHash": "271baa726a8f25a1864c79011cb1a7f953727a020c215a702beca3e0d06107d0"
+        },
+        "day-night-cycle": {
+            "version": "0.11.3",
+            "contentHash": "271baa726a8f25a1864c79011cb1a7f953727a020c215a702beca3e0d06107d0"
+        },
+        "embedded-scene": {
+            "version": "0.11.3",
+            "contentHash": "271baa726a8f25a1864c79011cb1a7f953727a020c215a702beca3e0d06107d0"
+        },
+        "first-person": {
+            "version": "0.11.3",
+            "contentHash": "271baa726a8f25a1864c79011cb1a7f953727a020c215a702beca3e0d06107d0"
+        },
+        "gltf": {
+            "version": "0.11.3",
+            "contentHash": "271baa726a8f25a1864c79011cb1a7f953727a020c215a702beca3e0d06107d0"
+        },
+        "hud": {
+            "version": "0.11.3",
+            "contentHash": "271baa726a8f25a1864c79011cb1a7f953727a020c215a702beca3e0d06107d0"
+        },
+        "interact": {
+            "version": "0.11.3",
+            "contentHash": "271baa726a8f25a1864c79011cb1a7f953727a020c215a702beca3e0d06107d0"
+        },
+        "isometric": {
+            "version": "0.11.3",
+            "contentHash": "271baa726a8f25a1864c79011cb1a7f953727a020c215a702beca3e0d06107d0"
+        },
+        "lit-interior": {
+            "version": "0.11.3",
+            "contentHash": "271baa726a8f25a1864c79011cb1a7f953727a020c215a702beca3e0d06107d0"
+        },
+        "loading-screen": {
+            "version": "0.11.3",
+            "contentHash": "271baa726a8f25a1864c79011cb1a7f953727a020c215a702beca3e0d06107d0"
+        },
+        "low-res": {
+            "version": "0.11.3",
+            "contentHash": "271baa726a8f25a1864c79011cb1a7f953727a020c215a702beca3e0d06107d0"
+        },
+        "materials": {
+            "version": "0.11.3",
+            "contentHash": "271baa726a8f25a1864c79011cb1a7f953727a020c215a702beca3e0d06107d0"
+        },
+        "minimal": {
+            "version": "0.11.3",
+            "contentHash": "271baa726a8f25a1864c79011cb1a7f953727a020c215a702beca3e0d06107d0"
+        },
+        "minimap": {
+            "version": "0.11.3",
+            "contentHash": "271baa726a8f25a1864c79011cb1a7f953727a020c215a702beca3e0d06107d0"
+        },
+        "multiplayer": {
+            "version": "0.11.3",
+            "contentHash": "59e82a2c2eb97caaa63367b52f769978a1e350cda70fed8395d682efac1918ab"
+        },
+        "particles": {
+            "version": "0.11.3",
+            "contentHash": "271baa726a8f25a1864c79011cb1a7f953727a020c215a702beca3e0d06107d0"
+        },
+        "physics": {
+            "version": "0.11.3",
+            "contentHash": "271baa726a8f25a1864c79011cb1a7f953727a020c215a702beca3e0d06107d0"
+        },
+        "post-processing": {
+            "version": "0.11.3",
+            "contentHash": "271baa726a8f25a1864c79011cb1a7f953727a020c215a702beca3e0d06107d0"
+        },
+        "rooms": {
+            "version": "0.11.3",
+            "contentHash": "271baa726a8f25a1864c79011cb1a7f953727a020c215a702beca3e0d06107d0"
+        },
+        "save-and-load": {
+            "version": "0.11.3",
+            "contentHash": "271baa726a8f25a1864c79011cb1a7f953727a020c215a702beca3e0d06107d0"
+        },
+        "snow-trails": {
+            "version": "0.11.3",
+            "contentHash": "271baa726a8f25a1864c79011cb1a7f953727a020c215a702beca3e0d06107d0"
+        },
+        "sound": {
+            "version": "0.11.3",
+            "contentHash": "271baa726a8f25a1864c79011cb1a7f953727a020c215a702beca3e0d06107d0"
+        },
+        "tonemapping": {
+            "version": "0.11.3",
+            "contentHash": "271baa726a8f25a1864c79011cb1a7f953727a020c215a702beca3e0d06107d0"
+        },
+        "view-model": {
+            "version": "0.11.3",
+            "contentHash": "271baa726a8f25a1864c79011cb1a7f953727a020c215a702beca3e0d06107d0"
+        },
+        "volumetric-fog": {
+            "version": "0.11.3",
+            "contentHash": "271baa726a8f25a1864c79011cb1a7f953727a020c215a702beca3e0d06107d0"
+        },
+        "voxel": {
+            "version": "0.11.3",
+            "contentHash": "271baa726a8f25a1864c79011cb1a7f953727a020c215a702beca3e0d06107d0"
+        },
+        "world-ui": {
+            "version": "0.11.3",
+            "contentHash": "271baa726a8f25a1864c79011cb1a7f953727a020c215a702beca3e0d06107d0"
+        }
+    }
+}

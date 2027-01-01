@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="description" content="Shape HDR tonemapping around a bouncing grid of blue, white and red emissive spheres." />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+        <title>tonemapping</title>
+        <style>body,body *{-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;-webkit-user-drag:none;cursor:default}*{box-sizing:border-box;margin:0}html,body,canvas{width:100%;height:100%}body{background:#141210;overflow:hidden}canvas{display:block}[data-shallot-bootstrap]{color:#f0e6d6;background:#1c1917;place-items:center;font:400 13px/20px IBM Plex Sans,system-ui,sans-serif;display:grid;position:fixed;inset:0}</style>
+      <script type="module" crossorigin src="./assets/index-DyUdMnzX.js"></script>
+      <link rel="stylesheet" crossorigin href="./assets/index-sL9SHJvi.css">
+    </head>
+    <body>
+        <canvas id="canvas"></canvas>
+        <div data-shallot-bootstrap data-state="loading" role="status">Loading…</div>
+        <script src="./startup.js"></script>
+    <!-- shallot: datadog rum slow-frame vitals -->
+<script>
+var ddAllowed=/(^|\.)dylanebert\.com$/.test(location.hostname);
+if(ddAllowed){
+// Register before the SDK: its own beforeunload listener flushes the final batch.
+window.addEventListener('beforeunload',function(){window.dispatchEvent(new Event('shallot:page-ending'))});
+(function(h,o,u,n,d) {
+    h=h[d]=h[d]||{q:[],onReady:function(c){h.q.push(c)}}
+    d=o.createElement(u);d.async=1;d.src=n;d.crossOrigin='anonymous'
+    n=o.getElementsByTagName(u)[0];n.parentNode.insertBefore(d,n)
+})(window,document,'script','https://www.datadoghq-browser-agent.com/us1/v6/datadog-rum.js','DD_RUM')
+window.DD_RUM.onReady(function() {
+    var ddEnv=/(^|\.)dylanebert\.com$/.test(location.hostname)?'prod':'local';
+    window.DD_RUM.init(Object.assign({env:ddEnv},{"applicationId":"a5ffefd9-8f32-49dd-b8ae-ff31988e6bfe","clientToken":"pube2bd4a743b9fd4d05457e14b56fa53c5","site":"datadoghq.com","service":"shallot-site","sessionSampleRate":100,"trackLongTasks":true,"sessionReplaySampleRate":0,"enableExperimentalFeatures":["feature_operation_vital"],"version":"3677ee9742760ade4eb88ff8503387f78c53217891426f41aab4366dd97b8119"},{beforeSend:function scrubRoomInvitations(event) {
+  function scrub(text) {
+    return text.replace(/(^|[?&]|&amp;)([\w%]+)=([^&#\s"'<>]*)/g, (match, prefix, key) => {
+      try {
+        if (/^(room|code|creator)$/i.test(decodeURIComponent(key)))
+          return `${prefix}${key}=REDACTED`;
+      } catch {}
+      return match;
+    });
+  }
+  function fields(object, ...keys) {
+    if (!object)
+      return;
+    for (const key of keys) {
+      const value = object[key];
+      if (typeof value === "string")
+        object[key] = scrub(value);
+    }
+  }
+  function scrubContext(object) {
+    fields(object, ...Object.keys(object));
+    for (const value of Object.values(object))
+      if (value && typeof value === "object")
+        scrubContext(value);
+  }
+  fields(event.view, "url", "referrer", "name");
+  const performance = event.view?.performance;
+  fields(performance?.lcp, "resource_url");
+  fields(event.resource, "url");
+  fields(event.error?.resource, "url");
+  fields(event.error, "message", "stack", "handling_stack");
+  fields(event.action?.target, "name");
+  for (const script of event.long_task?.scripts ?? [])
+    fields(script, "source_url", "invoker");
+  if (event.context)
+    scrubContext(event.context);
+}}));
+});
+}
+</script>
+<script type="module" src="./assets/shallot-rum-3677ee9742760ade4eb88ff8503387f78c53217891426f41aab4366dd97b8119.js"></script>
+</body>
+</html>

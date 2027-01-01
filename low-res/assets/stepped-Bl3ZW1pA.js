@@ -1,0 +1,1 @@
+import{a,n,o,r,s,t}from"./hud-MdFwyaNx.js";var e=document.querySelector(`canvas`),i=await o({plugins:[n]});t(s(e,i.world),i.world),r(),window.captureScene=async()=>{r(),i.world.step(1/60),await i.world.frameFence;let n=a(e);i.world.step(1/60);let o=await n;return{width:o.width,height:o.height,rgba:Array.from(o.rgba)}},await window.captureScene(),window.ready=!0;
