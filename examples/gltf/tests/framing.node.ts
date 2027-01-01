@@ -198,3 +198,56 @@ for (const [width, height] of [
         });
     }
 }
+
+test("a model whose load failed loads when it is selected again", async () => {
+    const { world } = app;
+    const viewer = world.resource(Viewer);
+    viewer.models.delete("TwoSidedPlane");
+    const page = Object.getOwnPropertyDescriptor(globalThis, "document");
+    Object.defineProperty(globalThis, "document", {
+        configurable: true,
+        value: { baseURI: new URL("../", assets).href },
+    });
+    const fetch = spyOn(globalThis, "fetch").mockImplementation((() =>
+        Promise.reject(new TypeError("Failed to fetch"))) as unknown as typeof globalThis.fetch);
+    try {
+        const failed = await selectScene(world, "TwoSidedPlane").then(
+            () => "",
+            (error) => error.message,
+        );
+        expect(failed).toBe("Failed to fetch");
+        expect(viewer.active).toBeNull();
+        fetch.mockImplementation(fileFetch);
+        await selectScene(world, "TwoSidedPlane");
+        expect(viewer.active).toBe("TwoSidedPlane");
+    } finally {
+        fetch.mockRestore();
+        if (page) Object.defineProperty(globalThis, "document", page);
+        else Reflect.deleteProperty(globalThis, "document");
+    }
+});
+
+test("a model that loads late does not replace the one selected after it", async () => {
+    const { world } = app;
+    const viewer = world.resource(Viewer);
+    const model = viewer.models.get("CesiumMan")!;
+    viewer.models.delete("CesiumMan");
+    let arrive!: () => void;
+    viewer.loads.set(
+        "CesiumMan",
+        new Promise<void>((resolve) => {
+            arrive = () => {
+                viewer.models.set("CesiumMan", model);
+                resolve();
+            };
+        }),
+    );
+    const late = selectScene(world, "CesiumMan");
+    await selectScene(world, "TwoSidedPlane");
+    const shown = [...viewer.entities];
+    arrive();
+    await late;
+    viewer.loads.delete("CesiumMan");
+    expect(viewer.active).toBe("TwoSidedPlane");
+    expect(viewer.entities).toEqual(shown);
+});

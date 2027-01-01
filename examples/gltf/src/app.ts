@@ -114,11 +114,12 @@ function loadScene(
     onProgress?: (progress: number) => void,
 ): Promise<void> {
     const viewer = world.resource(Viewer);
-    const load = loadGltfScene(world, new URL(modelPath(scene), document.baseURI), onProgress).then(
-        (model) => {
+    const load = loadGltfScene(world, new URL(modelPath(scene), document.baseURI), onProgress)
+        .then((model) => {
             viewer.models.set(scene, model);
-        },
-    );
+        })
+        // A failed load is asked for again when its model is next selected.
+        .finally(() => viewer.loads.delete(scene));
     viewer.loads.set(scene, load);
     return load;
 }
