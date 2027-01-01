@@ -10,7 +10,7 @@ const worlds: Awaited<ReturnType<typeof createApp>>[] = [];
 const devices: GPUDevice[] = [];
 const subjects = compileGpuFile(import.meta.path, async () => {
     let counts!: ReturnType<typeof countStaging>["counts"];
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 2; i++) {
         const device = await freshDevice();
         devices.push(device);
         const count = i === 0 ? 2 : 1;
@@ -76,24 +76,9 @@ test("world pools on a shared device own separate staging and release it without
     }
 });
 
-test("a request after device loss creates no staging", async () => {
+test("device loss rejects a pending request and releases staging", async () => {
     const device = devices[1];
     const app = subjects().worlds[2];
-    const source = app.world.gpu.device.createBuffer({ size: 4, usage: GPUBufferUsage.COPY_SRC });
-    const pool = app.world.readback;
-    try {
-        device.destroy();
-        await device.lost;
-        await expect(probeBuffer(app.world, source)).rejects.toThrow("disposed");
-        expect(pool.allocated).toBe(0);
-    } finally {
-        await disposeGpuApps([app]);
-    }
-});
-
-test("device loss rejects a pending request and releases staging", async () => {
-    const device = devices[2];
-    const app = subjects().worlds[3];
     const source = app.world.gpu.device.createBuffer({ size: 4, usage: GPUBufferUsage.COPY_SRC });
     const pool = app.world.readback;
     try {

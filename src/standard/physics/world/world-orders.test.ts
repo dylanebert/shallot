@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { randomFrom } from "../../../../scripts/random.fixture";
 import { World } from "../../../engine";
 import { makeJointId, makeShapeId } from "../api/config";
 import { type PhysicsSnapshot, restore, snapshot } from "../api/snapshot";
@@ -9,7 +10,6 @@ import { BodyField, bodyField } from "../kernel/bodyrecords";
 import { hullDatabaseIndex } from "../kernel/geocolumns";
 import { kernel } from "../kernel/kernel";
 import { ShapeField, shapeField } from "../kernel/shaperecords";
-import { randomFrom } from "../random.fixture";
 import { makeBoxHull } from "../shapes/build-hull";
 import { createCompound } from "../shapes/compound";
 import { createGrid } from "../shapes/heightfield";

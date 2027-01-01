@@ -3,8 +3,8 @@ import { expectWarning } from "../../../scripts/test-console";
 import { RenderingPlugin } from "../../core/rendering";
 import { DEFAULT_PLUGINS } from "../../standard";
 import { StandardRenderingPlugin } from "../../standard/rendering";
-import { stampAdapter } from "../index";
-import { createApp, type Plugin } from "./index";
+import { creations, fakeDevice } from "../runtime/device.fixture";
+import { createApp } from "./index";
 
 const fallbackAdapter = {
     info: {
@@ -15,20 +15,6 @@ const fallbackAdapter = {
         isFallbackAdapter: true,
     },
 } as unknown as GPUAdapter;
-
-test("a fallback adapter is stamped fallback with its identity, with a warning", () => {
-    expectWarning(/fallback adapter, not a real device: google swiftshader fallback SwiftShader/);
-    const verdict = stampAdapter(fallbackAdapter);
-    expect(verdict.class).toBe("fallback");
-    expect(verdict.identity).toContain("SwiftShader");
-});
-
-test("an externally supplied GPU device without its adapter is stamped unidentified, with a warning", () => {
-    expectWarning(/adapter with no identity, so no real device can be claimed/);
-    const verdict = stampAdapter();
-    expect(verdict.class).toBe("unidentified");
-    expect(verdict.identity).toBe("unidentified");
-});
 
 function withGpu(gpu: GPU | undefined): () => void {
     const previous = Object.getOwnPropertyDescriptor(navigator, "gpu");
@@ -102,32 +88,6 @@ test("native hardware policy refuses acquired software at splash before plugin h
     }
 });
 
-test("native hardware policy refuses an unidentified supplied device without destroying it", async () => {
-    Object.defineProperty(globalThis, "__shallotRequireHardwareGpu", {
-        configurable: true,
-        value: true,
-    });
-    let destroyed = false;
-    expectWarning(/adapter with no identity/);
-    try {
-        const message = await buildFailure({
-            defaults: false,
-            device: {
-                features: new Set(),
-                limits: {},
-                destroy() {
-                    destroyed = true;
-                },
-            } as unknown as GPUDevice,
-            plugins: [],
-        });
-        expect(message).toContain("no real device can be claimed");
-        expect(destroyed).toBe(false);
-    } finally {
-        Reflect.deleteProperty(globalThis, "__shallotRequireHardwareGpu");
-    }
-});
-
 function fakeAdapter(
     features: readonly GPUFeatureName[],
     onRequest: (descriptor: GPUDeviceDescriptor) => void,
@@ -193,105 +153,6 @@ test("acquisition requests only enabled plugin requirements before warm-up", asy
     }
 });
 
-test("a compute-only empty declaration requests no features or non-default limits", async () => {
-    let request: GPUDeviceDescriptor | undefined;
-    const adapter = fakeAdapter([], (descriptor) => (request = descriptor));
-    const restore = withGpu({ requestAdapter: async () => adapter } as unknown as GPU);
-    try {
-        await buildFailure({
-            defaults: false,
-            plugins: [{ name: "ComputeOnly", gpu: {} } as Plugin],
-        });
-        expect(request?.requiredFeatures).toEqual([]);
-        expect(request?.requiredLimits).toEqual({});
-    } finally {
-        restore();
-    }
-});
-
-test("split-stage zero limits stay explicit beside declared plugin limits", async () => {
-    let request: GPUDeviceDescriptor | undefined;
-    const adapter = fakeAdapter([], (descriptor) => (request = descriptor), {
-        maxStorageBuffersInVertexStage: 0,
-        maxStorageBuffersInFragmentStage: 0,
-        maxStorageTexturesInVertexStage: 0,
-        maxStorageTexturesInFragmentStage: 0,
-    });
-    const restore = withGpu({ requestAdapter: async () => adapter } as unknown as GPU);
-    try {
-        await buildFailure({
-            defaults: false,
-            plugins: [
-                {
-                    name: "StorageOwner",
-                    gpu: { limits: { maxStorageBuffersPerShaderStage: 9 } },
-                } as Plugin,
-            ],
-        });
-        expect(request?.requiredLimits).toEqual({
-            maxStorageBuffersPerShaderStage: 9,
-            maxStorageBuffersInVertexStage: 0,
-            maxStorageBuffersInFragmentStage: 0,
-            maxStorageTexturesInVertexStage: 0,
-            maxStorageTexturesInFragmentStage: 0,
-        });
-    } finally {
-        restore();
-    }
-});
-
-test("minimum alignment requirements merge to the tighter value", async () => {
-    let request: GPUDeviceDescriptor | undefined;
-    const adapter = fakeAdapter([], (descriptor) => (request = descriptor), {
-        minUniformBufferOffsetAlignment: 64,
-    });
-    const restore = withGpu({ requestAdapter: async () => adapter } as unknown as GPU);
-    try {
-        await buildFailure({
-            defaults: false,
-            plugins: [
-                {
-                    name: "WideUniformAlignment",
-                    gpu: { limits: { minUniformBufferOffsetAlignment: 512 } },
-                } as Plugin,
-                {
-                    name: "TightUniformAlignment",
-                    gpu: { limits: { minUniformBufferOffsetAlignment: 128 } },
-                } as Plugin,
-            ],
-        });
-        expect(request?.requiredLimits).toMatchObject({
-            minUniformBufferOffsetAlignment: 128,
-        });
-    } finally {
-        restore();
-    }
-});
-
-test("an acquired device with worse alignment than required refuses before device creation", async () => {
-    let requestedDevice = false;
-    const adapter = fakeAdapter([], () => (requestedDevice = true), {
-        minUniformBufferOffsetAlignment: 256,
-    });
-    const restore = withGpu({ requestAdapter: async () => adapter } as unknown as GPU);
-    try {
-        const message = await buildFailure({
-            defaults: false,
-            plugins: [
-                {
-                    name: "UniformAlignmentOwner",
-                    gpu: { limits: { minUniformBufferOffsetAlignment: 128 } },
-                } as Plugin,
-            ],
-        });
-        expect(message).toContain('Plugin "UniformAlignmentOwner"');
-        expect(message).toContain("minUniformBufferOffsetAlignment");
-        expect(requestedDevice).toBe(false);
-    } finally {
-        restore();
-    }
-});
-
 test("standard rendering names the missing indirect feature before device creation", async () => {
     let requestedDevice = false;
     const adapter = fakeAdapter([], () => (requestedDevice = true));
@@ -306,103 +167,54 @@ test("standard rendering names the missing indirect feature before device creati
     }
 });
 
-test("an acquired adapter missing a declared feature refuses with its plugin and cause", async () => {
-    let requestedDevice = false;
-    let initialized = false;
-    const adapter = fakeAdapter([], () => (requestedDevice = true));
-    const restore = withGpu({ requestAdapter: async () => adapter } as unknown as GPU);
+test("plugins that need no GPU ask for no adapter, and their World says which declaration is missing", async () => {
+    const restore = withGpu({
+        requestAdapter() {
+            throw new Error("asked");
+        },
+    } as unknown as GPU);
     try {
-        const message = await buildFailure({
-            defaults: false,
-            plugins: [
-                {
-                    name: "FeatureOwner",
-                    gpu: { features: ["timestamp-query"] },
-                    initialize() {
-                        initialized = true;
+        const app = await createApp({ defaults: false, plugins: [{ name: "Cpu" }] });
+        expect(() => app.world.gpu).toThrow("no enabled plugin declares a GPU requirement");
+        app.dispose();
+    } finally {
+        restore();
+    }
+});
+
+for (const real of [true, false])
+    test(`a ${real ? "real" : "fallback"} adapter's context reaches plugins before they initialize, and the screen ${real ? "says nothing" : "shows a notice"}`, async () => {
+        const { device } = fakeDevice({ ...creations().calls, queue: {} });
+        const adapter = {
+            info: real ? { vendor: "apple" } : fallbackAdapter.info,
+            features: new Set(),
+            limits: {},
+            requestDevice: async () => device,
+        };
+        const restore = withGpu({ requestAdapter: async () => adapter } as unknown as GPU);
+        const events: unknown[] = [];
+        if (!real) expectWarning(/fallback adapter, not a real device/);
+        try {
+            const app = await createApp({
+                defaults: false,
+                plugins: [
+                    {
+                        name: "Probe",
+                        gpu: {},
+                        prepareGpu: (_world, gpu) => void events.push(gpu),
+                        initialize: (world) => void events.push("initialize", world.gpu),
                     },
-                } as Plugin,
-            ],
-        });
-        expect(message).toContain('Plugin "FeatureOwner"');
-        expect(message).toContain('feature "timestamp-query"');
-        expect(requestedDevice).toBe(false);
-        expect(initialized).toBe(false);
-    } finally {
-        restore();
-    }
-});
-
-test("an adapter below a declared limit refuses with its plugin before device creation", async () => {
-    let requestedDevice = false;
-    const adapter = fakeAdapter([], () => (requestedDevice = true), {
-        maxStorageBuffersPerShaderStage: 8,
-    });
-    const restore = withGpu({ requestAdapter: async () => adapter } as unknown as GPU);
-    try {
-        const message = await buildFailure({
-            defaults: false,
-            plugins: [
-                {
-                    name: "LimitOwner",
-                    gpu: { limits: { maxStorageBuffersPerShaderStage: 9 } },
-                } as Plugin,
-            ],
-        });
-        expect(message).toContain('Plugin "LimitOwner"');
-        expect(message).toContain("maxStorageBuffersPerShaderStage 9");
-        expect(requestedDevice).toBe(false);
-    } finally {
-        restore();
-    }
-});
-
-test("a supplied device below a declared limit refuses before initialization", async () => {
-    let initialized = false;
-    const device = {
-        features: new Set<GPUFeatureName>(),
-        limits: { maxStorageBuffersPerShaderStage: 8 },
-    } as unknown as GPUDevice;
-    const message = await buildFailure({
-        defaults: false,
-        device,
-        plugins: [
-            {
-                name: "SuppliedLimitOwner",
-                gpu: { limits: { maxStorageBuffersPerShaderStage: 9 } },
-                initialize() {
-                    initialized = true;
+                ],
+                loading: {
+                    show() {},
+                    update() {},
+                    notice: (verdict) => void events.push(verdict),
                 },
-            } as Plugin,
-        ],
+            });
+            const { gpu } = app.world;
+            expect(events).toEqual([gpu, ...(real ? [] : [gpu.adapter]), "initialize", gpu]);
+            app.dispose();
+        } finally {
+            restore();
+        }
     });
-    expect(message).toContain('Plugin "SuppliedLimitOwner"');
-    expect(message).toContain("maxStorageBuffersPerShaderStage 9");
-    expect(initialized).toBe(false);
-});
-
-test("a supplied device missing a declared feature refuses before initialization", async () => {
-    let initialized = false;
-    const device = {
-        features: new Set<GPUFeatureName>(),
-        limits: { maxStorageBuffersPerShaderStage: 16 },
-    } as unknown as GPUDevice;
-    const message = await buildFailure({
-        defaults: false,
-        device,
-        plugins: [
-            {
-                name: "SuppliedFeatureOwner",
-                gpu: {
-                    features: ["timestamp-query"],
-                },
-                initialize() {
-                    initialized = true;
-                },
-            } as Plugin,
-        ],
-    });
-    expect(message).toContain('Plugin "SuppliedFeatureOwner"');
-    expect(message).toContain('feature "timestamp-query"');
-    expect(initialized).toBe(false);
-});

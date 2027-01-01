@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
+import { randomFrom } from "../../../scripts/random.fixture";
 import { World } from "../../engine";
 import type { AABB, Vec3 } from "./common/records";
 import { kernel } from "./kernel/kernel";
-import { randomFrom } from "./random.fixture";
 import {
     createPhysicsTree,
     createPhysicsTreeProxy,

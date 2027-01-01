@@ -3,7 +3,7 @@ import tgpu from "typegpu";
 import * as d from "typegpu/data";
 import { vec2f, vec4f } from "typegpu/data";
 import * as std from "typegpu/std";
-import { idiv } from "./tgsl";
+import { chunk, idiv, uniformLoad } from "./tgsl";
 
 // Two properties of the escape leaves are testable without a device and invisible to a CPU round-trip:
 // a dual leaf's ternary folds, so only its raw arm reaches the WGSL, and its emitted name is the
@@ -98,4 +98,72 @@ describe("escape leaves — CPU arm", () => {
         expect(idiv(16777217, 1)).toBe(16777217);
         expect(Math.fround(16777217)).toBe(16777216);
     });
+});
+
+test("a chunk resolves on its first call, once, under its authored names; shared names go to the first that needs them", () => {
+    const shared = tgpu.fn(
+        [d.f32],
+        d.f32,
+    )((x) => {
+        "use gpu";
+        return x + 1;
+    });
+    const user = (name: string) =>
+        tgpu
+            .fn(
+                [d.f32],
+                d.f32,
+            )((x) => {
+                "use gpu";
+                return shared(x);
+            })
+            .$name(name);
+    let built = 0;
+    const lazy = chunk("lazy", () => {
+        built++;
+        return [user("first")];
+    });
+    expect(built).toBe(0);
+    const text = lazy();
+    expect([lazy() === text, built]).toEqual([true, 1]);
+    expect(text).toMatch(/fn shared\w*\([\s\S]*fn first\(/);
+    const names = tgpu["~unstable"].namespace({ names: "strict" });
+    const [first, second] = ["first", "second"].map((name) => chunk(name, [user(name)], names));
+    expect(first!()).toMatch(/fn shared\w*\(/);
+    expect(second!()).not.toMatch(/fn shared\w*\(/);
+    expect(second!()).toContain("fn second(");
+});
+
+test("a chunk that fails to resolve is named and keeps its cause, and tries again when called again", () => {
+    const cause = new Error("config");
+    let fails = true;
+    const broken = chunk("broken", () => {
+        if (fails) throw cause;
+        return [idiv];
+    });
+    let error: Error | undefined;
+    try {
+        broken();
+    } catch (thrown) {
+        error = thrown as Error;
+    }
+    expect(error!.message).toStartWith('the "broken" WGSL chunk failed to resolve');
+    expect(error!.cause).toBe(cause);
+    fails = false;
+    expect(broken()).toContain("fn idiv(");
+});
+
+test("a uniform load is emitted in place, over the variable it was bound to", () => {
+    const flag = tgpu.workgroupVar(d.u32);
+    const load = uniformLoad(flag);
+    const read = tgpu.fn(
+        [],
+        d.u32,
+    )(() => {
+        "use gpu";
+        return load.$;
+    });
+    expect(wgsl(read)).toMatch(
+        /var<workgroup> flag: u32;[\s\S]*return workgroupUniformLoad\(&flag\);/,
+    );
 });

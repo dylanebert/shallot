@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
+import { randomFrom } from "../../../../scripts/random.fixture";
 import type { EntityRef } from "../../../engine";
-import { randomFrom } from "../random.fixture";
 import {
     bindShapeEntity,
     clearShapeEntities,

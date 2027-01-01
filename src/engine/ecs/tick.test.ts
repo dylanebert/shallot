@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { fakeDevice, fakeGpuWorld } from "../runtime/device.fixture";
+import { component, f32 } from "./component";
 import { Scheduler, Time } from "./scheduler";
 import { World } from "./world";
 
@@ -112,4 +114,35 @@ test("n exact ticks then draw equal frame-driven ticks in fixed values", () => {
     a.step(0);
     expect(x).toBe(y);
     expect(a.time.fixedTick).toBe(b.time.fixedTick);
+});
+
+test("a tick clears field marks without a GPU, keeps them for the next upload with one, and keeps them when it fails", () => {
+    const Marked = component("tick-marks", { value: f32 });
+    for (const world of [new World(), fakeGpuWorld(fakeDevice().device)]) {
+        const gpu = world.gpuIfAvailable !== undefined;
+        const eid = world.create();
+        world.add(eid, Marked);
+        const { value } = world.storage(Marked);
+        const marked = () =>
+            [...world.storageEntries()].some(({ fields }) =>
+                [...fields.values()].some(({ dirty }) => dirty.some((word) => word !== 0)),
+            );
+        value.set(eid, 1);
+        world.tick();
+        expect(marked()).toBe(gpu);
+        value.set(eid, 2);
+        const failure = {
+            group: "fixed" as const,
+            update() {
+                throw new Error("failed tick");
+            },
+        };
+        world.addSystem(failure);
+        expect(() => world.tick()).toThrow("failed tick");
+        expect(marked()).toBe(true);
+        world.removeSystem(failure);
+        world.tick();
+        expect(marked()).toBe(gpu);
+        world.dispose();
+    }
 });

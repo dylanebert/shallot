@@ -1,4 +1,5 @@
-import { World } from "../ecs";
+import type { World } from "../ecs";
+import { fakeDevice, fakeGpuWorld } from "./device.fixture";
 
 export function countStaging(device: GPUDevice) {
     const original = device.createBuffer.bind(device);
@@ -30,59 +31,58 @@ export function countStaging(device: GPUDevice) {
 
 export interface ControlledSlot {
     buffer: GPUBuffer;
+    /** Maps the buffer over `bytes`. */
     resolve(bytes: number[]): void;
     reject(error: Error): void;
     destroyed: boolean;
 }
 
-/** A controllable mapping boundary for cheap pool lifecycle proofs, not GPU-content proofs. */
+/** Runs `body` with a World whose staging maps when told to: for the pool's own state, not what a GPU copies. */
 export async function controlledReadback(
-    body: (world: World, slots: ControlledSlot[], errors: EventTarget) => Promise<void>,
+    body: (
+        world: World,
+        slots: ControlledSlot[],
+        fake: ReturnType<typeof fakeDevice>,
+        copies: unknown[][],
+    ) => Promise<void>,
 ) {
-    const descriptors = ["GPUBufferUsage", "GPUMapMode"].map(
+    const descriptors = ["GPUBufferUsage", "GPUTextureUsage", "GPUMapMode"].map(
         (name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const,
     );
     Object.defineProperty(globalThis, "GPUBufferUsage", {
         configurable: true,
-        value: { MAP_READ: 1, COPY_DST: 2 },
+        value: { MAP_READ: 1, COPY_SRC: 4, COPY_DST: 8 },
+    });
+    Object.defineProperty(globalThis, "GPUTextureUsage", {
+        configurable: true,
+        value: { COPY_SRC: 1 },
     });
     Object.defineProperty(globalThis, "GPUMapMode", { configurable: true, value: { READ: 1 } });
     const slots: ControlledSlot[] = [];
-    const events = new EventTarget();
-    const world = new World();
-    const device = {
+    const copies: unknown[][] = [];
+    const fake = fakeDevice({
         limits: { maxBufferSize: 1 << 20 },
-        lost: new Promise<GPUDeviceLostInfo>(() => {}),
-        addEventListener: events.addEventListener.bind(events),
-        removeEventListener: events.removeEventListener.bind(events),
-        createCommandEncoder: () => ({ finish: () => ({}) }),
+        createCommandEncoder: () => ({
+            copyBufferToBuffer: (...args: unknown[]) => void copies.push(args),
+            copyTextureToBuffer: (...args: unknown[]) => void copies.push(args),
+            finish: () => ({}),
+        }),
         queue: { submit() {} },
         createBuffer(descriptor: GPUBufferDescriptor) {
             let data = new ArrayBuffer(Number(descriptor.size));
-            let resolve!: () => void;
-            let reject!: (error: Error) => void;
-            const slot: ControlledSlot = {
-                buffer: undefined as unknown as GPUBuffer,
-                resolve(bytes) {
-                    data = Uint8Array.from(bytes).buffer;
-                    buffer.mapState = "mapped";
-                    resolve();
-                },
-                reject(error) {
-                    reject(error);
-                },
-                destroyed: false,
-            };
+            let mapping = Promise.withResolvers<void>();
             const buffer = {
                 size: Number(descriptor.size),
                 mapState: "unmapped",
-                mapAsync: () =>
-                    new Promise<void>((yes, no) => {
-                        resolve = yes;
-                        reject = no;
-                    }),
+                mapAsync() {
+                    mapping = Promise.withResolvers<void>();
+                    buffer.mapState = "pending";
+                    return mapping.promise;
+                },
                 getMappedRange: () => data,
                 unmap() {
+                    // A device detaches what it mapped; a result that kept it would read this.
+                    new Uint8Array(data).fill(0);
                     buffer.mapState = "unmapped";
                 },
                 destroy() {
@@ -90,27 +90,24 @@ export async function controlledReadback(
                     buffer.mapState = "unmapped";
                 },
             };
-            slot.buffer = buffer as unknown as GPUBuffer;
+            const slot: ControlledSlot = {
+                buffer: buffer as unknown as GPUBuffer,
+                resolve(bytes) {
+                    data = Uint8Array.from(bytes).buffer;
+                    buffer.mapState = "mapped";
+                    mapping.resolve();
+                },
+                reject: (error) => mapping.reject(error),
+                destroyed: false,
+            };
             world.own(slot.buffer);
             slots.push(slot);
             return slot.buffer;
         },
-    } as unknown as GPUDevice;
-    world.attachGpu({
-        device,
-        frame: 0,
-        root: {} as import("typegpu").TgpuRoot,
-        pending: () => 0,
-        fences: { issued: 0, completed: 0 },
-        sync: async () => {},
-        adapter: {
-            class: "unidentified",
-            identity: "controlled",
-            reason: "readback fixture, not a hardware adapter",
-        },
     });
+    const world = fakeGpuWorld(fake.device);
     try {
-        await body(world, slots, events);
+        await body(world, slots, fake, copies);
     } finally {
         world.dispose();
         for (const [name, descriptor] of descriptors) {
