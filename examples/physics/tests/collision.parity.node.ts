@@ -17,7 +17,6 @@ import { recordDigest } from "./digest";
 setDefaultTimeout(TIMEOUT.node);
 for (const scene of collisionNames) {
     test(`${scene}: 600 native hashes and every query invocation, including DrawControls`, async () => {
-        const start = performance.now();
         for (const controlled of [false, true]) {
             const sequence = Bun.file(new URL(`./${scene}.controls.txt`, import.meta.url));
             if (controlled && !(await sequence.exists())) continue;
@@ -76,12 +75,10 @@ for (const scene of collisionNames) {
                 app.dispose();
             }
         }
-        console.log(`${scene} parity: ${(performance.now() - start).toFixed(0)} ms`);
     });
 }
 for (const scene of debugNames) {
     test(`${scene}: 600 native hashes and algorithm records, including DrawControls`, async () => {
-        const start = performance.now();
         for (const controlled of [false, true]) {
             const sequence = Bun.file(new URL(`./${scene}.controls.txt`, import.meta.url));
             if (controlled && !(await sequence.exists())) continue;
@@ -144,6 +141,5 @@ for (const scene of debugNames) {
                 app.dispose();
             }
         }
-        console.log(`${scene} parity: ${(performance.now() - start).toFixed(0)} ms`);
     });
 }

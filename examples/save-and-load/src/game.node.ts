@@ -181,3 +181,17 @@ test("Save's label says saved and returns", () => {
     for (let i = 0; i < 130; i++) app.world.step(1 / 60);
     expect(saveLabel(app.world)).toBe("Save");
 });
+test("a coin falls to its place in the pile and rests there", () => {
+    const w = app.world;
+    const eid = addCoin(w)!;
+    const y = () => w.storage(Transform).translation.y.get(eid);
+    const rest = w.storage(Coin).height.get(eid);
+    expect(y()).toBeGreaterThan(rest + 1);
+    let previous = y();
+    for (let i = 0; i < 90; i++) {
+        w.step(1 / 60);
+        expect(y()).toBeLessThanOrEqual(previous);
+        previous = y();
+    }
+    expect(previous).toBe(rest);
+});

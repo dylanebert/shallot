@@ -383,18 +383,6 @@ for (const [name, label, read] of [
         read: (world) => read(world.resource(TreeBenchmarkState)),
         set() {},
     };
-export function resetTreeBenchmark(world: World): void {
-    const s = world.resource(TreeBenchmarkState);
-    release(world, s);
-    s.active = false;
-    s.leaves = 0;
-    s.root = -1;
-    s.nodes = [];
-    s.proxies = [];
-    s.rays = [];
-    s.overlaps = [];
-    s.closestQueries = [];
-}
 export const treeScenes = {
     treeBenchmark: {
         construct(world: World): number[] {

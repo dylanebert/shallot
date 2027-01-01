@@ -21,7 +21,7 @@ import { SceneRestart } from "./scene-restart";
 import type { Controls } from "./scenes";
 
 const f = Math.fround;
-const TreeSample = { create: () => ({ bodies: [] as number[], ready: false }) };
+export const TreeSample = { create: () => ({ bodies: [] as number[], ready: false }) };
 export const TreeSamplePlugin: Plugin = {
     name: "TreeSample",
     dependencies: [StandardPhysicsPlugin],

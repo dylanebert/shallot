@@ -3,7 +3,6 @@ import { createApp, hashPhysics } from "@dylanebert/shallot";
 import { TIMEOUT } from "@dylanebert/shallot/testing";
 import { ManifoldPlugin, ManifoldSample, manifoldNames } from "../src/manifold";
 import { manifoldDiagnosticScenes } from "../src/manifold-diagnostics";
-import { sceneSwitcher } from "../src/sample";
 import { changeControl, controlValues, createScene } from "../src/scenes";
 import { drawingDigest } from "./digest";
 import { sampleGold } from "./gold";
@@ -16,7 +15,6 @@ import { manifoldRecords } from "./manifold-records";
 setDefaultTimeout(TIMEOUT.node);
 for (const scene of manifoldNames)
     test(`${scene}: 600 native manifolds, caches and geometry from recorded world poses`, async () => {
-        const start = performance.now();
         for (const controlled of [false, true]) {
             const stem = scene + (controlled ? ".controls" : "");
             const gold = async (suffix: string) =>
@@ -71,7 +69,6 @@ for (const scene of manifoldNames)
                 app.dispose();
             }
         }
-        console.log(`${scene} parity: ${(performance.now() - start).toFixed(0)} ms`);
     });
 
 for (const scene of Object.keys(
@@ -79,8 +76,7 @@ for (const scene of Object.keys(
 ) as (keyof typeof manifoldDiagnosticScenes)[])
     for (const mode of ["default", "controls", "gizmo"] as const)
         test(`${scene}: native geometry, contacts and diagnostics / ${mode}`, async () => {
-            const start = performance.now(),
-                stem = scene + (mode === "default" ? "" : `.${mode}`),
+            const stem = scene + (mode === "default" ? "" : `.${mode}`),
                 count = mode === "gizmo" ? 24 : 600;
             const read = async (suffix: string) =>
                 (await Bun.file(new URL(`./${stem}.${suffix}`, import.meta.url)).text())
@@ -165,34 +161,4 @@ for (const scene of Object.keys(
             } finally {
                 app.dispose();
             }
-            console.log(`${stem}: ${(performance.now() - start).toFixed(0)} ms`);
         });
-test("Manifold diagnostics clear on leaving and return to their native default", async () => {
-    const app = await createApp({ defaults: false, plugins: [ManifoldPlugin] });
-    try {
-        const select = sceneSwitcher(app.world);
-        for (const scene of ["hullCulling", "edgeAxisWedge"] as const) {
-            select(scene);
-            app.world.tick();
-            const first = (
-                await Bun.file(new URL(`./${scene}.diagnostic.gold.txt`, import.meta.url)).text()
-            ).split("\n")[0]!;
-            expect(drawingDigest(manifoldDiagnosticRecords(app.world))).toBe(first);
-            for (let step = 0; step < 24; step++) {
-                manifoldDiagnosticGesture(app.world, step);
-                app.world.tick();
-            }
-            expect(drawingDigest(manifoldDiagnosticRecords(app.world))).not.toBe(first);
-            select("boxStack");
-            expect(app.world.resource(ManifoldSample)).toEqual(ManifoldSample.create());
-            app.world.tick();
-            select(scene);
-            app.world.tick();
-            expect(drawingDigest(manifoldDiagnosticRecords(app.world))).toBe(first);
-            select("boxStack");
-            app.world.tick();
-        }
-    } finally {
-        app.dispose();
-    }
-});

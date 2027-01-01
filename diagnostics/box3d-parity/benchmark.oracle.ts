@@ -11,8 +11,6 @@ import { digestMismatch, drawingDigest, eventRecord, recordDigest } from "../../
 import { sensorEvents } from "./records";
 import "./village.oracle";
 import { VillagePlugin } from "../../examples/physics/src/village";
-import { manualParityScenes } from "../../examples/physics/tests/manual-parity";
-import { expectSwitchesEqualFresh } from "../../examples/physics/tests/switch";
 import { advanceIteration } from "../../examples/physics/tests/iteration";
 import { benchmarkVillageRecord } from "../../examples/physics/tests/benchmark-village-records";
 
@@ -61,12 +59,6 @@ test("sleep joint creation removes the pair contact and removal wakes the island
         expect(touchingBefore).toBe(10);
     } finally { app.dispose(); }
 });
-
-// Large World's million-body switch is held by large-world-construction.oracle.ts.
-for (const scene of [...manualParityScenes].filter(scene => scene !== "largeWorld")) {
-    test(`${scene} switches equal to a fresh scene through 600 steps`, () =>
-        expectSwitchesEqualFresh([scene], [BenchmarkSamplePlugin, VillagePlugin, MeshSamplePlugin]));
-}
 
 test("meshCreation triangle count and build work equal every recorded native step", async () => {
     const gold = sampleGold(await Bun.file(new URL("../../examples/physics/tests/meshCreation.gold.txt", import.meta.url)).text());

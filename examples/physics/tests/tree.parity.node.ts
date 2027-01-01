@@ -34,7 +34,6 @@ for (const controlled of [false, true])
         expect(gold).toHaveLength(600);
         expect(records).toHaveLength(600);
         expect(bounds).toHaveLength(600);
-        const start = performance.now();
         const app = await createApp({
             defaults: false,
             plugins: [TreeBenchmarkPlugin],
@@ -61,7 +60,4 @@ for (const controlled of [false, true])
         } finally {
             app.dispose();
         }
-        console.log(
-            `Tree Benchmark${controlled ? " controls" : ""} 600-step parity: ${(performance.now() - start).toFixed(0)} ms`,
-        );
     });

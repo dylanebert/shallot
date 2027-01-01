@@ -1,7 +1,7 @@
 {
     "tiers": [
-        { "tests": ["src/**/*.test.ts"], "flags": ["--timeout", "5000"] },
-        { "tests": ["src/**/*.gpu.test.ts"], "flags": ["--timeout", "10000"] },
+        { "tests": ["{src,examples}/**/*.test.ts"], "flags": ["--timeout", "5000"] },
+        { "tests": ["{src,examples}/**/*.gpu.test.ts"], "flags": ["--timeout", "10000"] },
         {
             "tests": ["{src,examples}/**/!(*allocation*|*turnover*).node.ts"],
             "flags": ["--timeout", "120000"]

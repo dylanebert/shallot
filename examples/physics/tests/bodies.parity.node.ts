@@ -14,7 +14,6 @@ for (const scene of Object.keys(bodyScenes) as (keyof typeof bodyScenes)[]) {
         ? [false, true]
         : [false]) {
         test(`${scene} equals every native step${controlled ? " through all controls" : ""}`, async () => {
-            const start = performance.now();
             const gold = sampleGold(
                 await Bun.file(
                     new URL(`./${scene}${controlled ? ".controls" : ""}.gold.txt`, import.meta.url),
@@ -72,9 +71,6 @@ for (const scene of Object.keys(bodyScenes) as (keyof typeof bodyScenes)[]) {
             } finally {
                 app.dispose();
             }
-            console.log(
-                `${scene}${controlled ? " controls" : " default"}: ${(performance.now() - start).toFixed(0)} ms; cheap budget 250 ms`,
-            );
         });
     }
 }

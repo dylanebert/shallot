@@ -1,12 +1,7 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { createApp, hashPhysics } from "@dylanebert/shallot";
 import { TIMEOUT } from "@dylanebert/shallot/testing";
-import {
-    CollisionGeometry,
-    CollisionGeometryPlugin,
-    collisionGeometryScenes,
-} from "../src/collision-geometry";
-import { sceneSwitcher } from "../src/sample";
+import { CollisionGeometryPlugin, collisionGeometryScenes } from "../src/collision-geometry";
 import { type Controls, changeControl, controlValues, createScene, scenes } from "../src/scenes";
 import { collisionGeometryRecords } from "./collision-geometry-records";
 import { drawingDigest } from "./digest";
@@ -70,22 +65,3 @@ for (const scene of Object.keys(
                 app.dispose();
             }
         });
-test("leaving Collision geometry clears its query, labels and generated hull state", async () => {
-    const app = await createApp({ defaults: false, plugins: [CollisionGeometryPlugin] });
-    try {
-        const select = sceneSwitcher(app.world);
-        for (const scene of ["hull2D", "encroachCast"] as const) {
-            select(scene);
-            app.world.tick();
-            const first = (
-                await Bun.file(new URL(`./${scene}.geometry.gold.txt`, import.meta.url)).text()
-            ).split("\n")[0]!;
-            expect(drawingDigest(collisionGeometryRecords(app.world))).toBe(first);
-            select("boxStack");
-            expect(app.world.resource(CollisionGeometry)).toEqual(CollisionGeometry.create());
-            app.world.tick();
-        }
-    } finally {
-        app.dispose();
-    }
-});

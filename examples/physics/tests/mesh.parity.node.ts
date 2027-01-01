@@ -49,7 +49,6 @@ for (const scene of Object.keys(meshScenes) as (keyof typeof meshScenes)[]) {
                           return { step: Number(step), name: name!, value: Number(value) };
                       })
                 : [];
-            const start = performance.now();
             const app = await createApp({
                 defaults: false,
                 plugins: [StandardPhysicsPlugin, MeshSamplePlugin],
@@ -93,9 +92,6 @@ for (const scene of Object.keys(meshScenes) as (keyof typeof meshScenes)[]) {
             } finally {
                 app.dispose();
             }
-            console.log(
-                `${scene}${controlled ? " controls" : ""} 600-step parity: ${(performance.now() - start).toFixed(0)} ms`,
-            );
         });
     }
 }

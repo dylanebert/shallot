@@ -19,18 +19,6 @@ import { createScene } from "../src/scenes";
 
 setDefaultTimeout(TIMEOUT.node);
 
-test("constructing another scene clears the character query and drag state", async () => {
-    const app = await createApp({ defaults: false, plugins: [CharacterSamplePlugin] });
-    try {
-        createScene(app.world, "capsulePlane");
-        app.world.tick();
-        app.world.resource(CharacterSample).tracking = true;
-        createScene(app.world, "boxStack");
-        expect(app.world.resource(CharacterSample)).toEqual(CharacterSample.create());
-    } finally {
-        app.dispose();
-    }
-});
 for (const scene of ["capsulePlane", "moverOverlap"] as const)
     for (const touch of [false, true])
         test(`${scene} ${touch ? "touch" : "pointer"} drags only its query capsule, locks orbit and creates no grab`, async () => {

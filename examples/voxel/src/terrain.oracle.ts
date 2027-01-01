@@ -4,7 +4,7 @@ import { attachTexture } from "@dylanebert/shallot/rendering";
 import { TIMEOUT } from "@dylanebert/shallot/testing";
 import { openGpuApp } from "@dylanebert/shallot/testing/gpu";
 import { Terrain, TerrainPlugin } from "./terrain";
-import { CONFIG, ringSlots } from "./terrain-data";
+import { CONFIG } from "./terrain-data";
 
 setDefaultTimeout(TIMEOUT.node);
 test("report the shipped terrain's fenced step time without a performance assertion", async () => {
@@ -46,7 +46,6 @@ test("report the shipped terrain's fenced step time without a performance assert
             meanFencedStepMs,
             reservedGeometryBytes,
             transitionChunks: terrain.slots.filter((slot) => slot.geometry!.allFaces).length,
-            maxTransitionChunks: ringSlots(CONFIG),
             emittedFaces: indices.reduce((sum, count) => sum + count / 6, 0),
             loadedChunks: terrain.slots.length,
             detailRows: new Uint32Array(

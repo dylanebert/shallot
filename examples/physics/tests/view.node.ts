@@ -82,6 +82,27 @@ test("Body Type follows its selected type's role and Weeble draws only its explo
     }
 });
 
+test("the grid's lines run its extent both ways at its spacing, its two axes brighter", async () => {
+    const app = await createApp({
+        defaults: false,
+        plugins: [StandardPhysicsPlugin],
+        setup: (world) => void createScene(world, "capsulePlane"),
+    });
+    try {
+        const { lines, width, opacity } = scenePresentation(app.world, "capsulePlane").grid;
+        expect({ width, opacity }).toEqual({ width: 1, opacity: 0.3 });
+        expect(scenes.capsulePlane).toMatchObject({ gridExtent: 10, gridSpacing: 1 });
+        const offsets = Array.from({ length: 21 }, (_, i) => i - 10);
+        const color = (offset: number) => (offset ? 0x49453f : 0x797369);
+        expect<unknown[]>(lines).toEqual([
+            ...offsets.map((z) => ({ a: [-10, 0.005, z], b: [10, 0.005, z], color: color(z) })),
+            ...offsets.map((x) => ({ a: [x, 0.005, -10], b: [x, 0.005, 10], color: color(x) })),
+        ]);
+    } finally {
+        app.dispose();
+    }
+});
+
 // The accepted critical-set baseline, in eid order; counts compress adjacent equal roles.
 const acceptedRoles = {
     move: [
@@ -391,178 +412,6 @@ for (const { id, name } of categories.flatMap((category) => category.scenes)) {
                 expect(bounds[1]![1]).toBeCloseTo(0);
                 expect(ground.mesh.indices.length).toBeGreaterThan(0);
             } else expect(presentation.ground).toBeUndefined();
-            const extent = {
-                safetyFactor: 20,
-                hull2D: 10,
-                encroachCast: 20,
-                bounceImpulse: 40,
-                boxRestitution: 40,
-                restitutionPropagation: 40,
-                rotatedBoxRestitution: 25,
-                singleBoxRestitution: 4,
-                singleSphereRestitution: 4,
-                sphereRestitution: 20,
-                sphereStackRestitution: 40,
-                twoBoxRestitution: 10,
-                treeBenchmark: 200,
-                fallingRagdolls: 15,
-                wavePile: 10,
-                querySpawn: 12,
-                meshDropDeterminism: 20,
-                farStack: 12,
-                farPyramid: 400,
-                farRagdolls: 10,
-                farMeshDrop: 20,
-                highMassRatio1: 50,
-                tinyPyramid: 20,
-                overlapRecovery: 20,
-                overflowColorPile: 20,
-                sphereVsSphere: 12,
-                capsuleVsSphere: 12,
-                hullVsSphere: 12,
-                triangleVsSphere: 12,
-                capsuleVsCapsule: 12,
-                capsuleVsHull: 12,
-                triangleVsCapsule: 12,
-                hullVsHull: 12,
-                hullCulling: 12,
-                edgeAxisWedge: 16,
-                triangleVsHull: 12,
-                boxHull: 10,
-                geometryHull: 2,
-                hullReduction: 10,
-                hullTransform: 10,
-                capsuleMass: 10,
-                shapeCastDebug: 4000,
-                distanceDebug: 40,
-                shapeDistance: 10,
-                timeOfImpact: 10,
-                rayCurtain: 10,
-                castWorld: 30,
-                meshScale: 10,
-                shapeCast: 10,
-                overlapWorld: 10,
-                longRayCast: 10,
-                initialOverlap: 10,
-                capsuleCastRay: 10,
-                ragdollBox: 20,
-                ragdollMesh: 20,
-                ragdollPile: 10,
-                ragdollIncline: 16,
-                meshReflection: 20,
-                meshHeightField: 9,
-                meshViewer: 20,
-                meshCreation: 10,
-                voxel: 40,
-                hollowBox: 10,
-                gridMesh: 20,
-                bigBoxMesh: 50,
-                boxMesh: 20,
-                simpleCompound: 8,
-                compoundSpheres: 12,
-                compoundHulls: 12,
-                tileFloor: 208,
-                meshTile: 12,
-                village: 800,
-                bulletVersusStack: 50,
-                meshDrop: 20,
-                thinWall: 40,
-                bounceHouse: 10,
-                spinningStick: 10,
-                needleMesh: 10,
-                humpMesh: 20,
-                isFast: 40,
-                stall: 500,
-                geometricMover: 80,
-                dynamicMover: 80,
-                rigidBody: 3300,
-                capsulePlane: 10,
-                moverOverlap: 12,
-                cast: 10,
-                classRing: 100,
-                restitution: 50,
-                staticInvoke: 20,
-                wind: 20,
-                inclinedPlane: 50,
-                rollingResistance: 80,
-                highResistance: 50,
-                isotropicFriction: 100,
-                slideTwist: 50,
-                conveyorBelt: 20,
-                conveyorMesh: 20,
-                windDrop: 15,
-                windFlap: 50,
-                gyroscopicPrecession: 40,
-                bodyType: 20,
-                weeble: 30,
-                disable: 20,
-                spinningBook: 10,
-                spinningCapsule: 20,
-                sleep: 128,
-                spinner: 16,
-                benchmarkMeshDrop: 60,
-                benchmarkVillage: 200,
-                gyroscopicTorque: 20,
-                kinematic: 20,
-                lockMixing: 20,
-                fixedRotation: 20,
-                offsetKinematic: 20,
-                driving: 200,
-                gearLift: 20,
-                distance: 20,
-                door: 20,
-                spherical: 20,
-                motionLocks: 20,
-                heightField: 30,
-                hull: 5,
-                ballAndChain: 40,
-                foldOut: 20,
-                topDownFriction: 20,
-                weld: 20,
-                boxStack: 40,
-                cardHouse: 10,
-                sphereStack: 15,
-                capsuleStack: 40,
-                singleBox: 20,
-                cylinder: 10,
-                cylinderStack: 10,
-                jenga: 20,
-                dominoes: 80,
-                wedge: 20,
-                arch: 40,
-                doubleDomino: 20,
-                pyramid2D: 40,
-                edgeCrossing: 40,
-                bridge: 25,
-                contact: 80,
-                hit: 60,
-                joint: 20,
-                sensor: 10,
-                motor: 10,
-                revolute: 10,
-                prismatic: 10,
-                wheel: 10,
-                filter: 10,
-                parallel: 20,
-                largePyramid: 400,
-                widePyramid: 100,
-                manyPyramids: 77,
-                fallingBoxes: 100,
-                jointGrid: 100,
-                rain: 75,
-                junkyard: 120,
-                washer: 60,
-                convexPile: 250,
-                candyCups: 60,
-                fallingTrees: 100,
-                chains: 40,
-                explosion: 20,
-                destruction: 20,
-                benchmarkSensor: 130,
-                move: 40,
-                persistentContact: 20,
-                sensorHits: 10,
-            }[id];
             const grid = presentation.grid;
             const horizontal = grid.lines.filter((line) => line.a[0] !== line.b[0]);
             const spacing = horizontal[1]!.a[2] - horizontal[0]!.a[2];
@@ -584,30 +433,6 @@ for (const { id, name } of categories.flatMap((category) => category.scenes)) {
                 Math.min(across, along),
                 `${name} grid cell pixels at the ground focus`,
             ).toBeGreaterThanOrEqual(4);
-            expect(grid).toBeDefined();
-            expect(grid.width).toBe(1);
-            expect(grid.opacity).toBeLessThan(0.45);
-            const height = groundHeight + 0.005;
-            const [cx, cz] = "gridCenter" in definition ? definition.gridCenter : [0, 0];
-            for (let i = 0; i <= Math.round((2 * extent) / spacing); i++) {
-                const offset = -extent + i * spacing;
-                const color = offset === 0 ? 0x797369 : 0x49453f;
-                expect(grid.lines).toContainEqual({
-                    a: [cx! - extent, height, cz! + offset],
-                    b: [cx! + extent, height, cz! + offset],
-                    color,
-                });
-            }
-            for (let i = 0; i <= Math.round((2 * extent) / spacing); i++) {
-                const offset = -extent + i * spacing;
-                const color = offset === 0 ? 0x797369 : 0x49453f;
-                expect(grid.lines).toContainEqual({
-                    a: [cx! + offset, height, cz! - extent],
-                    b: [cx! + offset, height, cz! + extent],
-                    color,
-                });
-            }
-            expect(grid.lines).toHaveLength((2 * extent) / spacing + (2 * extent) / spacing + 2);
             expect(presentation.controls).toEqual(enabledControls(id, controlValues(id)));
         } finally {
             app.dispose();

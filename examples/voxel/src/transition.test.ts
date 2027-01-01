@@ -6,8 +6,6 @@ import {
     chunkX,
     inRing,
     radii,
-    ringSlots,
-    slotCount,
     type TerrainConfig,
     voxelScale,
 } from "./terrain-data";
@@ -53,19 +51,6 @@ test("the transition ring excludes the center and far chunks and holds every chu
                 }
             if (shrinking) expect(inRing(chunk.x, chunk.z, viewer, config)).toBe(true);
         }
-    }
-});
-
-test("the annulus area bound covers every full-face rule assignment across a chunk's fractional motion", () => {
-    for (const distance of [1, 2, 3, 4, 12]) {
-        const sized = { ...config, viewDistance: distance };
-        const loaded = chunks(sized);
-        for (let phase = 0; phase < 64; phase++) {
-            const viewer = (phase * sized.chunkSize) / 64;
-            const count = loaded.filter((chunk) => inRing(chunk.x, chunk.z, viewer, sized)).length;
-            expect(count).toBeLessThanOrEqual(ringSlots(sized));
-        }
-        expect(ringSlots(sized)).toBeLessThanOrEqual(slotCount(sized));
     }
 });
 

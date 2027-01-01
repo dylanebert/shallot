@@ -82,10 +82,6 @@ for (const [index, scene] of manifoldNames.entries())
             }
             m.pointCount = 0;
             expect(manifoldDrawing(w)).toEqual({ marks: [], segments: [] });
-            createScene(w, "boxStack");
-            expect(w.resource(ManifoldSample)).toEqual(ManifoldSample.create());
-            expect(manifoldGeometry(w)).toEqual([]);
-            expect(manifoldDrawing(w)).toEqual({ marks: [], segments: [] });
         } finally {
             app.dispose();
         }

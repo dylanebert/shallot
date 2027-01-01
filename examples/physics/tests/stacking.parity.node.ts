@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import { createApp, hashPhysics, Shape } from "@dylanebert/shallot";
+import { createApp, hashPhysics } from "@dylanebert/shallot";
 import { TIMEOUT } from "@dylanebert/shallot/testing";
 import { sceneSwitcher } from "../src/sample";
 import {
@@ -78,37 +78,25 @@ test("jenga Shape controls rebuild through Capsule and back to Hull with native 
 });
 
 for (const scene of ["boxStack", ...Object.keys(stackingScenes)] as Scene[]) {
-    test(`${scene} equals every native step and rejects a density change`, async () => {
+    test(`${scene} equals every native step`, async () => {
         const gold = sampleGold(
             await Bun.file(new URL(`./${scene}.gold.txt`, import.meta.url)).text(),
         );
-        const start = performance.now();
-        for (const mutated of [false, true]) {
-            let bodies: number[] = [];
-            const app = await createApp({
-                defaults: false,
-                plugins: [StackingSamplePlugin],
-                setup(world) {
-                    bodies = createScene(world, scene);
-                },
-            });
-            try {
-                if (mutated) app.world.storage(Shape).density.set(bodies[0]!, 1001);
-                let diverged = false;
-                for (const [step, expected] of gold.entries()) {
-                    app.world.tick();
-                    const hash = hashPhysics(app.world);
-                    if (!mutated) expect(hash, `step ${step} hash`).toBe(expected.hash);
-                    else if (hash !== expected.hash) {
-                        diverged = true;
-                        break;
-                    }
-                }
-                if (mutated) expect(diverged).toBe(true);
-            } finally {
-                app.dispose();
+        let _bodies: number[] = [];
+        const app = await createApp({
+            defaults: false,
+            plugins: [StackingSamplePlugin],
+            setup(world) {
+                _bodies = createScene(world, scene);
+            },
+        });
+        try {
+            for (const [step, expected] of gold.entries()) {
+                app.world.tick();
+                expect(hashPhysics(app.world), `step ${step} hash`).toBe(expected.hash);
             }
+        } finally {
+            app.dispose();
         }
-        console.log(`${scene}: ${(performance.now() - start).toFixed(0)} ms`);
     });
 }

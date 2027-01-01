@@ -1,8 +1,19 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import { createApp, pressKey, Time } from "@dylanebert/shallot";
+import {
+    Body,
+    BodyType,
+    createApp,
+    GlobalTransform,
+    pressKey,
+    Shape,
+    StandardPhysicsPlugin,
+    Time,
+    Transform,
+} from "@dylanebert/shallot";
 import { TIMEOUT } from "@dylanebert/shallot/testing";
 import { drawingHistory } from "../src/drawing-history";
 import { GeometricMoverPlugin, GeometricMoverState } from "../src/geometric-mover";
+import { GeometricMover } from "../src/mover";
 import { drawPogoRay, pogoDrawing } from "../src/mover-presentation";
 import { createScene } from "../src/scenes";
 import { VillagePlugin, VillageState } from "../src/village";
@@ -118,5 +129,41 @@ test("the pogo ray uses the capsule's fixed-alpha cadence at 120 Hz, without cha
         expect(airborne[2]! - airborne[5]!).toBeCloseTo(4 * mover.capsule.radius, 6);
     } finally {
         app.dispose();
+    }
+});
+
+test("the mover pushes a body it walks into and never pulls one that outruns it", async () => {
+    for (const speed of [0, 10]) {
+        const app = await createApp({ defaults: false, plugins: [StandardPhysicsPlugin] });
+        try {
+            const { world } = app;
+            const box = world.create();
+            world.add(box, Transform, { translation: [0.75, 0, 0] });
+            world.add(box, Body, {
+                type: BodyType.Dynamic,
+                gravityScale: 0,
+                linearVelocity: [speed, 0, 0],
+            });
+            world.add(box, Shape);
+            world.tick();
+            const before = world.get(box, GlobalTransform)!.linearVelocity[0];
+            const mover = new GeometricMover();
+            mover.position = {
+                x: world.get(box, GlobalTransform)!.translation[0] - 0.79,
+                y: 0,
+                z: 0,
+            };
+            mover.velocity = { x: 4, y: 0, z: 0 };
+            const x = { x: 1, y: 0, z: 0 };
+            const z = { x: 0, y: 0, z: 1 };
+            mover.update(world, 1 / 60, x, z, { x: 1, y: 0 }, 1, true, 0, new Map());
+            expect(mover.extras.map(({ body }) => body)).toEqual([box]);
+            world.tick();
+            const after = world.get(box, GlobalTransform)!.linearVelocity[0];
+            if (speed) expect(after).toBe(before);
+            else expect(after).toBeGreaterThan(0.5);
+        } finally {
+            app.dispose();
+        }
     }
 });

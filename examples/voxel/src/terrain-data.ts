@@ -59,15 +59,6 @@ export function inRing(x: number, z: number, viewer: number, config: TerrainConf
     );
 }
 
-export function ringSlots(config: TerrainConfig): number {
-    const { inner, outer } = radii(config);
-    // Every square touching the padded annulus lies inside this dilation.
-    // Their disjoint area bounds the number of simultaneous full-face chunks.
-    const padding = Math.SQRT2 * config.chunkSize + 1;
-    const area = Math.PI * ((outer + padding) ** 2 - Math.max(0, inner - padding) ** 2);
-    return Math.min(slotCount(config), Math.ceil(area / config.chunkSize ** 2));
-}
-
 export type Chunk = { x: number; z: number };
 export function chunks(config: TerrainConfig): Chunk[] {
     const result: Chunk[] = [];

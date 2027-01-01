@@ -13,7 +13,6 @@ for (const scene of Object.keys(compoundScenes) as (keyof typeof compoundScenes)
             await Bun.file(new URL(`./${scene}.gold.txt`, import.meta.url)).text(),
         );
         expect(gold).toHaveLength(600);
-        const start = performance.now();
         const app = await createApp({
             defaults: false,
             plugins: [StandardPhysicsPlugin],
@@ -29,6 +28,5 @@ for (const scene of Object.keys(compoundScenes) as (keyof typeof compoundScenes)
         } finally {
             app.dispose();
         }
-        console.log(`${scene} 600-step parity: ${(performance.now() - start).toFixed(0)} ms`);
     });
 }

@@ -92,7 +92,6 @@ for (const [name, construct] of [
         ? [false, true]
         : [false]) {
         test(`${name} equals every native solve ${controlled ? "through controls and input" : "by default"}`, async () => {
-            const start = performance.now();
             const gold = sampleGold(
                 await Bun.file(
                     new URL(`./${name}${controlled ? ".controls" : ""}.gold.txt`, import.meta.url),
@@ -309,9 +308,6 @@ for (const [name, construct] of [
             } finally {
                 app.dispose();
             }
-            console.log(
-                `${name}${controlled ? " controls" : " default"}: ${(performance.now() - start).toFixed(0)} ms; cheap budget 250 ms`,
-            );
         });
     }
 }

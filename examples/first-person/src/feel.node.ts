@@ -236,3 +236,23 @@ test("walking climbs a 0.08 m step but not a 0.15 m one", async () => {
     expect(await walkAtStep(0.08)).toBe(true);
     expect(await walkAtStep(0.15)).toBe(false);
 });
+
+test("a second press within the coyote time of a jump does not jump again in the air", async () => {
+    const { app, world, player } = await scene();
+    try {
+        const c = world.storage(Character);
+        for (let tick = 0; tick < 60; tick++) world.step(Time.FIXED_DT);
+        const rise: number[] = [];
+        for (let tick = 0; tick < 6; tick++) {
+            if (tick === 0 || tick === 3) pressKey(world, "Space");
+            world.step(Time.FIXED_DT);
+            releaseKey(world, "Space");
+            rise.push(c.velocity.y.get(player));
+        }
+        expect(rise[0]).toBeGreaterThan(5);
+        for (let tick = 1; tick < rise.length; tick++)
+            expect(rise[tick]!).toBeLessThan(rise[tick - 1]!);
+    } finally {
+        app.dispose();
+    }
+});

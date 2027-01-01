@@ -9,7 +9,6 @@ import { geometryRecords } from "./geometry-records";
 setDefaultTimeout(TIMEOUT.node);
 for (const scene of geometryNames)
     test(`${scene}: 600 unstepped native geometry and mass records through DrawControls`, async () => {
-        const start = performance.now();
         for (const controlled of [false, true]) {
             const sequence = Bun.file(new URL(`./${scene}.controls.txt`, import.meta.url));
             if (controlled && !(await sequence.exists())) continue;
@@ -70,5 +69,4 @@ for (const scene of geometryNames)
                 app.dispose();
             }
         }
-        console.log(`${scene} parity: ${(performance.now() - start).toFixed(0)} ms`);
     });

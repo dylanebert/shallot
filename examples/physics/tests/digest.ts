@@ -5,11 +5,16 @@ import { sampleGold } from "./gold";
  * or newline-terminated cast/hull records whose float fields are already raw f32 hex.
  */
 export function recordDigest(records: string): string {
-    let hash = 14695981039346656037n;
+    // The hash in two u32 halves: the prime is 2^40 + 0x1b3, and BigInt costs a parity run most of its time.
+    let high = 0xcbf29ce4,
+        low = 0x84222325;
     for (const byte of new TextEncoder().encode(records)) {
-        hash = BigInt.asUintN(64, (hash ^ BigInt(byte)) * 1099511628211n);
+        low = (low ^ byte) >>> 0;
+        const product = low * 0x1b3;
+        high = (Math.imul(high, 0x1b3) + (low << 8) + Math.floor(product / 2 ** 32)) >>> 0;
+        low = product >>> 0;
     }
-    return hash.toString(16).padStart(16, "0");
+    return high.toString(16).padStart(8, "0") + low.toString(16).padStart(8, "0");
 }
 
 /** One native drawing callback per row, with every numeric field encoded as its exact f32 bits. */

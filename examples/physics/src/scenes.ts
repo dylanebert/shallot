@@ -15,36 +15,32 @@ import {
 
 import { PhysicsWorldDefinition, setAwake } from "@dylanebert/shallot/standard/physics";
 import { benchmarkScenes } from "./benchmarks";
-import { BodySampleState, bodyScenes } from "./bodies";
-import { CastState } from "./cast";
-import { CharacterSample, characterScenes } from "./character";
-import { CollisionState, collisionScenes } from "./collision";
-import { CollisionDebug, debugScenes } from "./collision-debug";
+import { bodyScenes } from "./bodies";
+import { characterScenes } from "./character";
+import { collisionScenes } from "./collision";
+import { debugScenes } from "./collision-debug";
 import { collisionGeometryScenes } from "./collision-geometry";
 import { compoundScenes } from "./compound";
 import { continuousScenes } from "./continuous";
-import { DeterminismState, determinismScenes } from "./determinism";
-import { DynamicMoverState, dynamicMoverScene } from "./dynamic-mover-scene";
+import { determinismScenes } from "./determinism";
+import { dynamicMoverScene } from "./dynamic-mover-scene";
 import { eventScenes } from "./events";
-import { GeometricMoverState, geometricMoverScene } from "./geometric-mover";
-import { Geometry, geometryScenes } from "./geometry";
+import { geometricMoverScene } from "./geometric-mover";
+import { geometryScenes } from "./geometry";
 import { jointScenes } from "./joints";
-import { ManifoldSample, manifoldScenes } from "./manifold";
+import { manifoldScenes } from "./manifold";
 import { manifoldDiagnosticScenes } from "./manifold-diagnostics";
 import { meshScenes } from "./mesh";
-import { HeightFieldState } from "./mesh-height-field";
-import { MeshCreationState, MeshInspectorState } from "./mesh-inspector";
-import { PrecessionState } from "./precession";
-import { RagdollState, ragdollScenes } from "./ragdoll";
+import { ragdollScenes } from "./ragdoll";
 import { restitutionScenes } from "./restitution";
-import { RigidBodyState, rigidBodyScene } from "./rigid-body";
-import { RobustnessState, robustnessScenes } from "./robustness";
+import { rigidBodyScene } from "./rigid-body";
+import { robustnessScenes } from "./robustness";
 import { MotorizedJoint } from "./roles";
-import { ShapeControlsState, shapeScenes, WindState } from "./shapes";
-import { StackingImpulses, stackingScenes } from "./stacking";
-import { resetTreeBenchmark, treeScenes } from "./tree";
-import { VillageState, villageScene } from "./village";
-import { WorldSampleState, worldScenes } from "./world";
+import { shapeScenes } from "./shapes";
+import { stackingScenes } from "./stacking";
+import { treeScenes } from "./tree";
+import { villageScene } from "./village";
+import { worldScenes } from "./world";
 
 export type Scene =
     | "dynamicMover"
@@ -1032,35 +1028,6 @@ export const scenes = {
 } as const;
 
 export function createScene(world: World, scene: Scene): number[] {
-    resetTreeBenchmark(world);
-    Object.assign(world.resource(PhysicsWorldDefinition), {
-        contactHertz: 30,
-        contactDampingRatio: 10,
-        contactSpeed: 3,
-    });
-    Object.assign(world.resource(RobustnessState), RobustnessState.create());
-    Object.assign(world.resource(WorldSampleState), WorldSampleState.create());
-    Object.assign(world.resource(DeterminismState), DeterminismState.create());
-    Object.assign(world.resource(HeightFieldState), HeightFieldState.create());
-    Object.assign(world.resource(MeshInspectorState), MeshInspectorState.create());
-    Object.assign(world.resource(MeshCreationState), MeshCreationState.create());
-    Object.assign(world.resource(ShapeControlsState), ShapeControlsState.create());
-    Object.assign(world.resource(WindState), { shapes: [], joints: [], lift: 0, time: 0 });
-    world.resource(StackingImpulses).length = 0;
-    Object.assign(world.resource(RagdollState), RagdollState.create());
-    Object.assign(world.resource(BodySampleState), BodySampleState.create());
-    Object.assign(world.resource(PrecessionState), PrecessionState.create());
-    Object.assign(world.resource(CastState), CastState.create());
-    Object.assign(world.resource(CollisionState), CollisionState.create());
-    Object.assign(world.resource(CollisionDebug), CollisionDebug.create());
-    Object.assign(world.resource(Geometry), Geometry.create());
-    Object.assign(world.resource(ManifoldSample), ManifoldSample.create());
-    Object.assign(world.resource(CharacterSample), CharacterSample.create());
-    Object.assign(world.resource(GeometricMoverState), GeometricMoverState.create());
-    Object.assign(world.resource(DynamicMoverState), DynamicMoverState.create());
-    Object.assign(world.resource(VillageState), VillageState.create());
-    Object.assign(world.resource(RigidBodyState), RigidBodyState.create());
-    world.resource(PhysicsWorldDefinition).enableAutomaticStep = true;
     world.resource(PhysicsWorldDefinition).workerCount = 1;
     world.resource(PhysicsWorldDefinition).maximumMemory = 4 * 1024 ** 3;
     return scenes[scene].construct(world);

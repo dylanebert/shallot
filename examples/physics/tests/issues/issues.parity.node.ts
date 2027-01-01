@@ -59,7 +59,6 @@ for (const scene of Object.keys(issueScenes) as (keyof typeof issueScenes)[]) {
                           ),
                       )
                 : [];
-        const start = performance.now();
         const app = await createApp({ defaults: false, plugins: [GeometryPlugin, IssuesPlugin] });
         createScene(app.world, scene);
         try {
@@ -90,7 +89,6 @@ for (const scene of Object.keys(issueScenes) as (keyof typeof issueScenes)[]) {
         } finally {
             app.dispose();
         }
-        console.log(`${scene}: ${(performance.now() - start).toFixed(0)} ms`);
     });
 }
 test("off-center shape's initial angular velocity recovers and applies only once", async () => {

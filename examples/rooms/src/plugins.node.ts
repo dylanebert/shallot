@@ -10,7 +10,7 @@ import {
 import { local } from "@dylanebert/shallot/multiplayer";
 import { createSession } from "@dylanebert/shallot/multiplayer/testing";
 import { TIMEOUT } from "@dylanebert/shallot/testing";
-import { ClientSession, GAME, scene } from "./network";
+import { ClientSession, GAME, scene, thinBot } from "./network";
 import { LocalPlayer, Player } from "./player";
 
 setDefaultTimeout(TIMEOUT.node);
@@ -129,5 +129,38 @@ test("the local camera follows its avatar's interpolated placement between fixed
         for (let i = 1; i < z.length; i++) expect(z[i]).toBeLessThan(z[i - 1]!);
     } finally {
         await session.dispose();
+    }
+});
+
+test("a bot takes the seat it was asked to, and none when that is taken", async () => {
+    const host = await local(GAME, {
+        rooms: true,
+        seed: 7,
+        faults: { minDelay: 0, maxDelay: 0, loss: 0, duplication: 0 },
+    });
+    try {
+        const seat = await host.join();
+        const app = await createApp({ defaults: false, plugins: [seat.plugin] });
+        try {
+            const roster = () => {
+                for (let i = 0; i < 12; i++) {
+                    host.pump(Time.FIXED_DT);
+                    app.world.step(Time.FIXED_DT);
+                }
+                return app.world.resource(ClientSession).client!.roster;
+            };
+            await seat.addBot(thinBot(1, 2));
+            expect(roster()).toBe(0b0101);
+            const refused = await seat.addBot(thinBot(2, 2)).then(
+                () => false,
+                () => true,
+            );
+            expect(refused).toBe(true);
+            expect(roster()).toBe(0b0101);
+        } finally {
+            app.dispose();
+        }
+    } finally {
+        host.dispose();
     }
 });

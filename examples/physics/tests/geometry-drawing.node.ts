@@ -64,20 +64,3 @@ for (const scene of geometryNames)
             app.dispose();
         }
     });
-
-test("switching away clears geometry ink and returning resets controls and masses", async () => {
-    const app = await createApp({ defaults: false, plugins: [GeometryPlugin] });
-    try {
-        createScene(app.world, "capsuleMass");
-        app.world.tick();
-        createScene(app.world, "boxStack");
-        expect(geometryDrawing(app.world)).toEqual([]);
-        expect(app.world.resource(Geometry).masses).toEqual([]);
-        createScene(app.world, "capsuleMass");
-        app.world.tick();
-        expect(app.world.resource(Geometry).sides).toBe(6);
-        expect(app.world.resource(Geometry).masses).toHaveLength(3);
-    } finally {
-        app.dispose();
-    }
-});

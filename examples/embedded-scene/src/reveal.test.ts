@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import type { World } from "@dylanebert/shallot";
-import { mountHost } from "./host";
+import { type HostFrame, mountHost } from "./host";
 import { revealAfterFirstFrame } from "./reveal";
 
 const styles = readFileSync(new URL("./style.css", import.meta.url), "utf8");
@@ -128,4 +128,34 @@ test("a missing device on the first stepped frame leaves a readable alert inside
         errorContrast,
         "frame error ink meets 4.5:1 contrast against the frame background",
     ).toBeGreaterThanOrEqual(4.5);
+});
+
+test("the canvas appears only once the first draw has completed, and not after disposal", async () => {
+    for (const disposed of [false, true]) {
+        let revealed = 0;
+        let complete!: () => void;
+        let submit!: () => void;
+        const frameFence = new Promise<void>((resolve) => {
+            complete = resolve;
+        });
+        const plugin = revealAfterFirstFrame(
+            { reveal: () => void revealed++ } as unknown as HostFrame,
+            {},
+        );
+        const world = {
+            frameFence,
+            onFrameSubmit(callback: () => void) {
+                submit = callback;
+            },
+        } as unknown as World;
+        plugin.systems![0]!.update!(world);
+        submit();
+        await Promise.resolve();
+        expect(revealed).toBe(0);
+        if (disposed) plugin.dispose!(world);
+        complete();
+        await frameFence;
+        await Promise.resolve();
+        expect(revealed).toBe(disposed ? 0 : 1);
+    }
 });

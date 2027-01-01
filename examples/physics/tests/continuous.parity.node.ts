@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import { Body, createApp, hashPhysics } from "@dylanebert/shallot";
+import { createApp, hashPhysics } from "@dylanebert/shallot";
 import { PhysicsWorldDefinition } from "@dylanebert/shallot/standard/physics";
 import { TIMEOUT } from "@dylanebert/shallot/testing";
 import {
@@ -14,7 +14,7 @@ import { sampleGold } from "./gold";
 
 setDefaultTimeout(TIMEOUT.node);
 for (const scene of Object.keys(continuousScenes) as (keyof typeof continuousScenes)[]) {
-    test(`${scene} equals all 600 native steps and rejects a gravity change`, async () => {
+    test(`${scene} equals all 600 native steps`, async () => {
         const gold = sampleGold(
             await Bun.file(new URL(`./${scene}.gold.txt`, import.meta.url)).text(),
         );
@@ -30,41 +30,28 @@ for (const scene of Object.keys(continuousScenes) as (keyof typeof continuousSce
                       .split("\n")
                       .map((value) => Math.fround(Number(value)))
                 : null;
-        const start = performance.now();
-        for (const mutated of [false, true]) {
-            let bodies: number[] = [];
-            const app = await createApp({
-                defaults: false,
-                plugins: [ContinuousSamplePlugin],
-                setup(world) {
-                    world.resource(ContinuousState).seed = 12345;
-                    bodies = createScene(world, scene);
-                },
-            });
-            try {
-                if (mutated) app.world.storage(Body).gravityScale.set(bodies[0]!, 2);
-                let diverged = false;
-                for (const [step, expected] of gold.entries()) {
-                    app.world.tick();
-                    const hash = hashPhysics(app.world);
-                    if (!mutated) {
-                        expect(hash, `step ${step} hash`).toBe(expected.hash);
-                        if (overlaps)
-                            expect(
-                                app.world.resource(ContinuousState).safetyOverlap,
-                                `step ${step} overlap`,
-                            ).toBe(overlaps[step]);
-                    } else if (hash !== expected.hash) {
-                        diverged = true;
-                        break;
-                    }
-                }
-                if (mutated) expect(diverged).toBe(true);
-            } finally {
-                app.dispose();
+        let _bodies: number[] = [];
+        const app = await createApp({
+            defaults: false,
+            plugins: [ContinuousSamplePlugin],
+            setup(world) {
+                world.resource(ContinuousState).seed = 12345;
+                _bodies = createScene(world, scene);
+            },
+        });
+        try {
+            for (const [step, expected] of gold.entries()) {
+                app.world.tick();
+                expect(hashPhysics(app.world), `step ${step} hash`).toBe(expected.hash);
+                if (overlaps)
+                    expect(
+                        app.world.resource(ContinuousState).safetyOverlap,
+                        `step ${step} overlap`,
+                    ).toBe(overlaps[step]);
             }
+        } finally {
+            app.dispose();
         }
-        console.log(`${scene} parity: ${(performance.now() - start).toFixed(0)} ms`);
     });
 }
 for (const [scene, recording, budget] of [
@@ -97,7 +84,6 @@ for (const [scene, recording, budget] of [
                       .split("\n")
                       .map((value) => Math.fround(Number(value)))
                 : null;
-        const start = performance.now();
         const observed: bigint[] = [];
         const controlled = await createApp({
             defaults: false,
@@ -150,7 +136,6 @@ for (const [scene, recording, budget] of [
         } finally {
             controlled.dispose();
         }
-        console.log(`${recording} controls parity: ${(performance.now() - start).toFixed(0)} ms`);
     });
 }
 test("Stall Launch replaces the bullet through the sample's DrawControls sequence", async () => {

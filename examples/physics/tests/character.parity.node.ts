@@ -32,7 +32,6 @@ for (const controlled of [false, true])
                   })
             : [];
         const app = await createApp({ defaults: false, plugins: [RigidBodyPlugin] });
-        const start = performance.now();
         try {
             createScene(app.world, "rigidBody");
             const state = app.world.resource(RigidBodyState),
@@ -76,7 +75,6 @@ for (const controlled of [false, true])
         } finally {
             app.dispose();
         }
-        console.log(`${stem}: ${(performance.now() - start).toFixed(0)} ms`);
     });
 for (const controlled of [false, true])
     test(`geometricMover equals all 600 native hashes and mover states${controlled ? " through keys and Clip Velocity" : ""}`, async () => {
@@ -98,7 +96,6 @@ for (const controlled of [false, true])
                   })
             : [];
         const app = await createApp({ defaults: false, plugins: [GeometricMoverPlugin] });
-        const start = performance.now();
         try {
             const bodies = createScene(app.world, "geometricMover");
             const values = controlValues("geometricMover");
@@ -162,12 +159,10 @@ for (const controlled of [false, true])
         } finally {
             app.dispose();
         }
-        console.log(`${stem}: ${(performance.now() - start).toFixed(0)} ms`);
     });
 for (const scene of ["capsulePlane", "moverOverlap"] as const)
     for (const controlled of [false, true]) {
         test(`${scene} equals all 600 native hashes and drawing records${controlled ? " through dragging and controls" : ""}`, async () => {
-            const start = performance.now();
             const stem = `${scene}${controlled ? ".controls" : ""}`;
             const gold = sampleGold(
                 await Bun.file(new URL(`./${stem}.gold.txt`, import.meta.url)).text(),
@@ -230,6 +225,5 @@ for (const scene of ["capsulePlane", "moverOverlap"] as const)
             } finally {
                 app.dispose();
             }
-            console.log(`${stem}: ${(performance.now() - start).toFixed(0)} ms`);
         });
     }
