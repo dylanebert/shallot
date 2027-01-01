@@ -23,7 +23,7 @@ import {
     Replicate,
     Teleported,
 } from "@dylanebert/shallot/multiplayer";
-import { Arena, ArenaPlugin, SLOTS } from "./arena";
+import { Arena, ArenaPlugin, returnPlayer, SLOTS } from "./arena";
 import { dropCube, GrabHand, HeldCube } from "./cubes";
 import { PlayerMotion } from "./motion";
 import { LocalPlayer, LocalPlayerInputSystem, Player, PlayerInput } from "./player";
@@ -88,7 +88,7 @@ function applyInput(world: World, player: number, latest: InputRecord) {
     input.grabPresses.set(player, v[6]!);
     input.throwPresses.set(player, v[7]!);
 }
-export const GAME_VERSION = "multiplayer-8";
+export const GAME_VERSION = "multiplayer-9";
 export const GAME: Game = {
     plugins: GAME_PLUGINS,
     schema: SCHEMA,
@@ -107,6 +107,9 @@ export const GAME: Game = {
         world.add(eid, ConnectionSlot, { slot });
         world.add(eid, OwnSeat);
         world.add(eid, Replicate, { rule: SLOTS.length + 1 + slot });
+        const player = scene(world).players[slot]!.player;
+        returnPlayer(world, player);
+        world.storage(Body).isEnabled.set(player, 1);
     },
     rules(world, eid) {
         const slot = world.get(eid, ConnectionSlot)!.slot;
@@ -124,6 +127,7 @@ export const GAME: Game = {
         if (slot === undefined) return;
         const player = scene(world).players[slot]!.player;
         dropCube(world, slot + 1);
+        world.storage(Body).isEnabled.set(player, 0);
         world.remove(player, PlayerInput);
         world.storage(GrabHand).consumed.set(player, 0);
         world.storage(GrabHand).thrown.set(player, 0);

@@ -1,5 +1,6 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { Body, GlobalTransform, qRotate, Shape, Transform, type World } from "@dylanebert/shallot";
+import type { Game } from "@dylanebert/shallot/multiplayer";
 import { createSession } from "@dylanebert/shallot/multiplayer/testing";
 import {
     applyLinearImpulseToCenter,
@@ -9,7 +10,7 @@ import {
     setTransform,
 } from "@dylanebert/shallot/standard/physics";
 import { TIMEOUT } from "@dylanebert/shallot/testing";
-import { EDGE_CUBE_START, EDGE_GAME } from "../tests/edge-fixture";
+import { EDGE_CUBE_START, EDGE_GAME, startingAt } from "../tests/edge-fixture";
 import { ArenaPlugin, startPosition, startView } from "./arena";
 import { GrabHand, HeldCube } from "./cubes";
 import { ClientSession, GAME, scene } from "./network";
@@ -19,8 +20,13 @@ setDefaultTimeout(TIMEOUT.node);
 
 const GRAB = [0, 0, 0, -0.39, 0, 0, 1, 0];
 const COUNTER_GRAB = [0, 0, Math.PI, -0.39, 0, 0, 1, 0];
-const fixture = {
-    ...GAME,
+const fixture: Game = {
+    ...startingAt([
+        [7, 1.45, 15],
+        [10, 1.45, 10],
+        [7, 1.45, 9],
+        [11, 1.45, 13],
+    ]),
     plugins: [
         ...GAME.plugins,
         {
@@ -28,20 +34,12 @@ const fixture = {
             dependencies: [ArenaPlugin],
             recovery: "stateless" as const,
             initialize(world: World) {
-                const { cubes, players } = scene(world);
-                world.storage(Transform).translation.set(cubes[0]!, 7, 0.9, 12);
-                for (const [seat, [x, z]] of [
-                    [7, 15],
-                    [10, 10],
-                    [7, 9],
-                    [11, 13],
-                ].entries())
-                    world.storage(Transform).translation.set(players[seat]!.player, x!, 1.45, z!);
+                world.storage(Transform).translation.set(scene(world).cubes[0]!, 7, 0.9, 12);
             },
         },
     ],
 };
-const sessionWithFour = (observe?: (world: World) => void) =>
+const sessionWith = (clients: number, observe?: (world: World) => void) =>
     createSession(
         observe
             ? {
@@ -59,7 +57,7 @@ const sessionWithFour = (observe?: (world: World) => void) =>
         {
             // Both presses of a simultaneous grab reach the server on one tick under this seed.
             seed: 11,
-            clients: 4,
+            clients,
             faults: { minDelay: 50, maxDelay: 50, loss: 0.02, duplication: 0 },
         },
     );
@@ -89,7 +87,7 @@ function cornerDrift(from: ReturnType<typeof pose>, to: ReturnType<typeof pose>)
 test("simultaneous grabs reconcile to the lower seat without taking the cube back", async () => {
     let authority: World;
     const pressedAt: number[] = [];
-    const session = await sessionWithFour((world) => {
+    const session = await sessionWith(4, (world) => {
         if (world !== authority) return;
         for (const [i, slot] of [0, 2].entries())
             if (world.get(scene(world).players[slot]!.player, GrabHand)!.consumed)
@@ -267,7 +265,7 @@ test("a player cannot grab the cube under their feet", async () => {
 });
 
 test("an earlier grab keeps the cube even when a lower seat presses next", async () => {
-    const session = await sessionWithFour();
+    const session = await sessionWith(3);
     try {
         await session.advance(30);
         const { world } = session.server;
@@ -294,7 +292,7 @@ test("an earlier grab keeps the cube even when a lower seat presses next", async
         expect(holder(world)).toBe(3);
         await session.advance(30);
         expect([session.server, ...session.clients].map(({ world }) => holder(world))).toEqual([
-            3, 3, 3, 3, 3,
+            3, 3, 3, 3,
         ]);
     } finally {
         await session.dispose();
@@ -302,7 +300,7 @@ test("an earlier grab keeps the cube even when a lower seat presses next", async
 });
 
 test("grab and throw take effect on the local tick that reads each press", async () => {
-    const session = await sessionWithFour();
+    const session = await sessionWith(1);
     try {
         await session.advance(55);
         const peer = session.clients[0]!;
@@ -425,7 +423,7 @@ test("a surface nearer than the carried cube does not redirect the throw", async
 });
 
 test("a set-down keeps the cube's motion and adds no throw velocity", async () => {
-    const session = await sessionWithFour();
+    const session = await sessionWith(1);
     try {
         await session.advance(30);
         const peer = session.clients[0]!;
@@ -450,7 +448,7 @@ test("a set-down keeps the cube's motion and adds no throw velocity", async () =
 });
 
 test("a player sets a cube down on another and every client sees the stack settle", async () => {
-    const session = await sessionWithFour();
+    const session = await sessionWith(2);
     const worlds = [session.server, ...session.clients].map(({ world }) => world);
     const support = (world: World) => scene(world).cubes[5]!;
     try {
@@ -492,7 +490,7 @@ test("a player sets a cube down on another and every client sees the stack settl
 
 test("a disturbed four-high stack settles and agrees within a millimeter for 120 ticks", async () => {
     const observers = new Map<World, () => void>();
-    const session = await sessionWithFour((world) => observers.get(world)?.());
+    const session = await sessionWith(2, (world) => observers.get(world)?.());
     try {
         await session.advance(20);
         for (const { world } of [session.server, ...session.clients]) {
@@ -553,8 +551,8 @@ test("a disturbed four-high stack settles and agrees within a millimeter for 120
     }
 });
 
-test("a replacement fourth client sees the changed pile", async () => {
-    const session = await sessionWithFour();
+test("a replacement client sees the changed pile", async () => {
+    const session = await sessionWith(2);
     try {
         await session.advance(50);
         const authority = session.server.world;
@@ -564,11 +562,11 @@ test("a replacement fourth client sees the changed pile", async () => {
         client(session.clients[0]!).record([0, 0, -0.7, 0, 0, 0, 1, 1]);
         await session.advance(180);
         expect(distance(start, pose(authority).translation)).toBeGreaterThan(1);
-        session.clients[3]!.dispose();
+        session.clients[1]!.dispose();
         await session.advance(6);
         const late = await session.join();
         await session.advance(60);
-        expect(client(late).slot).toBe(3);
+        expect(client(late).slot).toBe(1);
         for (const [i, cube] of scene(authority).cubes.entries()) {
             const local = scene(late.world).cubes[i]!;
             expect(late.world.has(local, GlobalTransform)).toBe(true);
@@ -603,10 +601,10 @@ test("a replacement fourth client sees the changed pile", async () => {
 
 test("a client that joins while a cube is held sees it held", async () => {
     // No delay: the image is waiting before the joiner's physics has seen a body, as it is on a page.
-    const session = await createSession(fixture, { seed: 10, clients: 4 });
+    const session = await createSession(fixture, { seed: 10, clients: 2 });
     try {
         await session.advance(30);
-        session.clients[3]!.dispose();
+        session.clients[1]!.dispose();
         client(session.clients[0]!).record(GRAB);
         await session.advance(30);
         expect(holder(session.server.world)).toBe(1);
@@ -621,7 +619,7 @@ test("a client that joins while a cube is held sees it held", async () => {
 });
 
 test("the departing holder drops the cube on the server and remaining clients", async () => {
-    const session = await sessionWithFour();
+    const session = await sessionWith(2);
     try {
         await session.advance(50);
         const authority = session.server.world;
@@ -645,7 +643,7 @@ test("the departing holder drops the cube on the server and remaining clients", 
 
 for (const obstacle of ["out of reach", "held", "behind a wall"] as const) {
     test(`the server refuses a named cube ${obstacle} and a press aimed at it`, async () => {
-        const session = await sessionWithFour();
+        const session = await sessionWith(obstacle === "held" ? 3 : 1);
         try {
             await session.advance(50);
             const { world } = session.server;

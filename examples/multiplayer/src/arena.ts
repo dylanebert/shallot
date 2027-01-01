@@ -37,6 +37,20 @@ function returnBody(world: World, body: number, position: readonly [number, numb
     markTeleported(world, body);
 }
 
+/** Puts an avatar at its seat's start, at rest. */
+export function returnPlayer(world: World, player: number) {
+    const character = world.storage(Character);
+    character.velocity.set(player, 0, 0, 0, 0);
+    character.groundState.set(player, GroundState.InAir);
+    if (world.has(player, PlayerMotion)) {
+        const motion = world.storage(PlayerMotion);
+        motion.carry.set(player, 0, 0, 0, 0);
+        motion.buffer.set(player, 0);
+        motion.coyote.set(player, 0);
+    }
+    returnBody(world, player, world.get(player, ArenaSpawn)!.position);
+}
+
 function cubeReturnHeight(world: World, cube: number, x: number, y: number, z: number) {
     // Start above the original pile, and climb clear of anything stacked there since.
     for (let height = y + 3; ; height++) {
@@ -108,7 +122,7 @@ function avatar(world: World, x: number, z: number, seat: number) {
     world.add(eye, Transform);
     const player = world.create();
     world.add(player, Transform, { translation: [x, 1.45, z] });
-    world.add(player, Body, { type: BodyType.Kinematic });
+    world.add(player, Body, { type: BodyType.Kinematic, isEnabled: 0 });
     world.add(player, Shape, {
         kind: ShapeKind.Capsule,
         capsuleCenter1: [0, -0.6, 0],
@@ -185,20 +199,11 @@ export const ArenaPlugin: Plugin = {
                     held.lastSeat.set(cube, 0);
                     returnBody(world, cube, [x, cubeReturnHeight(world, cube, x, y, z), z]);
                 }
-                const character = world.storage(Character);
                 for (const [seat, { player }] of arena!.players.entries()) {
                     if (height.get(player) >= KILL_HEIGHT || (predicts && !predicts(player)))
                         continue;
                     dropCube(world, seat + 1);
-                    character.velocity.set(player, 0, 0, 0, 0);
-                    character.groundState.set(player, GroundState.InAir);
-                    if (world.has(player, PlayerMotion)) {
-                        const motion = world.storage(PlayerMotion);
-                        motion.carry.set(player, 0, 0, 0, 0);
-                        motion.buffer.set(player, 0);
-                        motion.coyote.set(player, 0);
-                    }
-                    returnBody(world, player, world.get(player, ArenaSpawn)!.position);
+                    returnPlayer(world, player);
                 }
             },
         },

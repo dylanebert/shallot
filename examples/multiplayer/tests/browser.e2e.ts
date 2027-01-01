@@ -391,7 +391,8 @@ test("a thrown cube and a remote walker snap back without a render trail under l
             expect(cube.rendered[2]).toBeCloseTo(12.5, 1);
             cubeReturned = true;
         }
-        if (walker.returns && !walkerReturned) {
+        // Taking the seat put it there once already.
+        if (walker.returns > initial.edge!.walker.returns && !walkerReturned) {
             expect(walkerFell).toBe(true);
             expect(walker.rendered[0]).toBeCloseTo(7.65, 1);
             expect(walker.rendered[2]).toBeCloseTo(9.05, 1);
