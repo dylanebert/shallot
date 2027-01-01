@@ -51,7 +51,7 @@ const report = `<?xml version="1.0"?>
   </testsuite>
   <testsuite name="GPU">
     <testcase name="GPU boundary" file="src/render.gpu.test.ts" time="5" />
-    <testcase name="GPU slow" file="src/render.gpu.test.ts" time="5.001" />
+    <testcase name="GPU slow" file="src/render.gpu.test.ts" time="10.001" />
   </testsuite>
   <testsuite name="Node">
     <testcase name="Node boundary" file="src/run.node.ts" time="60" />
@@ -75,7 +75,7 @@ test("JUnit testcase time warns only above half the CI ceiling in each tier", ()
         slowTests(report).map(({ name, tier, timeMs, budget }) => ({ name, tier, timeMs, budget })),
     ).toEqual([
         { name: "cheap & slow", tier: "cheap", timeMs: 1251, budget: 2500 },
-        { name: "GPU slow", tier: "gpu", timeMs: 5001, budget: 10_000 },
+        { name: "GPU slow", tier: "gpu", timeMs: 10_001, budget: 20_000 },
         { name: "Node slow", tier: "node", timeMs: 60_001, budget: 120_000 },
     ]);
 });
@@ -108,10 +108,10 @@ frame-encoder adapter: {
   class: "fallback",
   identity: "llvmpipe",
 }
-(pass) GPU slow [5001ms]`;
+(pass) GPU slow [10001ms]`;
     const [slow] = slowTests(report, log).filter(({ name }) => name === "GPU slow");
     expect(slow).toBeDefined();
     expect(warningAnnotation(slow!, "Linux")).toBe(
-        '::warning title=Slow test%3A GPU slow::test "GPU slow" took 5001.00 ms; over half its gpu CI ceiling 10000 ms; host Linux; adapter frame-encoder adapter: { class: "fallback", identity: "llvmpipe", }; approaching the CI hang ceiling: make it cheaper, split it or move it to a heavier tier',
+        '::warning title=Slow test%3A GPU slow::test "GPU slow" took 10001.00 ms; over half its gpu CI ceiling 20000 ms; host Linux; adapter frame-encoder adapter: { class: "fallback", identity: "llvmpipe", }; approaching the CI hang ceiling: make it cheaper, split it or move it to a heavier tier',
     );
 });

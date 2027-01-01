@@ -184,7 +184,7 @@ test("local budgets retain today's limits and CI selects hang ceilings", () => {
 test("hang ceilings stay below the shortest CI job for their tier", () => {
     expect(CEILING).toEqual({
         cheap: 2500,
-        gpu: 10_000,
+        gpu: 20_000,
         node: 120_000,
         browser: 300_000,
         startup: 120_000,

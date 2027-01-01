@@ -1,6 +1,7 @@
 export const CEILING = /** @type {const} */ ({
     cheap: 2500,
-    gpu: 10_000,
+    // A software adapter took 3 s over one frame on a quick hosted runner, and 7.6 s over a whole test on a slow one.
+    gpu: 20_000,
     node: 120_000,
     browser: 300_000,
     startup: 120_000,
