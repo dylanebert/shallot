@@ -407,8 +407,10 @@ export const DrivePlayerSystem: System = {
             const lx = inputs.move.column[inputOffset];
             const forward = inputs.move.column[inputOffset + 1];
             const length = Math.sqrt(lx * lx + forward * forward);
+            // A diagonal of two keys is no faster; a stick tilted partway is slower.
             const maxSpeed =
                 players.speed.column[eid] *
+                Math.min(1, length) *
                 (grounded && inputs.sprint.column[eid] !== 0 ? players.sprint.column[eid] : 1);
             if (length > 0) {
                 const dx = (-forward * Math.sin(yaw) + lx * Math.cos(yaw)) / length;

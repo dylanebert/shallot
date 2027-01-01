@@ -212,6 +212,30 @@ test("world.tick drives move, sprint, look and jump from records without device 
     }
 });
 
+test("walk speed follows how far the stick tilts, and two keys are no faster than one", async () => {
+    const tilts = [
+        [[0, 0], 0],
+        [[0, 0.5], 0.5],
+        [[0.3, -0.4], 0.5],
+        [[0, 1], 1],
+        [[1, 1], 1],
+    ] as const;
+    const { app, world, players } = await scene([], tilts.length);
+    try {
+        for (let i = 0; i < 4; i++) world.step(Time.FIXED_DT);
+        for (const [i, [move]] of tilts.entries()) writeInput(world, players[i]!, { move });
+        for (let i = 0; i < 12; i++) world.tick();
+        const { velocity } = world.storage(Character);
+        const walk = world.storage(Player).speed.get(players[0]!);
+        for (const [i, [, share]] of tilts.entries())
+            expect(
+                Math.hypot(velocity.x.get(players[i]!), velocity.z.get(players[i]!)) / walk,
+            ).toBeCloseTo(share, 2);
+    } finally {
+        app.dispose();
+    }
+});
+
 test("a jump press before a zero-tick step jumps on the next tick", async () => {
     const { app, world, players } = await scene([0]);
     try {
