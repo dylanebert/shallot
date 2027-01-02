@@ -41,7 +41,7 @@ async function cli(...args: string[]): Promise<Result> {
     return { code, stdout: stdout.join("\n"), stderr: stderr.join("\n") };
 }
 
-test("bare shallot presents the project map, loop, commands, targets and help contract", async () => {
+test("bare shallot leads with the web loop and routes platform details to command help", async () => {
     const result = await cli();
     expect(result.code).toBe(0);
     expect(result.stderr).toBe("");
@@ -54,26 +54,21 @@ test("bare shallot presents the project map, loop, commands, targets and help co
     bun test ./<file>            check state or GPU output, including *.node.ts
     bun test                     run *.test.ts, including *.gpu.test.ts
     bunx playwright test <file>  check page startup, focus or canvas presentation
+    bun run build                build for the web
+    bun run preview              serve the web build locally
 
   Commands
     create <name>                create a project from minimal or an example
     publish [options]            build, publish and verify a public web game
-    share [dir]                  share a built multiplayer game for device testing
-    dev --target <platform>      develop a desktop app
-    dev --headless               run without a window
-    build --target <platform>    build a desktop app
-    preview --target <platform>  launch a desktop build
-
-  Desktop options
-    --target <platform>          windows, mac, linux
-    --release                    optimized native build
-    --portable                   bundle the Chromium runtime (CEF)
-    Desktop targets are experimental; see \`shallot build --help\` for status.
+    share [dir]                  build and share a temporary public multiplayer link
+    dev                          run headless or develop a desktop app
+    build                        build a desktop app
+    preview                      launch a desktop build
 
   Help
     -V, --version                print the installed version
-    --skill                      print the Shallot project skill
-    shallot <command> --help
+    --skill                      learn the installed API and how to test changes
+    shallot <command> --help     examples, options and platform requirements
     shallot help [command]`.trim(),
     );
 });
@@ -287,7 +282,7 @@ test("shallot create --help presents the outer-folder project command and templa
 
 test("help aliases top-level and every command help", async () => {
     expect(await cli("help")).toEqual(await cli("--help"));
-    for (const command of ["dev", "build", "preview", "create"]) {
+    for (const command of ["dev", "build", "preview", "create", "publish", "share"]) {
         expect(await cli("help", command)).toEqual(await cli(command, "--help"));
     }
     expectError(/^unknown command: missing$/);

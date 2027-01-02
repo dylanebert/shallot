@@ -20,32 +20,29 @@ const usage = `
     bun test ./<file>            check state or GPU output, including *.node.ts
     bun test                     run *.test.ts, including *.gpu.test.ts
     bunx playwright test <file>  check page startup, focus or canvas presentation
+    bun run build                build for the web
+    bun run preview              serve the web build locally
 
   Commands
     create <name>                create a project from minimal or an example
     publish [options]            build, publish and verify a public web game
-    share [dir]                  share a built multiplayer game for device testing
-    dev --target <platform>      develop a desktop app
-    dev --headless               run without a window
-    build --target <platform>    build a desktop app
-    preview --target <platform>  launch a desktop build
-
-  Desktop options
-    --target <platform>          windows, mac, linux
-    --release                    optimized native build
-    --portable                   bundle the Chromium runtime (CEF)
-    Desktop targets are experimental; see \`shallot build --help\` for status.
+    share [dir]                  build and share a temporary public multiplayer link
+    dev                          run headless or develop a desktop app
+    build                        build a desktop app
+    preview                      launch a desktop build
 
   Help
     -V, --version                print the installed version
-    --skill                      print the Shallot project skill
-    shallot <command> --help
+    --skill                      learn the installed API and how to test changes
+    shallot <command> --help     examples, options and platform requirements
     shallot help [command]
 `;
 
 const commandUsage = {
     publish: `
   shallot publish [--target cloudflare|itch] [--server fly]
+
+  Example: shallot publish --target cloudflare
 
   Build with the project's Vite config, preflight the target's limits, publish,
   wait until the upload is live and verify the public link anonymously with
@@ -147,6 +144,8 @@ const commandUsage = {
 `,
     share: `
   shallot share [dir]
+
+  Example: shallot share ./my-game
 
   Build a multiplayer project once and print a temporary public HTTPS link to
   the build and its server. Stop the command to close the link. Run it again
